@@ -5,7 +5,9 @@ from conftest import git, git_commit
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(shutil.which("gitleaks") is None, reason="gitleaks not installed"),
+    pytest.mark.skipif(
+        shutil.which("gitleaks") is None, reason="gitleaks not installed"
+    ),
 ]
 
 
@@ -16,6 +18,7 @@ def test_precommit_blocks_fake_secret(setup_project):
     git(setup_project, "add", "leak.txt")
     result = git_commit(setup_project, "chore: add file")
     assert result.returncode != 0
+    assert "leaks found" in result.stdout + result.stderr
 
 
 def test_commit_msg_blocks_attribution(setup_project):
