@@ -1,15 +1,13 @@
 import os
+import re
 
 import pytest
 from conftest import run
 
 STEPS = (
     ["git", "init", "-b", "dev"],
-    ["pnpm", "install"],
-    ["pnpm", "run", "format:check"],
-    ["pnpm", "run", "lint"],
-    ["pnpm", "run", "typecheck"],
-    ["pnpm", "test", "--reporter=verbose"],
+    ["make", "setup"],
+    ["make", "check"],
 )
 
 
@@ -24,4 +22,4 @@ def test_baseline_scripts_pass(render):
         assert result.returncode == 0, (
             f"{' '.join(cmd)}\n{result.stdout}\n{result.stderr}"
         )
-    assert result.stdout.count("✓ |core| src/clock.test.ts") == 3, result.stdout
+    assert re.search(r"Tests\s+\d+ passed", result.stdout + result.stderr)

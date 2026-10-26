@@ -1,0 +1,15 @@
+#!/bin/bash
+# Fake node: answers -v itself, delegates everything else to the real node
+if [ "${1:-}" = "-v" ]; then
+  [ -n "${FAKE_NODE_VERSION:-}" ] && { echo "$FAKE_NODE_VERSION"; exit 0; }
+  echo "v$(tr -d '[:space:]' < .nvmrc)"
+  exit 0
+fi
+fakes_dir="$(cd "$(dirname "$0")" && pwd)"
+real_path=""
+old_ifs="$IFS"; IFS=:
+for dir in $PATH; do
+  [ "$dir" = "$fakes_dir" ] || real_path="${real_path:+$real_path:}$dir"
+done
+IFS="$old_ifs"
+PATH="$real_path" exec node "$@"

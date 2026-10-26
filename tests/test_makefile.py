@@ -1,0 +1,26 @@
+import re
+
+from conftest import run
+
+
+def test_help_lists_targets(render):
+    out = run(["make", "help"], cwd=render(answers_set="full")).stdout
+    for target in ("doctor", "setup", "check", "ci"):
+        assert target in out
+
+
+def test_all_targets_phony(render):
+    makefile = (render(answers_set="full") / "Makefile").read_text()
+    targets = re.findall(r"^([a-z][a-z0-9-]*):", makefile, re.MULTILINE)
+    phony = " ".join(re.findall(r"^\.PHONY:(.*)$", makefile, re.MULTILINE)).split()
+    assert set(targets) <= set(phony)
+
+
+def test_makefile_shape(render):
+    project = render(answers_set="full")
+    lines = (project / "Makefile").read_text().splitlines()
+    assert lines[0] == "# managed by project-template: change it upstream"
+    assert lines[-1] == "-include project.mk"
+    assert (project / "project.mk").read_text().strip() == (
+        "# Project-specific make targets. Owned by the project."
+    )

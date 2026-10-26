@@ -1,0 +1,3 @@
+#!/bin/bash
+# Fake docker: always healthy
+exit 0
