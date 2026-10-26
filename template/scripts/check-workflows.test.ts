@@ -44,3 +44,28 @@ it("requires persist-credentials false on checkout", () => {
 it("rejects pull_request_target", () => {
   expect(check(workflow({ on: "on: pull_request_target\n" }))).toContain("pull_request_target");
 });
+it("requires top-level permissions to be exactly an empty map", () => {
+  expect(check(workflow({ permissions: "permissions: write-all\n" }))).toContain(
+    "top-level permissions",
+  );
+  expect(check(workflow({ permissions: "permissions:\n  contents: read\n" }))).toContain(
+    "top-level permissions",
+  );
+});
+it("requires cancel-in-progress concurrency on pull_request workflows", () => {
+  expect(check(workflow({ on: "on:\n  pull_request:\n" }))).toContain("cancel-in-progress");
+  const concurrency = "concurrency:\n  group: g\n  cancel-in-progress: true\n";
+  expect(
+    check(
+      workflow({ on: "on:\n  pull_request:\n", permissions: `permissions: {}\n${concurrency}` }),
+    ),
+  ).toEqual("");
+  const expression =
+    "concurrency:\n  group: g\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n";
+  expect(
+    check(workflow({ on: "on: [pull_request]\n", permissions: `permissions: {}\n${expression}` })),
+  ).toEqual("");
+});
+it("does not require concurrency on workflows without pull_request", () => {
+  expect(check(workflow({ on: "on:\n  push:\n" }))).toBe("");
+});

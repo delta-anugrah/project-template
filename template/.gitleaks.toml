@@ -2,6 +2,8 @@
 [extend]
 useDefault = true
 
-[allowlist]
+[[allowlists]]
 description = "Placeholder values in .env.example"
+condition = "AND"
 paths = ['''(^|/)\.env\.example$''']
+regexes = ['''(?i)changeme|example|placeholder|<[^>]+>|x{6,}''']

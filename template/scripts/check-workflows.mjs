@@ -44,13 +44,29 @@ function checkUses(lines, file) {
   });
 }
 
+/** @param {string[]} code @param {string} file @returns {string[]} */
+function checkTopLevel(code, file) {
+  const found = [];
+  const permissions = code.find((line) => /^permissions:/.test(line));
+  if (permissions === undefined) found.push(`${file}: top-level permissions is missing`);
+  else if (!/^permissions:\s*\{\s*\}\s*$/.test(permissions)) {
+    found.push(`${file}: top-level permissions must be exactly {}`);
+  }
+  if (code.some((line) => /\bpull_request\b/.test(line))) {
+    const start = code.findIndex((line) => /^concurrency:/.test(line));
+    const block = start === -1 ? [] : code.slice(start + 1).filter((line) => /^\s/.test(line));
+    if (!block.some((line) => /^\s+cancel-in-progress:\s*\S/.test(line))) {
+      found.push(`${file}: pull_request workflows need concurrency with cancel-in-progress`);
+    }
+  }
+  return found;
+}
+
 /** @param {string} text @param {string} file @returns {string[]} */
 export function checkWorkflow(text, file) {
   const lines = text.split("\n");
   const code = lines.filter((line) => !line.trimStart().startsWith("#"));
-  const found = [];
-  if (!code.some((line) => /^permissions:/.test(line)))
-    found.push(`${file}: top-level permissions is missing`);
+  const found = checkTopLevel(code, file);
   if (code.some((line) => /\bpull_request_target\b/.test(line))) {
     found.push(`${file}: pull_request_target is not allowed`);
   }

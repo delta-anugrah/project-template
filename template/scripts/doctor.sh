@@ -11,7 +11,7 @@ want_node="$(tr -d '[:space:]' < .nvmrc)"
 have_node="$(node -v 2>/dev/null | sed 's/^v//')"
 [ "$have_node" = "$want_node" ] || fix "install Node $want_node (for example: fnm install $want_node && fnm use $want_node)"
 
-want_pnpm="$(node -p "require('./package.json').packageManager" 2>/dev/null | sed 's/^pnpm@//')"
+want_pnpm="$(sed -n 's/.*"packageManager": *"pnpm@\([^"]*\)".*/\1/p' package.json 2>/dev/null)"
 have_pnpm="$(pnpm -v 2>/dev/null)"
 [ -n "$want_pnpm" ] && [ "$have_pnpm" = "$want_pnpm" ] || fix "npm i -g pnpm@$want_pnpm"
 
