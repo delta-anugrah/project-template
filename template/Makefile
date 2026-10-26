@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor setup fmt fmt-check lint typecheck test dup-check check-docs check-comments check ci
+.PHONY: help doctor setup fmt fmt-check lint typecheck test dup-check check-docs check-comments check-workflows lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -37,8 +37,18 @@ check-docs: ## Check doc links and rule IDs
 check-comments: ## Check comments (one line, no dead code)
 	node scripts/check-comments.mjs
 
-check: fmt-check lint typecheck test dup-check check-docs check-comments ## Run every check
+check-workflows: ## Check workflow policy (pins, permissions, timeouts)
+	node scripts/check-workflows.mjs
 
-ci: check ## Run what CI runs
+ACTIONLINT = rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+ZIZMOR = ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9
+
+lint-workflows: ## Lint workflows with actionlint and zizmor (needs Docker)
+	docker run --rm -v "$(CURDIR)":/repo -w /repo $(ACTIONLINT)
+	docker run --rm -v "$(CURDIR)":/repo -w /repo $(ZIZMOR) --offline .github/workflows
+
+check: fmt-check lint typecheck test dup-check check-docs check-comments check-workflows ## Run every check
+
+ci: check lint-workflows ## Run what CI runs
 
 -include project.mk

@@ -1,4 +1,5 @@
 .github/workflows/**
+.github/zizmor.yml
 .github/actions/**
 scripts/**
 packages/tooling/**
