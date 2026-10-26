@@ -12,7 +12,7 @@ A Copier template for new projects (Node/TS monorepo preset). Spec: `docs/superp
 ## 3. Commands
 
 - `make test`: render tests (fast, no Docker).
-- `make test-integration`: render a project and run `make` inside it. Optional `ANSWERS=<set>`.
+- `make test-integration`: render a project and run its install and checks inside it (needs the Node and pnpm versions pinned in `copier.yml`). Optional `ANSWERS=<set>`.
 - `make render ANSWERS=full`: render one answer set into `.render/full/`.
 - `make lint`: ruff check and format check on `tests`.
 
