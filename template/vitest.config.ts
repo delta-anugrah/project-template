@@ -6,6 +6,7 @@ export default defineConfig({
     passWithNoTests: false,
     projects: [
       unitProject("core", "packages/core"),
+      unitProject("scripts", ".", ["scripts/**/*.test.ts"]),
       unitProject("tooling", "packages/tooling", ["*.test.mjs"]),
     ],
   },

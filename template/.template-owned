@@ -5,3 +5,6 @@ packages/tooling/**
 packages/core/**
 Makefile
 .husky/**
+lint-staged.config.mjs
+commitlint.config.mjs
+.gitleaks.toml

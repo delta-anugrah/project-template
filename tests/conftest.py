@@ -16,6 +16,15 @@ def run(cmd, cwd=None, env=None, stdin=None):
     )
 
 
+def git(project, *args):
+    return run(["git", *args], cwd=project)
+
+
+def git_commit(project, message, allow_empty=False):
+    cmd = ["commit", "-m", message] + (["--allow-empty"] if allow_empty else [])
+    return git(project, *cmd)
+
+
 def load_answers(answers_set):
     if answers_set is None:
         return {}
@@ -39,3 +48,14 @@ def render(tmp_path):
         return dst
 
     return _render
+
+
+@pytest.fixture
+def setup_project(render):
+    project = render(answers_set="full")
+    git(project, "init", "-b", "dev")
+    git(project, "config", "user.name", "Test User")
+    git(project, "config", "user.email", "test@example.test")
+    result = run(["make", "setup"], cwd=project)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return project
