@@ -24,3 +24,10 @@ def test_makefile_shape(render):
     assert (project / "project.mk").read_text().strip() == (
         "# Project-specific make targets. Owned by the project."
     )
+
+
+def test_help_works_without_project_mk(render):
+    project = render(answers_set="full")
+    (project / "project.mk").unlink()
+    out = run(["make", "help"], cwd=project).stdout
+    assert "check\tRun every check" in out

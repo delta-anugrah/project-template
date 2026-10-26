@@ -1,0 +1,64 @@
+import re
+
+from conftest import run
+
+RULE_IDS = (
+    [f"SEC-{i}" for i in range(1, 10)]
+    + [f"PROD-{i}" for i in range(1, 6)]
+    + [f"DATA-{i}" for i in range(1, 9)]
+    + [f"SCALE-{i}" for i in range(1, 5)]
+    + ["EFF-1", "EFF-2"]
+    + [f"MAINT-{i}" for i in range(1, 11)]
+    + ["GIT-1", "GIT-2"]
+)
+
+
+def test_coding_standard_lists_all_rule_ids(render):
+    text = (render(answers_set="full") / "docs/CODING-STANDARD.md").read_text()
+    for rule_id in RULE_IDS:
+        assert f"| {rule_id} |" in text
+
+
+def test_codeowners_lists_maintainers(render):
+    path = render(answers_set="full") / ".github/CODEOWNERS"
+    assert path.read_text().splitlines()[0] == "* @alice @bob"
+
+
+def test_pr_template_has_verification_table(render):
+    path = render(answers_set="full") / ".github/pull_request_template.md"
+    assert "| Command | Result |" in path.read_text()
+
+
+def test_pr_template_sections_in_order(render):
+    path = render(answers_set="full") / ".github/pull_request_template.md"
+    headings = [
+        line for line in path.read_text().splitlines() if line.startswith("## ")
+    ]
+    assert headings == [
+        "## Summary",
+        "## Changes",
+        "## Verification",
+        "## Risk & rollback",
+        "## Checklist",
+    ]
+
+
+def test_generated_docs_have_no_broken_links(render):
+    result = run(
+        ["node", "scripts/check-doc-links.mjs"], cwd=render(answers_set="full")
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_generated_scripts_obey_comment_rule(render):
+    project = render(answers_set="full")
+    result = run(["node", "scripts/check-comments.mjs", "scripts"], cwd=project)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "checked" in result.stdout and "checked 0 " not in result.stdout
+
+
+def test_docs_map_has_plan_one_rows(render):
+    project = render(answers_set="full")
+    text = (project / "docs/DOCS-MAP.md").read_text()
+    assert re.search(r"^\| `Makefile`\s+\|", text, re.MULTILINE)
+    assert re.search(r"^\| `.github/workflows/\*\*`\s+\|", text, re.MULTILINE)

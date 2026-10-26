@@ -1,0 +1,51 @@
+# Progress
+
+Newest first. Every entry follows this format:
+
+```markdown
+## YYYY-MM-DD · area · title (PR #n / tag)
+
+**1. Result**
+
+- <what changed or now works, one line each>
+- Docs: <docs changed, or one sentence why none>
+
+**2. Tests**
+
+| Check             | Result         |
+| ----------------- | -------------- |
+| `<exact command>` | pass: <counts> |
+
+**3. Needed from you**
+
+- [ ] <concrete action, or "Nothing.">
+
+**4. Next**
+
+- <up to 3 next steps, most important first>
+
+**Decisions** (only when one was made)
+
+- <decision and reason>
+```
+
+## {{ '%Y-%m-%d' | strftime }} · repo · Generated from project-template
+
+**1. Result**
+
+- The repo was generated from project-template.
+- Docs: the starting set is in place, nothing to update yet.
+
+**2. Tests**
+
+| Check        | Result                             |
+| ------------ | ---------------------------------- |
+| `make check` | not run: nothing was installed yet |
+
+**3. Needed from you**
+
+- [ ] Work through the Now list in [TODO](TODO.md).
+
+**4. Next**
+
+- Run `make doctor`, then `make setup`.

@@ -8,3 +8,8 @@ Makefile
 lint-staged.config.mjs
 commitlint.config.mjs
 .gitleaks.toml
+docs/CODING-STANDARD.md
+docs/REVIEW-CHECKLIST.md
+docs/adr/0000-template.md
+CONTRIBUTING.md
+.github/pull_request_template.md

@@ -7,6 +7,7 @@ from conftest import run
 STEPS = (
     ["git", "init", "-b", "dev"],
     ["make", "setup"],
+    ["git", "add", "-A"],
     ["make", "check"],
 )
 
@@ -22,4 +23,6 @@ def test_baseline_scripts_pass(render):
         assert result.returncode == 0, (
             f"{' '.join(cmd)}\n{result.stdout}\n{result.stderr}"
         )
-    assert re.search(r"Tests\s+\d+ passed", result.stdout + result.stderr)
+    output = result.stdout + result.stderr
+    assert re.search(r"Tests\s+\d+ passed", output)
+    assert re.search(r"check-comments: checked [1-9]\d* files", output)

@@ -1,11 +1,11 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor setup fmt fmt-check lint typecheck test dup-check check ci
+.PHONY: help doctor setup fmt fmt-check lint typecheck test dup-check check-docs check-comments check ci
 
 .DEFAULT_GOAL := help
 
 help: ## Show this list
-	@grep -E '^[a-z][a-z0-9-]*:.*## ' $(MAKEFILE_LIST) | sed -e 's/^[^:]*://' -e 's/:.*## /\t/' | sort
+	@grep -h -E '^[a-z][a-z0-9-]*:.*## ' $(MAKEFILE_LIST) | sed -e 's/:.*## /\t/' | sort
 
 doctor: ## Check local tools and versions
 	bash scripts/doctor.sh
@@ -31,7 +31,13 @@ test: ## Run unit tests
 dup-check: ## Find duplicated code
 	pnpm exec jscpd .
 
-check: fmt-check lint typecheck test dup-check ## Run every check
+check-docs: ## Check doc links and rule IDs
+	node scripts/check-doc-links.mjs
+
+check-comments: ## Check comments (one line, no dead code)
+	node scripts/check-comments.mjs
+
+check: fmt-check lint typecheck test dup-check check-docs check-comments ## Run every check
 
 ci: check ## Run what CI runs
 

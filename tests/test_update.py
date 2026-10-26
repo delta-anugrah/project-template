@@ -34,7 +34,7 @@ def commit_all(cwd, message):
     )
 
 
-def test_update_keeps_local_edit(tmp_path):
+def update_with_conflicting_edits(tmp_path, template_file, project_file, project_edit):
     tpl = tmp_path / "tpl"
     shutil.copytree(ROOT, tpl, ignore=shutil.ignore_patterns(*IGNORED))
     git(tpl, "init", "-b", "main")
@@ -54,14 +54,13 @@ def test_update_keeps_local_edit(tmp_path):
     git(proj, "init", "-b", "main")
     commit_all(proj, "init")
 
-    readme_tpl = tpl / "template" / "README.md.jinja"
-    readme_tpl.write_text(readme_tpl.read_text() + "Template line\n")
-    commit_all(tpl, "change readme")
+    path_tpl = tpl / "template" / template_file
+    path_tpl.write_text(path_tpl.read_text() + "Template line\n")
+    commit_all(tpl, "change template")
     git(tpl, "tag", "v0.0.2")
 
-    readme = proj / "README.md"
-    title, rest = readme.read_text().split("\n", 1)
-    readme.write_text(f"{title}\nLocal line\n{rest}")
+    path = proj / project_file
+    path.write_text(project_edit(path.read_text()))
     commit_all(proj, "local edit")
 
     copier.run_update(
@@ -72,7 +71,26 @@ def test_update_keeps_local_edit(tmp_path):
         vcs_ref="v0.0.2",
         quiet=True,
     )
+    return path.read_text()
 
-    text = readme.read_text()
+
+def test_update_keeps_local_edit(tmp_path):
+    def insert_after_title(text):
+        title, rest = text.split("\n", 1)
+        return f"{title}\nLocal line\n{rest}"
+
+    text = update_with_conflicting_edits(
+        tmp_path, "README.md.jinja", "README.md", insert_after_title
+    )
     assert "Local line" in text and "Template line" in text
     assert "<<<<<<<" not in text
+
+
+def test_update_skips_progress(tmp_path):
+    text = update_with_conflicting_edits(
+        tmp_path,
+        "docs/PROGRESS.md.jinja",
+        "docs/PROGRESS.md",
+        lambda text: text + "Local line\n",
+    )
+    assert "Local line" in text and "Template line" not in text
