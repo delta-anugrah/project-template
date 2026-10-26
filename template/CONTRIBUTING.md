@@ -18,7 +18,7 @@ Run `make help` to see every target.
 
 ## Pull requests
 
-- Fill in every section of the PR template in `.github/pull_request_template.md`.
+- Fill in every section of the PR template in `.github/pull_request_template.md`: replace each placeholder and fill the Verification Result column. The PR title is at most 72 characters.
 - Keep docs in step with code. `docs/DOCS-MAP.md` lists which docs each code area affects.
 - Follow the rules in `docs/CODING-STANDARD.md` and the review steps in `docs/REVIEW-CHECKLIST.md`.
 - A decision with lasting impact gets an ADR. See `docs/adr/README.md`.

@@ -23,7 +23,7 @@ A Copier template for new projects (Node/TS monorepo preset). Spec: `docs/superp
 - Every file is written in English.
 - Bash 3.2 and GNU make 3.81 compatible; no bash 4 or make 4 features.
 - Pin exact versions (npm, pnpm, Node, Docker digests, Action SHAs, Python deps + `uv.lock`). No corepack.
-- Workflows: top-level `permissions: {}`, `timeout-minutes` on every job, `persist-credentials: false`, no `pull_request_target`, cancel-in-progress on PR concurrency.
+- Workflows: top-level `permissions: {}` (exactly that), `timeout-minutes` on every job, `persist-credentials: false`, no `pull_request_target`, cancel-in-progress on PR concurrency.
 - Wrap GitHub `${{ }}` in `{% raw %}` inside `.jinja` files; only files that need variables end in `.jinja`; TSX/JSX are never `.jinja`.
 - Template-owned files start with `managed by project-template: change it upstream`.
 - Generated repos use `dev` as default branch; this repo uses `main` with feature branches and PRs; releases are tags `v0.N.0`.
