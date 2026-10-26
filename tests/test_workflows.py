@@ -1,12 +1,22 @@
 import pytest
 import yaml
-from conftest import run
+from conftest import TEMPLATE_ROOT, run
 
 
 def test_rendered_workflows_keep_github_expressions(render):
-    ci = (render(answers_set="full") / ".github/workflows/ci.yml").read_text()
-    assert "${{ github.base_ref }}" in ci and "${{ github.head_ref }}" in ci
-    yaml.safe_load(ci)
+    lint = (render(answers_set="full") / ".github/workflows/pr-lint.yml").read_text()
+    assert "${{ github.base_ref }}" in lint and "${{ github.head_ref }}" in lint
+    yaml.safe_load(lint)
+
+
+def test_flow_guard_reruns_when_pr_is_retargeted(render):
+    workflows = render(answers_set="full") / ".github/workflows"
+    lint = yaml.safe_load((workflows / "pr-lint.yml").read_text())
+    assert "flow-guard" in lint["jobs"]
+    assert "edited" in lint[True]["pull_request"]["types"]
+    assert (
+        "flow-guard" not in yaml.safe_load((workflows / "ci.yml").read_text())["jobs"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -41,3 +51,14 @@ def test_workflows_are_template_owned(render):
     assert (
         ".github/zizmor.yml" in (project / ".template-owned").read_text().splitlines()
     )
+
+
+def test_rendered_workflow_files_match_template_sources(render):
+    project = render(answers_set="full")
+    source = TEMPLATE_ROOT / "template" / ".github"
+    names = [*sorted((source / "workflows").glob("*")), source / "zizmor.yml"]
+    assert len(names) > 3
+    for path in names:
+        assert not path.name.endswith(".jinja"), path
+        rendered = project / path.relative_to(TEMPLATE_ROOT / "template")
+        assert rendered.read_bytes() == path.read_bytes(), path.name

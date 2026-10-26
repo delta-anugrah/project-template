@@ -20,6 +20,8 @@ def test_pnpm_release_age(render):
         (render(answers_set="full") / "pnpm-workspace.yaml").read_text()
     )
     assert ws["minimumReleaseAge"] == 4320
+    assert ws["allowBuilds"] == {}
+    assert ws["saveExact"] is True
 
 
 def test_every_dependency_pinned_exactly(render):
@@ -57,3 +59,10 @@ def test_duplication_check_config(render):
     cfg = json.loads((render(answers_set="full") / ".jscpd.json").read_text())
     assert cfg["minTokens"] == 70 and cfg["threshold"] == 0
     assert "**/*.test.ts" in cfg["ignore"]
+
+
+def test_env_example_is_project_owned(render):
+    project = render(answers_set="full")
+    first = (project / ".env.example").read_text().splitlines()[0]
+    assert "managed by project-template" not in first
+    assert ".env.example" not in (project / ".template-owned").read_text().splitlines()

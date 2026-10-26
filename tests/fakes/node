@@ -1,5 +1,6 @@
 #!/bin/bash
 # Fake node: answers -v itself, delegates everything else to the real node
+[ -n "${FAKE_NODE_MISSING:-}" ] && exit 127
 if [ "${1:-}" = "-v" ]; then
   [ -n "${FAKE_NODE_VERSION:-}" ] && { echo "$FAKE_NODE_VERSION"; exit 0; }
   echo "v$(tr -d '[:space:]' < .nvmrc)"
