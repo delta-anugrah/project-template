@@ -1,0 +1,7 @@
+.github/workflows/**
+.github/actions/**
+scripts/**
+packages/tooling/**
+packages/core/**
+Makefile
+.husky/**
