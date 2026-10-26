@@ -1,0 +1,817 @@
+# Project template: design
+
+Status: draft, waiting for approval · Date: 2026-10-26 · Repo: `delta-anugrah/project-template`
+
+Audience: the engineer who builds the template, and the owner who approves it.
+Markers: **(user)** = decided by the owner. **(call)** = Claude's call, owner may change it.
+Everything not marked is a consequence of those decisions or a verified fact.
+
+---
+
+## 1. Why
+
+Every repo so far was set up by hand, and they drifted apart. The audit of 32 repos (2026-10-26) found:
+
+- CI is not required before merge in most delta-anugrah repos.
+- Claude rules are gitignored in one repo, so they exist on one laptop only.
+- Six formatter styles are in use, and some repos have lint that never runs.
+- Secrets are committed in git in several repos.
+- Claude attribution shows up in commits, despite the owner's rule against it.
+- Production deploys rebuild the image instead of promoting the tested one.
+- 209 of 258 GitHub Action references are not pinned to a SHA.
+
+The template makes the best patterns already proven in those repos the default for every new project, enforces them with tools instead of prose, and lets generated projects pull later fixes.
+
+## 2. Goals, non-goals, anti-goals
+
+Goals:
+
+1. `copier copy` produces a repo that passes `make check` and has CI on day one, and that can deploy to staging once the server exists.
+2. Production grade: secure by default, scalable, maintainable, efficient. Every rule has an enforcer.
+3. Works on paid GitHub (Pro, Team, Enterprise) and on free GitHub, for private repos **(user)**.
+4. Deploys to DigitalOcean first. The same pattern also runs on AWS EC2 and GCP Compute Engine **(user)**.
+5. Claude Code works safely and stays on track (guards, evidence, TODO and PROGRESS).
+6. Generated projects receive template improvements through `copier update`.
+7. Ready for official office projects with a team after the pilot (section 18) **(user)**.
+
+Non-goals for v1:
+
+- Migrating existing repos onto the template.
+- Presets other than Node/TS. Python/FastAPI, Go and Frappe come later.
+- Managed runtimes (App Platform, Cloud Run, ECS, Kubernetes).
+- A full login product. v1 ships the authorization framework and a pluggable session (6.6) **(call)**.
+- Multi-region or high availability beyond two app containers plus a managed database.
+
+Anti-goals (a failure even if everything technically works):
+
+- A template so heavy that people strip it down: CLAUDE.md over 150 lines, mandatory reading lists, agent files nothing invokes.
+- Rules that live only in prose.
+- Security features that leak client information. Examples: keyless cosign writes private repo names to a public log, and the Mend-hosted Renovate app reads client code.
+- Gates that are red from day one and then get ignored.
+- Silent drift between the template and the projects generated from it.
+
+## 3. Constraints and verified facts (2026-10-26)
+
+GitHub plans:
+
+- delta-anugrah is on Team. Rulesets and required PR reviews work on private repos.
+- Environment required reviewers and wait timers need Enterprise for private repos. So do artifact attestations.
+- The Ujigo org is on Free. Its private repos get no rulesets, no branch protection and no environments.
+- Public repos get rulesets and environments on every plan.
+
+Other constraints:
+
+- **Repos span several orgs and personal accounts.** Private reusable workflows cannot be called across orgs, so every generated repo carries its own copies of the workflows, versioned by the template.
+- **Dev machines are macOS**, with `/bin/bash` 3.2, GNU make 3.81 and `/usr/bin/python3` 3.9. Every hook, script and Makefile must work there.
+- **The global `rtk` hook rewrites commands.** It is a PreToolUse hook that answers `allow` and rewrites `git push …` into `rtk git push …`. Claude Code checks deny/ask rules against the rewritten text. Hard blocks must therefore come from a project PreToolUse hook that answers `deny` (deny beats allow across hooks, and each hook sees the original command). Deny rules must also cover the `rtk …` form.
+- **Node 25 and later ship without corepack.** pnpm must be installed explicitly and pinned.
+- **Next.js 16.3+ `next dev` may write AGENTS.md/CLAUDE.md** when it detects an agent. Turn that off in the Next config (option `agentRules: false`; verify the name at build time).
+- **GitHub merge buttons always create new commits**, including squash and rebase. A fast-forward promotion must be a ref update (API or `git push`) by an allowed actor.
+- **Ref updates made with `GITHUB_TOKEN` do not trigger other workflows.** Promotion workflows must build and deploy by themselves.
+- **Squash merges copy commit trailers (Co-Authored-By) into the message** unless the squash message is set to "PR title and description".
+- **Renovate reads its config from the default branch only**, and scheduled workflows run only on the default branch.
+- **Grype ignore rules have no expiry field.** `reason` is free text.
+- **Docker published ports bypass ufw.** Bind to 127.0.0.1 or an internal network only.
+- **Private forks are deleted when access to the source repo is removed.**
+- **Small team.** delta-anugrah has 4 members, and PRs are authored by one account and approved by another. A required review needs at least 2 people with write access.
+
+## 4. Shape of the template
+
+- **Repo:** `delta-anugrah/project-template`, private. The org is the **(user)** choice; the name is a **(call)**.
+- **Mirror:** `marcoabelz/project-template`, a separate repo and not a fork. It syncs automatically from the org repo with a read-only token. The owner wants both copies **(user)**; the mechanism is a **(call)**.
+- **Engine:** Copier 9 or later **(call)**. The repo root holds the template's own README, docs, CI and tests. Generated content lives under `template/` (`_subdirectory`).
+- **Versioning:** the template gets semver tags plus a CHANGELOG. Each generated repo records its template version in `.copier-answers.yml`. `make template-update` runs `copier update` and the result goes through a normal PR.
+- **Who owns which files (call):**
+  - Template-owned: `.github/workflows/`, `.github/actions/`, `deploy/bin/`, `deploy/tests/`, `scripts/`, the generic hooks/agents/skills/rules in `.claude/`, `packages/tooling`, `packages/core`, and the `Makefile`. Project targets go in `project.mk`, which the Makefile includes. Each template-owned file starts with the header line `managed by project-template: change it upstream`.
+  - Project-owned: `apps/*`, `packages/contracts`, `db/migrations/`, `deploy/config.sh`, `deploy/<env>/`, `project.mk`, project rules, and the contents of the docs.
+  - Shared: `CLAUDE.md`.
+  - `copier update` applies the template's diff as a 3-way merge. Local edits survive, and conflicts show up in the update PR. `file_guard` asks before Claude edits a template-owned file. Project extensions live in project-owned code (for example `apps/api/src/shared/`), never in `packages/core`.
+- **Access from other orgs (call):** the template stays private. A project records the URL it was copied from: the org repo, or the `marcoabelz` mirror for personal and other-org projects. `make template-update` uses the developer's own git credentials. `template-update.yml` uses an optional read token and skips with a notice when the token is missing.
+- **Adding components later (call):** `copier update` with new `components` answers must add a component cleanly. That covers contracts, compose services, workflows and the deploy `SERVICES` list. Template CI tests one upgrade path: web only → web + api + worker.
+
+Copier questions, asked once at creation:
+
+1. `project_name`, `project_slug`, `description`.
+2. `components`: any of `web`, `api`, `worker` (at least one). `contracts` is included whenever `api` is.
+3. `database`: `postgres` or `none`. `worker` requires `postgres`.
+4. `github_owner`, `github_repo`, `visibility` (private or public).
+5. `github_plan`: `free`, `pro`, `team` or `enterprise`. **This is asked first (user).** The default comes from auto-detection: `gh api orgs/<owner> --jq .plan.name` for an org, or `gh api user --jq .plan.name` for a personal account. The owner must confirm the value. A public repo on Free is treated like paid.
+6. `maintainers`: GitHub handles, used for CODEOWNERS and ruleset bypass lists. `required_approvals` defaults to 1.
+7. `domains`: staging and production.
+8. `deploy_target`: `do-droplet` (default), `aws-ec2` or `gcp-gce`. All three use the same adapter; only the docs differ (firewall, database product names).
+9. `notifications`: a Discord webhook, yes or no.
+10. `default_locale`: `id` or `en`, asked only when `web` is chosen.
+
+The first Claude session in a generated repo runs the `kickoff` skill. It re-confirms the GitHub plan, runs `make doctor`, and fills `docs/TODO.md` with the setup steps that are left.
+
+## 5. Generated project layout
+
+```text
+<project>/
+├─ CLAUDE.md                 # max 150 lines, fixed section order
+├─ AGENTS.md -> CLAUDE.md    # symlink
+├─ README.md                 # quick start in 15 minutes
+├─ Makefile                  # the single entry point for local work and CI
+├─ compose.yml               # local: postgres, mailpit, full-stack profile
+├─ .env.example              # every env var; CI checks it against the schema
+├─ .nvmrc .editorconfig .gitattributes .gitignore .dockerignore
+├─ package.json pnpm-workspace.yaml pnpm-lock.yaml
+├─ apps/
+│  ├─ web/                   # Next.js (if chosen)
+│  ├─ api/                   # Fastify (if chosen)
+│  └─ worker/                # jobs + outbox relay (if chosen)
+├─ packages/
+│  ├─ contracts/             # zod schemas -> OpenAPI -> typed client
+│  ├─ core/                  # config, logger, errors, ids, money, clock, db, idempotency, outbox, http client
+│  └─ tooling/               # shared eslint, tsconfig, prettier, vitest presets
+├─ db/migrations/            # SQL, forward-only
+├─ tests/load/               # k6 scripts
+├─ postman/collections/  postman/environments/
+├─ docs/                     # TODO, PROGRESS, CODING-STANDARD, REVIEW-CHECKLIST, architecture,
+│                            # security, github-setup, adr/, runbooks/, progress/ (archive)
+├─ deploy/                   # bin/, staging/, production/, caddy/, tests/, config.sh, README.md
+├─ scripts/                  # doctor, check-env-example, check-grype-ignores, ai-lint,
+│                            # approvals-check, promote, release, github-setup
+├─ .claude/                  # settings.json, hooks/, agents/, skills/, rules/, README.md
+├─ .github/                  # workflows/, actions/notify, CODEOWNERS, pull_request_template.md
+├─ renovate.json .grype.yaml .gitleaks.toml
+└─ SECURITY.md CONTRIBUTING.md
+```
+
+## 6. Stack preset: Node/TS monorepo
+
+- **Shape: one repo with web, api and contracts (user).** Components are picked at creation.
+- **Tooling:** pnpm workspaces with a single lockfile **(call)**. `packageManager` pins the exact pnpm version. `.nvmrc` pins the exact version of the newest Node Active LTS, and `engines` matches it.
+
+### 6.1 web (Next.js)
+
+Next.js App Router with strict TypeScript, Tailwind and shadcn/ui **(call)**.
+
+- **Security headers:** `poweredByHeader: false`, a CSP and the standard security headers.
+- **Server code:** `import "server-only"` in server modules. `ignoreBuildErrors` is never allowed.
+- **Errors:** `error.tsx` and `global-error.tsx` show a generic message plus the request ID (or Next's error digest). A server error message is never rendered. The typed API client turns error codes into localized messages.
+- **Text:** i18n message files plus a parity test across locales.
+- **Data access:** through the typed client generated from `contracts`.
+- **web-only projects with a database** use the same `core` package and layering inside `apps/web` (the jual-motor pattern).
+
+### 6.2 api (Fastify)
+
+Fastify with the zod type provider **(call)**.
+
+- **OpenAPI:** generated from `contracts` and committed. CI regenerates it and fails on any diff.
+- **Layering:** route → controller → service → repository, enforced by lint.
+- **Health:** `/health` (liveness), `/health/ready` (checks the DB, returns 503 when it is down) and the app version.
+- **Request handling:**
+  - a request ID on every request;
+  - rate limiting;
+  - strict CORS;
+  - body size limits;
+  - graceful shutdown;
+  - one global error handler and one not-found handler, both built on the core mapper (PROD-1). Fastify's default error serializer is never used for errors;
+  - an `x-request-id` header: accepted when it is a valid UUID, generated otherwise, and returned on every response.
+
+### 6.3 worker
+
+A job queue backed by Postgres, using pg-boss or graphile-worker (the builder decides). There is no Redis in v1 **(call)**.
+
+The worker runs the outbox relay. Every job:
+
+- is idempotent;
+- retries with backoff;
+- lands in a dead-letter table when it is exhausted;
+- shuts down gracefully.
+
+### 6.4 core package
+
+- **config:** a zod env schema, parsed once at startup. `process.env` is banned everywhere else.
+- **logger:** pino, with PII and secret redaction.
+- **errors:** an AppError taxonomy and one mapper from codes to HTTP status. Unknown errors become a generic 500.
+  - Errors are detected by a brand symbol instead of `instanceof` (jual-motor ADR 0007).
+- **ids:** UUIDv7 for every public ID.
+- **money:** integer minor units.
+- **clock:** UTC and injectable, so tests can control time.
+- **db:** Kysely, plus a transaction helper and row-lock helpers.
+- **idempotency:** a middleware plus a table holding the key, the request hash, the stored response and an expiry (24h).
+  - Same key with a different body → 422.
+  - Same key while the first request is still running → 409.
+- **outbox:** events are written in the same transaction as the data, and the relay publishes them after commit.
+- **http client:** timeouts, retry with jitter (idempotent calls only) and a circuit breaker.
+
+### 6.5 database
+
+- **Engine:** Postgres, with Kysely **(call)** and plain SQL migrations through dbmate **(call)**. This is the jual-motor pattern.
+- **Roles:** two separate DB roles. `migrator` runs DDL, and `app` gets DML only (jual-motor ADR 0003).
+- **Migration rules:** migrations follow expand/contract, and an applied migration is never edited. A file guard and a CI check enforce this.
+- **When they run:** the migrator image runs before the new app version starts.
+
+### 6.6 auth (v1 scope)
+
+v1 ships the authorization framework only **(call)**:
+
+- **Route policies:** every route declares a policy: `public` (must also have a rate limit) or `auth` (with a permission).
+- **Permissions and tenancy:** a `permit()` helper and a tenant-scope type (tanam-backend pattern). Asking for another tenant's row returns 404.
+- **Session:** a pluggable session resolver, with a dev/test implementation.
+- **Coverage test:** it fails on any route without a declared policy.
+
+Real login (password, SSO, OAuth) is chosen per project. The docs list the recommended options.
+
+### 6.7 example module
+
+One small end-to-end module; the builder picks the domain. It must show all of these:
+
+- validation and authz;
+- a transaction with an idempotency key;
+- an outbox event;
+- cursor pagination;
+- an audit log entry;
+- unit, integration and e2e tests;
+- Postman requests.
+
+A skill removes the module cleanly once the project no longer needs it.
+
+## 7. Coding standard
+
+`docs/CODING-STANDARD.md` lists every rule with these fields: ID, rule, why, enforced by, exceptions.
+
+- CLAUDE.md quotes at most 15 core rules, by ID.
+- Path-scoped `.claude/rules/*.md` carry the details for each area.
+- A test fails when any doc cites an unknown rule ID or a path that doesn't exist (autograde pattern).
+
+Rules marked ★ were required by the owner **(user)**. All the others are agreed **(user)** unless marked **(call)**.
+
+| ID | Rule | Enforced by |
+| --- | --- | --- |
+| SEC-1 | Validate every external input with a schema at the edge; reject unknown keys | schema in every route, route test |
+| SEC-2 | Authz on the server, deny by default. User, tenant, role and price come from the session or the DB, never from the request body. Another tenant's row returns 404 | route-coverage test, cross-tenant test |
+| SEC-3 | SQL only through Kysely with parameters. Identifiers come only from constants | lint ban on raw interpolated SQL (allowlist) |
+| SEC-4 | No secrets in code or git. `.env*` is ignored except `.env.example`. Production refuses to start with default credentials | gitleaks (hook + CI), startup check |
+| SEC-5 | Security headers and CSP, strict CORS, cookies with httpOnly + secure + sameSite | e2e header test |
+| SEC-6 | Webhooks: HMAC over the raw body, a timestamp, a timing-safe compare, and dedupe by event ID | example + unit tests |
+| SEC-7 | URLs supplied by users are fetched only through the SSRF-safe client **(call)** | lint ban on bare fetch in api |
+| SEC-8 | Rate limits on public routes; limits on body and upload size | route-coverage test |
+| SEC-9 | Staging and local environments never hold production data. Seeds and fixtures are synthetic **(call)** | review, runbook |
+| PROD-1 | ★ No raw error ever reaches a user. One error taxonomy and one mapper. Every error response is `{ error: { code, message, requestId } }`, where `code` is stable and `message` is safe, localizable text. A response never carries a stack, SQL, driver text, file path or internal ID. Unknown errors become a generic 500. Validation errors list only field names and codes. DB errors are mapped (unique violation → 409). One global error handler and not-found handler in the API; generic error pages in the web | mapper unit tests, error-leak integration test, e2e error-page check |
+| PROD-2 | ★ Logs make any error easy to find. They are structured JSON (pino) with fixed fields: `time` (UTC), `level`, `msg`, `requestId`, `service`, `version` (git SHA), `env`, `method`, `route`, `status`, `durationMs`, `userId`/`tenantId` (internal IDs only), `errorCode`, and `err` (type, message, stack, cause chain). The request ID appears on every log line and response, and it travels with outbound calls, jobs and outbox events. PII and secrets are redacted. Levels: `error` for 5xx and unhandled errors, `warn` for degraded dependencies, `info` for one line per request; `debug` is off in prod. No `console` | `no-console` lint, logger unit tests (fields, redaction), request-ID propagation test |
+| PROD-3 | Every outbound call has a timeout. Only idempotent calls retry (with backoff and jitter). Flaky dependencies get a circuit breaker | lint ban on bare fetch/axios outside the core client |
+| PROD-4 | Liveness, readiness and version endpoints; graceful shutdown | smoke test |
+| PROD-5 | Config is parsed once from the schema. Every variable is listed in `.env.example` ★ | lint + `check-env-example` |
+| DATA-1 | ★ Writes with several steps run in one transaction. No external calls inside a transaction; use the outbox | integration tests, review checklist |
+| DATA-2 | ★ No race conditions. A check followed by a write must be atomic: a unique constraint, an atomic update, `SELECT … FOR UPDATE`, or a version column | concurrency integration tests |
+| DATA-3 | ★ POST routes with side effects (payments, orders, sends) require an `Idempotency-Key`. Incoming webhooks are deduped by event ID | route policy + route-coverage test |
+| DATA-4 | Money is stored as integer minor units, never as a float | branded type, lint |
+| DATA-5 | Time is stored in UTC (`timestamptz`) and converted only for display. The clock is injected | lint ban on `new Date()` outside core and tests |
+| DATA-6 | Public IDs are UUIDv7. Sequential IDs are never exposed | type + review |
+| DATA-7 | Migrations are forward-only and follow expand/contract. An applied migration is never edited | file guard + CI |
+| DATA-8 | An audit log records sensitive actions: auth events, role changes, deletes, admin actions | example + review |
+| SCALE-1 | App processes are stateless: no in-memory state shared across requests | review |
+| SCALE-2 | Heavy or slow work goes to the worker | review |
+| SCALE-3 | Every list endpoint uses cursor pagination with a maximum page size | route test |
+| SCALE-4 | Jobs are idempotent, retry with backoff, and dead-letter when exhausted | worker tests |
+| EFF-1 | No N+1 queries. Frequent queries have an index. New heavy queries come with an EXPLAIN in the PR | integration tests, PR template |
+| EFF-2 | A cache always has an explicit TTL or invalidation rule | review |
+| MAINT-1 | ★ No hardcoded strings or magic numbers. UI text goes in i18n files. Fixed values (statuses, roles, error codes, limits, event/queue/cache keys) go in constants or enums. Values that differ per environment go in config. Exceptions **(call)**: import paths, test names, log message text | `no-magic-numbers`, i18n `no-literal-string` in JSX, union types |
+| MAINT-2 | Code is organized in feature folders with the layering route → controller → service → repository. Modules talk to each other only through services | eslint boundaries / `no-restricted-imports` |
+| MAINT-3 | TypeScript strict, plus `noUncheckedIndexedAccess`, `noImplicitOverride` and `verbatimModuleSyntax`. No `any`, no `@ts-ignore` | tsc + lint |
+| MAINT-4 | Zero lint warnings. Every disabled rule states a reason | `--max-warnings 0`, `require-description`, `reportUnusedDisableDirectives` |
+| MAINT-5 | One formatter (Prettier). Limits on file and function size | lint |
+| MAINT-6 | Decisions with lasting impact get an ADR that names its enforcer | PR template |
+| MAINT-7 | ★ Docs change with the code, so no doc goes stale. `docs/DOCS-MAP.md` maps each code area to the docs it affects. Every path cited in docs exists. TODO and PROGRESS stay current | `check-docs-impact` in `pr-lint`: a PR touching a mapped area must also touch one of its docs, or say `Docs: not needed: <reason>`. Also the doc-links test, the `docs_guard` Stop hook, and the `docs-sync` agent |
+| MAINT-8 | ★ Comments only where the why isn't obvious, at most one line each. No commented-out code. A longer explanation goes in an ADR or doc, linked in one line | `check-comments` script |
+| MAINT-9 | ★ SOLID: one responsibility per module and per function. Services depend on interfaces and are wired in one composition root. Extend through adapters or strategies instead of editing callers. Interfaces stay small | lint limits **(call)**: `max-lines` 300, `max-lines-per-function` 50, `complexity` 10, `max-params` 4; layering rules; review checklist |
+| MAINT-10 | ★ DRY: one source of truth for logic, constants and types. Shared code moves to `packages/core` or to the feature module that owns it. Tests may repeat for clarity | jscpd in `make check` **(call)**: clones of 70+ tokens fail; tests and generated files are excluded |
+| GIT-1 | ★ Conventional Commits in English. No AI attribution anywhere (commits, PR bodies, squash messages, tags, release notes): no `Co-Authored-By: Claude` / `Claude Code` trailers, no "Generated with Claude Code" lines | commitlint + attribution check (hook + CI), `attribution` settings left empty |
+| GIT-2 | Branch names follow `<type>/<kebab>`. A warning fires above 400 changed lines in a PR | CI check |
+
+Tool configs:
+
+- **ESLint:** flat config with `recommendedTypeChecked` and boundaries (jual-motor / eo-web).
+- **Prettier:** the defaults plus `printWidth: 100`.
+- **Git hooks:** husky 9 with lint-staged, commitlint and gitleaks staged scanning. No hook may use `|| true`.
+- **Duplication:** jscpd, configured in `.jscpd.json` (MAINT-10).
+- **Comments:** `scripts/check-comments.mjs` (MAINT-8).
+
+## 8. Testing
+
+All layers below were agreed **(user)**.
+
+| Layer | What | Notes |
+| --- | --- | --- |
+| Unit | Vitest, files next to the code | Mock only process boundaries: vendor HTTP, payments, LLM, mail, clock |
+| Integration | Vitest project `*.int.test.ts` on real Postgres | Migrations run in globalSetup. Each test rolls back its transaction or uses its own tenant. Never assert on SQL strings |
+| Concurrency | Parallel requests | Covers idempotency, stock/limits and unique constraints |
+| Security | Route-coverage test; cross-tenant (IDOR) suite; e2e checks of headers and CSP | The route allowlist needs a reason per entry |
+| Error leak **(user)** | A test-only route throws an error whose message contains a canary string, and a DB error is forced | The response may hold only `code`, the generic message and `requestId`: never the canary, a stack, SQL or a path. The same `requestId` must appear in the captured log line with the full error. e2e checks the error pages the same way |
+| Contract | OpenAPI regenerated and diffed in CI; responses validated against the schema in integration tests | Run the Postman collection in CI if the Postman CLI works without an account; otherwise schema validation is the gate |
+| Migration | All migrations applied to an empty DB, then a schema drift check | Expand/contract is checked in review |
+| E2E | Playwright against the production build and a test DB, desktop + mobile | A page guard fails the test on console errors and failed requests. Outbound requests are blocked. No fixed sleeps. Trace kept on failure. axe accessibility checks on key pages |
+| Smoke | Image smoke before deploy; post-deploy smoke through the public URL | Before deploy: starts, healthy, right version, non-root. After deploy: version, readiness, headers, one read-only business flow |
+| Load | k6 per critical endpoint | Run on demand against staging before big releases; not part of PR CI |
+| Restore drill | Quarterly issue with a checklist | Restore the latest backup into a scratch DB, then run smoke |
+
+DB safety: tests refuse any non-local DB host and require a `cluster_name` marker on the DB (eo-web pattern). DB URLs are never printed.
+
+Gates:
+
+- **No skips:** a skipped or `.only` test fails CI. `--passWithNoTests` is banned.
+- **Coverage:** v8 thresholds per logic directory (`packages/core`, services). Start at 80% lines and 75% branches **(call)**. They are tuned during the pilot and never lowered after v1.
+- **Definition of Done** (in CLAUDE.md):
+  - `make check` is green.
+  - Add `make test-integration` when queries or migrations changed, and `make e2e` when a user flow changed.
+  - Paste the counts. Anything not run is reported as NOT RUN with the reason. Skipped is never passed.
+- **CI order:**
+  1. quick: format, lint, typecheck, unit, contracts, env-example check, ai-lint.
+  2. integration: Postgres service, migrations from empty, drift check.
+  3. e2e: runs on `promote-staging`, nightly on `dev`, and on PRs that touch `apps/web` **(call)**.
+
+## 9. Docker, Makefile, local development
+
+Docker and a Makefile are mandatory in every project **(user)**.
+
+Dockerfile (one per app, or one multi-target file):
+
+- Multi-stage: deps → build → runtime.
+- The base image `node:<exact>-<variant>@sha256:…` comes in as an ARG that Renovate manages.
+- BuildKit cache mounts.
+- Install with `pnpm install --frozen-lockfile --prod --ignore-scripts`, with explicit build allowances.
+- pnpm is installed explicitly, not through corepack.
+- The runtime stage has no npm, pnpm or yarn.
+- Runs as a non-root user, with a `HEALTHCHECK`, OCI labels (source, revision, version) and a separate `migrator` target.
+- No secrets in build args. Use `--mount=type=secret` instead.
+- The `.dockerignore` is allowlist-style and excludes `.env*`, `.git`, `.claude` and `docs`.
+
+`compose.yml` for local work:
+
+- Postgres pinned by digest, with a healthcheck and the `cluster_name` marker.
+- Mailpit, when the app sends mail.
+- A `full` profile that runs the real app images.
+- Ports bound to 127.0.0.1.
+
+Local modes **(call)**:
+
+- `make dev`: services run in Docker and the apps run on the host, for fast reload.
+- `make up`: the full stack runs in Docker with production-like images.
+
+Makefile:
+
+- Compatible with GNU make 3.81, every target `.PHONY`, plus a `help` target.
+- CI runs `make ci` and nothing else.
+
+Targets:
+
+| Group | Targets |
+| --- | --- |
+| Setup | `doctor`, `setup` |
+| Run locally | `dev`, `up` |
+| Checks | `check`, `fmt`, `lint`, `typecheck`, `ci` |
+| Tests | `test`, `test-integration`, `e2e`, `smoke` |
+| Build | `build`, `api-docs` |
+| Database | `db-up`, `db-migrate`, `db-new-migration NAME=`, `db-reset` (local only, guarded) |
+| Release | `promote-staging`, `release V=`, `rollback ENV= V=`, `status ENV=` |
+| Repo | `github-setup`, `template-update` |
+
+## 10. Branch flow
+
+The flow is dev → staging → main **(user)**.
+
+Branches:
+
+- **`dev`:** the integration branch, with no server **(user)**. It is the GitHub default branch, so feature PRs, Renovate config and scheduled workflows all live there **(call, required by the Renovate constraint)**.
+- **Feature branches:** `<type>/<kebab>`, cut from `dev`, with a PR back into `dev`, squash merge, CI `verify` green, and review according to the plan (section 15) **(user)**.
+- **`staging`:** has a server. It moves only through `make promote-staging`, a fast-forward to a `dev` commit with green CI **(user)**.
+- **`main`:** has a server. It moves only through `make release V=x.y.z` (a fast-forward to the staging commit that passed QA) and through hotfix PRs **(user)**.
+- **Tags:** `vX.Y.Z` on `main` is the production release **(user)**.
+
+Hotfix: cut `hotfix/*` from `main` and open a PR into `main` (merged by a maintainer). Then:
+
+1. The image is built once.
+2. CI, integration, e2e and image smoke run.
+3. `make release` deploys it to prod, with post-deploy smoke and auto-revert.
+
+A workflow then opens a back-merge PR `main → dev`, which is the only PR type allowed to merge with a merge commit. Hotfixes skip the staging server, protected by the gates above **(call)**. The next normal release refuses to run until `main` is an ancestor of `staging`, which means the back-merge has been promoted. The error message says exactly that.
+
+The scripts check before moving any ref:
+
+- the move is a fast-forward;
+- CI is green on the exact SHA;
+- every commit in the range comes from a PR with at least `required_approvals` approvals from people other than the PR author **(user: approval must work on free plans too)**. This check runs on every plan; on Free it is the main enforcement. Two **(call)** details:
+  - PRs opened by bots (Renovate) still need a human approval, and no account is exempt.
+  - `required_approvals: 0` is allowed for solo repos. Promote and release then label the release "unreviewed" in their output and in the GitHub Release notes.
+- prod needs a typed confirmation of the version.
+
+## 11. CI/CD and deploy
+
+Every workflow:
+
+- pins actions to a SHA with a version comment;
+- sets `permissions: {}` at the top and grants per job;
+- has `timeout-minutes`;
+- shares one concurrency group per environment for deploys, with no cancel;
+- uses `persist-credentials: false`;
+- never uses `pull_request_target`;
+- skips with a notice when an optional secret is missing (except deploy, which fails).
+
+| Workflow | Trigger | Does |
+| --- | --- | --- |
+| `_verify.yml` | reusable | `make ci` with a Postgres service; uploads reports |
+| `ci.yml` | PR into dev/main, push to dev | `_verify`. Flow guard: a PR base must be `dev`, or `main` for `hotfix/*` |
+| `promote.yml` | dispatch (`make promote-staging`) | Resolves the SHA (dev HEAD by default) → runs the checks → builds images once (`sha-<40>` with SBOM + provenance attestations) → Grype scans by digest → moves the `staging` ref → deploys staging → smoke → records the deployed digests → notify |
+| `release.yml` | dispatch (`make release V=`) | Runs the checks (main is an ancestor of staging; staging is healthy on that SHA; the version is unused) → moves the `main` ref → tags `vX.Y.Z` → retags the digest (`imagetools create`, no rebuild) → deploys prod → smoke through the public URL → creates a GitHub Release → notify. A hotfix SHA builds and scans its image first. On Free plans the same steps run locally through `scripts/release` (section 15). Release notes **(user: every new feature and fix is listed)**: git-cliff over the commits since the previous tag, skipping merge commits. They are grouped as Breaking changes, Features, Fixes, Security, Performance and Other, and each line links its PR. Upgrade notes follow: env vars added or removed in `.env.example`, and migrations added under `db/migrations/`. The notes go into the annotated tag and the GitHub Release. The release fails if a commit in the range isn't a Conventional Commit, or if the notes are empty. `make release-notes V=` previews them, and `release-gate` checks them against the PRs merged since the last tag |
+| `pr-lint.yml` | PR opened, edited, synchronized or reopened | `scripts/check-pr.mjs` on the PR title and body, both passed through `env:` |
+| `rollback.yml` | dispatch | Env, version and typed confirmation → checks the image exists → rolls back with no migrations → smoke |
+| `backmerge.yml` | push to main that is not a fast-forward | Opens a PR `main → dev` |
+| `scan-deployed.yml` | daily 01:17 UTC + dispatch | Grype on the recorded deployed digests; one issue per environment is opened or updated, labelled `security` |
+| `eol.yml` | monthly | endoflife.date for nodejs, postgresql and the base OS; opens an issue when end of life is ≤ 90 days away or past |
+| `renovate.yml` | weekly + dispatch | Self-hosted Renovate with a GitHub App token |
+| `ghcr-cleanup.yml` | weekly | Keeps `v*` and the last N `sha-*` images; dry run first |
+| `restore-drill.yml` | quarterly | Opens the restore checklist issue |
+| `template-update.yml` | weekly | Opens an issue when a newer template tag exists |
+
+Record the deployed digests somewhere the daily scan can read without prod SSH, for example the GitHub Deployments API. The state file on the server stays the source of truth for rollback.
+
+Deploy adapter (VPS: DigitalOcean Droplet, EC2 or GCE) **(user: DO first; call: details)**:
+
+- **Servers:** staging and production never share a server **(call)**. One server may host several projects; each project-environment gets its own OS user, directory and compose project. Default: every project gets its own prod server, while staging servers may be shared across projects to save cost **(call)**. Ubuntu LTS with unattended security upgrades.
+  - **Firewall:** cloud firewall plus ufw. Ports 80/443 are public. SSH (22) is key-only, restricted by IP where possible.
+  - **Docker:** Docker Engine and the compose plugin, installed from Docker's own repo.
+- **Proxy:** one `edge` Caddy per server (automatic TLS), installed by `install-server` on a shared Docker network. Each project-environment adds its own site file, and its containers join that network. Nothing else publishes ports **(call)**.
+- **Database:**
+  - Prod uses DigitalOcean Managed PostgreSQL with point-in-time backups. One cluster per project is recommended; the fallback is a shared cluster with its own database and roles per project.
+  - Staging may use a Postgres container on the staging server **(call)**.
+  - Trusted sources = the droplet. Separate `migrator` and `app` roles.
+  - AWS uses RDS; GCP uses Cloud SQL.
+- **`deploy/bin/ssh-entry`** (from ujigo): a forced command for each environment user.
+  - It accepts only `deploy|rollback|status <env> <version>` and `logs <env> <request-id>`. `logs` is read-only: it returns the log lines with that request ID from the last 7 days, at most 500 lines. It backs `make logs ENV= RID=` **(call)**.
+  - The GHCR read token arrives on stdin and is short-lived.
+  - The host key is pinned in a GitHub secret, with `StrictHostKeyChecking=yes`.
+  - Never use appleboy ssh-action.
+- **`deploy/bin/deploy.sh`** (from ujigo, generalized through `deploy/config.sh`): `SERVICES`, `HEALTH_PATH`, `MIGRATE_CMD`, `MIGRATE_STATUS_CMD`, `BACKUP_CMD`, `REQUIRED_ENV`.
+  - Process safety: setsid + flock, env invariant checks, a downgrade guard.
+  - Pulls by digest, with a throwaway docker config.
+  - Migrations run through the migrator image. A backup step runs when a migration is pending and the DB has no point-in-time restore.
+  - Rolling replace with health and version checks, and auto-revert in reverse order.
+  - Keeps current/previous state files, and container logs stay on the server.
+- **`deploy/bin/install-server`** (from ujigo): an idempotent bootstrap that runs only from a reviewed commit.
+  - Sets up users, sudoers (checked with `visudo -c`), root-owned directories, the Caddy config and the firewall.
+  - Prints the host key to put in GitHub secrets.
+- **Secrets:**
+  - App secrets live in `/etc/<project>/<env>.env` (root, 0600). `deploy.sh` checks them against a `REQUIRED_ENV` list generated from the env schema.
+  - GitHub holds only the per-environment SSH key, known_hosts, the host and the Discord webhook. On Free plans the prod key stays off GitHub (section 15).
+  - Rotation is described in a runbook.
+- **Tests:** `deploy/tests/*.test.sh` plus shellcheck, both in CI.
+
+## 12. Dependencies and supply chain
+
+All items agreed **(user)**. Dependency updates are held for 3 days **(user)**.
+
+Renovate runs self-hosted through `renovatebot/github-action` with a GitHub App token, so code never leaves GitHub and its PRs trigger CI. `renovate.json`:
+
+- **Base:** `extends: ["config:best-practices"]`, timezone `Asia/Jakarta`, schedule `before 9am on monday`.
+- **Release age:** `minimumReleaseAge: "3 days"` for npm, docker and github-actions. Security updates are exempt.
+- **Security updates:** `vulnerabilityAlerts` with labels `["security"]` and no schedule, plus `osvVulnerabilityAlerts: true`.
+- **PR limits:** `dependencyDashboard: true`, `prConcurrentLimit: 5`.
+- **PR titles:** `semanticCommits: "enabled"`, so Renovate PR titles pass `check-pr` and show up in the release notes.
+- **Grouping:** minor and patch grouped per manager. Majors need dashboard approval.
+- **Node:** `node` is grouped across the Dockerfile, `.nvmrc` and workflows, and limited to LTS majors.
+- **Automerge:** off in v1 **(call)**. GitHub Actions digest updates are never automerged, because a moved tag is the usual hijack pattern.
+- **Branches:** `baseBranchPatterns: ["dev"]`. The old key `baseBranches` was renamed.
+
+pnpm (`pnpm-workspace.yaml`):
+
+- `minimumReleaseAge: 4320`.
+- `minimumReleaseAgeExclude` for the project's own scope.
+- Explicit build allowances, with every other install script denied.
+- Exact version saves.
+- Verify the setting names against the pinned pnpm version.
+
+CI checks:
+
+- **osv-scanner** on the lockfile: fails on high/critical findings that have a fix. It also enforces a license allowlist that blocks GPL/AGPL **(call)**.
+- **gitleaks:** a pinned binary checked by checksum, scanning the PR's commit range.
+- **actionlint, zizmor and renovate-config-validator.**
+- **`check-env-example`.**
+- **`check-grype-ignores`:** each `.grype.yaml` entry must carry `reason: "expires=YYYY-MM-DD; owner=@handle; why=…"`, and CI fails once an entry expires.
+
+Images:
+
+- A Grype gate runs in `promote.yml` before deploy: it fails on high/critical findings that have a fix.
+- BuildKit pushes SBOM and provenance attestations with the image.
+- No keyless cosign, because it publishes the private repo identity to the public Rekor log. Key-based signing can come later.
+
+Repo settings (applied by `github-setup`):
+
+- Dependabot alerts on (free, and they feed Renovate). Dependabot security updates off, because Renovate does that job.
+- Actions must use SHA pinning.
+- The default token is read-only, and Actions cannot approve PRs.
+
+`docs/security.md` covers:
+
+- **Flow:** bot PR → CI → review → dev → staging → release.
+- **Intervals:** CVEs immediately, the deployed-image scan daily, updates weekly, majors monthly, EOL monthly.
+- **SLA:** critical 48h, high 7d, medium 30d.
+- **Handling:** how to treat a scan issue and how to add an expiring ignore.
+- **Rollback.**
+
+`SECURITY.md` explains how to report a vulnerability.
+
+## 13. Claude Code layer
+
+This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`: one rules file, machines guard while documents inform, evidence instead of claims.
+
+- **`CLAUDE.md`:** in English, at most 150 lines, in this order:
+  1. What this is
+  2. How to answer **(user)**: in the user's language, direct and to the point; use an analogy when something is complex
+  3. Commands (with `make check` as the gate)
+  4. Rules (at most 15, by ID). Always included: MAINT-7 (docs never stale), MAINT-8 (one-line comments), MAINT-9 (SOLID), MAINT-10 (DRY), GIT-1 (no AI attribution). Also the skill rule **(user)**: when a procedure is complex, has many steps, or comes up a second time, capture it right away as a skill in `.claude/skills/` (using `write-skill`) and name it in the final report. Generic skills useful to every project go in `docs/TODO.md` as "move to template".
+  5. Never do (mirrors the guard)
+  6. Traps (dated)
+  7. When to read what
+  8. Final report **(user)**: the four-part format in section 14
+  9. Where TODO and PROGRESS live
+- **`AGENTS.md`:** a symlink to `CLAUDE.md`. **`.claude/README.md`** explains the layer to humans: it is a guard rail, not a security boundary.
+- **`.claude/settings.json`:** includes `$schema` and `attribution: {"commit": "", "pr": ""}`, plus `disableBypassPermissionsMode: "disable"` **(call; remove it if the team needs bypass mode)**. Permissions:
+  - allow: read-only git and the exact check commands (`make check`, `make test`, …);
+  - ask: `git push`, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the promote/release/rollback targets, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `package.json`, `db/migrations/**` and `.claude/**`;
+  - deny: reading or editing `**/.env`, `**/.env.*` (except `.env.example`), `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**`; every force-push form, including the `rtk` forms; `git reset --hard`; `git diff --output`/`--no-index`; `docker compose down -v`; destructive `rm`.
+- **Hooks:** each one is called through its interpreter with `"$CLAUDE_PROJECT_DIR"`, so a lost exec bit cannot disable it. Python hooks must run on 3.9.
+  - `bash_guard.py`: built on the sawit `guard.py` core, plus per-repo rules and a BLOCK/ALLOW table test that runs in CI. It returns deny for hard blocks and ask for release and deploy. If the guard itself crashes, it blocks only when the raw command contains a risky word.
+  - `file_guard`: protects `.env*`, hand edits to lockfiles, generated files and applied migrations.
+  - `post_edit`: formats and lints the edited file. Errors come back to Claude through exit code 2.
+  - `stop_gate`: when code changed, runs typecheck plus the affected tests. It honors `stop_hook_active`, caps retries, and says NOT RUN when the DB is down.
+  - `session_brief`: at SessionStart, shows the branch, dirty files, the top TODO items and the last PROGRESS entry.
+  - `docs_guard`: a repo copy that steps aside when the global guard exists.
+  - `session_guard` **(user: suggest a new session when this one gets too long, with the prompt ready)**: a Stop hook.
+    - It estimates how full the context is from the token usage of the last assistant message in `transcript_path` (input + cache read + cache creation). It compares that against `CLAUDE_CONTEXT_WINDOW`, default 200000 **(call)**.
+    - At 60% it blocks once and tells Claude to recommend a new session at the next task boundary.
+    - At 75% it blocks once more and requires a handoff: update `docs/PROGRESS.md` and `docs/TODO.md`, then end the reply with a "New session" block holding a ready-to-paste prompt.
+    - The thresholds are a **(call)**. After plan 2 it can also be installed globally on a dev machine, with the owner's go-ahead.
+- **Agents:**
+  - `rule-reviewer`: opus, diffs against the fetched base, ends with an EVIDENCE CHECK.
+  - `security-reviewer`: has a diff mode and a full-audit mode, plus the bypass classes from leak-hunter.
+  - `qa-runner`: reports RAN / NOT RUN / VERDICT.
+  - `release-gate`: answers GO / NO-GO and never tags.
+  - `docs-sync`: checks every doc against the code using `docs/DOCS-MAP.md`. It runs before each release (from `release-gate`) and monthly.
+  - `db-reviewer` **(user)**: reviews migrations, queries, transactions, race conditions and idempotency against the DATA rules. It is triggered by changes under `db/` or in repositories.
+  - `qa-explorer` **(user)**: black-box QA through the browser (Playwright) on local or staging, never on prod. It reports findings as P0 to P3 and writes NOT EXECUTED for anything it couldn't run. It never passes something only from reading code.
+  - `deps-reviewer` **(user)**: handles Renovate PRs. It reads the changelogs of the updated packages, flags breaking changes, finds where the package is used, runs the checks, and recommends approve or hold.
+  - The read-only agents get `disallowedTools` plus a PreToolUse allowlist.
+  - Every agent must be referenced by a skill, a hook or CLAUDE.md (checked by ai-lint), so none of them is decoration.
+- **Skills:**
+  - `kickoff`: user-invoked, for the first session.
+  - `verify`: quick or full.
+  - `pre-pr`.
+  - `release`: user-invoked only.
+  - `handoff`: writes the PROGRESS entry, then prints the new-session prompt. The prompt names the plan/task/step, the branch, what is done, the exact next step, open questions, and the files to read first. In the new session, `session_brief` injects the same entry, so the prompt stays short.
+  - `write-adr`.
+  - `new-module`: scaffolds from `.tpl` templates.
+  - `new-migration`.
+  - `remove-example`.
+  - `template-update`.
+  - `write-skill` **(user)**: the way to create a new skill. It sets valid frontmatter, a description that says when to use the skill, and `disable-model-invocation: true` for side effects. No secrets or host names go in a skill. ai-lint validates the result.
+- **Rules:** `.claude/rules/{api,web,worker,db,testing,ci-cd,security}.md`, each with a quoted `paths:` frontmatter.
+- **`scripts/ai-lint` (in CI)** checks:
+  - frontmatter is valid YAML, with no unquoted colon followed by a space;
+  - description lengths;
+  - the CLAUDE.md line limit;
+  - every backticked path exists;
+  - AGENTS.md is a symlink;
+  - hooks exist and are called through their interpreter;
+  - `settings.local.json` is not tracked;
+  - `enableAllProjectMcpServers` is not set;
+  - the guard table passes;
+  - there is no AI attribution in commits or the PR body;
+  - every agent and skill is referenced somewhere (a skill, a hook or CLAUDE.md).
+- **`.gitignore`:** `.claude/settings.local.json`, `CLAUDE.local.md`, `.claude/worktrees/`, `.remember/`, `.playwright-mcp/`.
+- **CODEOWNERS:** covers `.claude/`, `CLAUDE.md`, `.github/`, `deploy/`, `Dockerfile*` and `Makefile`.
+- **MCP:** no MCP servers by default **(call)**.
+
+## 14. Docs and tracking
+
+### Final report format **(user)**
+
+Claude ends every finished task with this report, written in the user's language:
+
+```markdown
+## <Task>: done | partial | failed
+
+**1. Result**
+- <what changed or now works, one line each>
+- Docs: <docs changed, or one sentence why none>
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| `<exact command>` | pass: <counts> |
+| `<exact command>` | fail: <key error> |
+| <what was not run> | not run: <reason> |
+
+**3. Needed from you**
+- [ ] <concrete action for the dev: manual test, third-party setup, secret, approval>
+- If there is none, write "Nothing."
+
+**4. Next**
+- <up to 3 next steps, most important first>
+```
+
+Rules for the report:
+
+- Direct and to the point: one point per line, about 15 lines at most.
+- Results come only from commands that actually ran. Anything that didn't run is "not run" with the reason, never "pass".
+- Questions and decisions waiting on the dev go in part 3.
+- Any project-specific report requirement fits inside these four parts; there is never a second format.
+- Answers that don't close a task (questions, discussion) don't use it.
+
+| File | Content |
+| --- | --- |
+| `docs/TODO.md` **(user)** | Open work only, in sections Now / Next / Later. Each line is a checkbox with an ID, a short title and a link. Finished items move to PROGRESS |
+| `docs/DOCS-MAP.md` **(user: no stale docs)** | A table `\| Code area (glob) \| Docs to update \|`, read by `check-docs-impact`, `docs_guard` and `docs-sync`. Every plan that adds an area adds its row |
+| `docs/PROGRESS.md` **(user)** | Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then the same four parts as the final report (Result / Tests / Needed from dev / Next), plus Decisions when one was made. Entries older than a month move to `docs/progress/YYYY-MM.md` through the `handoff` skill **(call)** |
+| `.env.example` **(user)** | Every variable in the schema, each with a comment and a safe placeholder. CI fails on a mismatch in either direction |
+| `README.md` | Quick start in 15 minutes: prerequisites, `make doctor`, `make setup`, `make dev` |
+| `docs/architecture.md`, `docs/CODING-STANDARD.md`, `docs/REVIEW-CHECKLIST.md` | The REVIEW-CHECKLIST is ordered by rule ID and includes a security section |
+| `docs/adr/0000-template.md` + index | Status, Date, Deciders, Context, Decision, Alternatives, Consequences, **Enforced by** |
+| `docs/runbooks/` | deploy, release, rollback, hotfix, incident, restore, server-setup, secrets-rotation, and find-an-error. The last one goes from a user's request ID to the log lines (`make logs`) and the error-tracking event |
+| `docs/security.md`, `SECURITY.md`, `docs/github-setup.md`, `CONTRIBUTING.md` | See sections 12 and 15 |
+| `postman/` **(user)** | `collections/` in the v3 format (one YAML file per request, with examples) and `environments/` (local, staging, prod) with placeholders only. `make api-docs` generates OpenAPI from `contracts`, then the collection from OpenAPI. CI regenerates both and fails on any diff |
+| `.github/pull_request_template.md` **(user: one format everywhere, English, short, every change recorded)** | **Title:** a Conventional Commit, `type(scope): summary` in the imperative, at most 72 characters. **Body sections:** `## Summary` (what and why, 1 to 3 lines); `## Changes` (one line per change in behavior, API, config, schema or dependencies, ending with `- Docs: <files updated, or not needed: reason>`); `## Verification` (table `\| Command \| Result \|`); `## Risk & rollback` (risk level and why, how to roll back, migrations and new env vars); `## Checklist` (`make check` green, tests added with a failing test first for bugs, docs/ADR/`.env.example` updated, no secrets, no AI attribution); then `Closes #n` when there is an issue. **Enforcement:** `pr-lint.yml` runs `scripts/check-pr.mjs`, which fails on a non-conventional title, a missing section, an empty Summary or Changes, a missing `Docs:` line, a Verification table with no rows, or AI attribution. `check-docs-impact` runs in the same workflow. Bot PRs (Renovate, back-merge) get the title check only. The `pre-pr` skill drafts the title and body from the full diff against the base, so no change goes unlisted. Squash merges use the PR title and body, so the record also lands in git history |
+| `CHANGELOG.md` | Optional. `make changelog` regenerates it from the tags with the same git-cliff config as the release notes **(call)**. The GitHub Release stays the source of truth |
+
+## 15. GitHub setup per plan (`make github-setup`)
+
+The plan is detected first and then confirmed by the owner **(user)**.
+
+| Setting | Free, private | Pro / Team | Enterprise | Public, any plan |
+| --- | --- | --- | --- | --- |
+| `dev` ruleset: PR required, approvals = N, required check `verify`, squash only, no force push or delete | not available | yes | yes | yes |
+| `staging` / `main`: updates restricted to bypass actors (maintainers + the promote App), no force push or delete | not available | yes | yes | yes |
+| Tag ruleset `v*`: create/update/delete restricted to maintainers | not available | yes | yes | yes |
+| Environments `staging` / `production` with branch/tag deployment policies | not available (repo secrets instead) | yes | yes | yes |
+| Required reviewer before a production deploy | no → typed confirmation | no → typed confirmation | yes | yes |
+| Actions: read-only token, SHA pinning required, Actions cannot approve PRs | yes | yes | yes | yes |
+| Dependabot alerts on; squash message = PR title + body; delete branch on merge; auto-merge off; default branch = `dev` | yes | yes | yes | yes |
+
+On Free, the guards move elsewhere **(user: free mode is required)**:
+
+- **The usual checks:** promote and release run the approvals check, CI runs the flow guard, deploys refuse SHAs without green CI, and local hooks catch the rest.
+- **The prod SSH key is never stored in GitHub on Free (call, from the high-security bar).** GitHub cannot limit who reads secrets or runs workflows on a Free private repo. So on Free, `make release` runs the checks and the prod deploy from a maintainer's machine with that maintainer's own key. The server's forced command still applies. Staging deploys from CI.
+- **On paid plans** the prod key lives in the `production` environment. Only `v*` tags can use that environment, and only maintainers can create `v*` tags. `make release` dispatches `release.yml`. The command is the same on both plans.
+- **Staging stays open to any writer on Free.** That's why staging never holds production data (SEC-9).
+
+The script prints the manual steps it cannot do:
+
+- create the GitHub App for Renovate and promotion (once per org);
+- add the bypass actors;
+- add the environment secrets;
+- create the DO resources.
+
+## 16. Monitoring
+
+Monitoring is a **(call)**, required for production.
+
+- **Health:** every app exposes `/health`, `/health/ready` and its version.
+- **Uptime:** DigitalOcean Uptime checks on the prod and staging URLs, alerting by email and Discord. External monitors are documented for AWS and GCP.
+- **Error tracking:** a Sentry-compatible SDK that switches on when `SENTRY_DSN` is set (Sentry or self-hosted GlitchTip), and does nothing otherwise. It is recommended for prod. Events are tagged with `requestId`, the release (git SHA) and the environment, and PII is scrubbed before sending.
+- **Logs:** JSON to stdout with request IDs, Docker log rotation, and a fixed retention on the server.
+- **Server metrics:** the DigitalOcean monitoring agent, with CPU, memory and disk alerts.
+
+## 17. Template self-test, versioning, mirror
+
+- **Template CI:** a matrix of Copier answer sets (full stack; api only; web only; free vs team). For each set, CI:
+  1. generates the project into a temp dir;
+  2. runs `make ci` with Postgres;
+  3. builds the images and runs a container smoke test;
+  4. runs ai-lint, actionlint and zizmor on the generated workflows;
+  5. runs the deploy script tests and, for the full-stack set, the throwaway-server deploy test (section 18).
+- **Releases:** semver tags plus a CHANGELOG. Generated repos run `make template-update`, and the change comes in as a PR.
+- **Mirror:** a scheduled workflow in `marcoabelz/project-template` pulls from the org repo with a read-only fine-grained token. No write credential to the org is stored outside the org **(call)**. It syncs branches and tags, so personal and other-org projects can use the mirror as their template source.
+
+## 18. Phases and acceptance
+
+The work is split into two phases **(user)**. Everything is built and tested in phase 1, including deploy. Phase 2 only checks it on real DigitalOcean.
+
+**Phase 1: build everything and test it without a cloud server (now).** Scope:
+
+- the Copier template and its questions;
+- the Node/TS skeleton (web, api, worker, contracts, core) with the example module;
+- the coding standard and lint;
+- every test layer, the Docker images, the Makefile;
+- all workflows in section 11, including the deploy steps of promote/release, `rollback.yml`, `scan-deployed.yml` and `restore-drill.yml`;
+- `deploy/` (ssh-entry, deploy.sh, install-server, edge Caddy, deploy tests) and the Free-plan local prod release (`scripts/release`);
+- the monitoring hooks: health endpoints, the optional error-tracking SDK, and the uptime/metrics setup written as a runbook;
+- the supply-chain checks, the whole Claude layer, docs, TODO/PROGRESS, Postman, `make github-setup`, and the template self-test.
+
+Deploy is tested against a throwaway server **(call)**:
+
+- **In template CI:** the GitHub Actions Ubuntu runner plays the server.
+  1. `install-server` runs on it.
+  2. Postgres runs as a container in place of the managed DB.
+  3. Caddy uses its internal CA instead of public TLS.
+  4. The pipeline deploys over SSH to the forced-command user on localhost.
+  5. It deploys a deliberately broken image and checks that auto-revert happens.
+  6. It runs a manual rollback, then a Free-plan local release through `scripts/release`.
+- **On a laptop:** the same test can run against a local Ubuntu VM (OrbStack or Multipass), as `make deploy-test`.
+- **When it runs:** the job triggers on changes under `deploy/`, `scripts/` or the deploy workflows, plus once a week.
+
+**Phase 2: final check on DigitalOcean (later, when the account is ready).** Only what a real cloud server can prove:
+
+- a real DNS name with public HTTPS;
+- the DO Cloud Firewall;
+- DO Managed PostgreSQL (trusted sources, roles);
+- DO monitoring and uptime checks;
+- a rollback drill on real servers;
+- the daily scan of an image that is really deployed;
+- a Free-plan prod release from a maintainer's machine to a real server.
+
+**`v0.9.0` (end of phase 1)** ships when all of these hold:
+
+1. Template CI is green for every answer set, including the component upgrade path.
+2. The throwaway-server deploy test is green: install, deploy, auto-revert of a broken release, manual rollback, and the Free-plan local release.
+3. On a sandbox repo, promote and release run end to end through the real workflows, deploying to the throwaway server.
+4. On a Free-plan sandbox repo, the free-mode approvals check blocks an unapproved commit.
+5. Renovate opens PRs on a sandbox repo, and the Grype gate fails on a known-vulnerable test image.
+6. A teammate who didn't build the template went from the README to `make dev` in 15 minutes or less.
+7. With `rtk` active, force push, `.env` reads and release attempts are blocked or prompted exactly as designed.
+
+**`v1.0.0` (end of phase 2, ready for the team)** ships when the phase 2 list above passes on real DigitalOcean staging and prod.
+
+Phase 2 needs:
+
+- DigitalOcean billing;
+- two subdomains with DNS access;
+- a Free-plan repo;
+- a second GitHub account for approvals.
+
+Whether the phase 2 pilot is a real project or a throwaway sample is decided when phase 2 starts **(user: later)**.
+
+Phase 1 needs sandbox repos on GitHub (one in delta-anugrah, one on a Free plan), plus the `delta-anugrah/project-template` repo itself. Creating any of them needs the owner's go-ahead at that step.
+
+## 19. Left to the builder
+
+- **Versions:** exact versions of everything, taking the latest stable at build time and pinning it.
+- **Libraries:** the UI kit details; the job queue (pg-boss or graphile-worker); the OpenAPI generator; whether to add Turborepo.
+- **Example module:** its domain.
+- **Copier internals:** the Jinja structure and `_tasks`.
+- **Tuning:** the Prettier details and the coverage numbers (adjusted during the pilot, never lowered after v1).
+- **Record keeping:** how deployed digests are recorded.
+- **TypeScript:** whether `exactOptionalPropertyTypes` is enabled.
+
+## 20. Source files to reuse
+
+Claude layer:
+
+| Repo | Files |
+| --- | --- |
+| sawit | `docs/AI-REPO-STANDARD.md`, `scripts/hooks/guard.py` + `test_guard.py`, `.claude/agents/rule-reviewer.md` + `release-gate.md` |
+| ujigo | `.claude/hooks/guard-files.mjs` + `post-edit-check.mjs`, `.claude/skills/verify` |
+| rolixa-web | `.claude/hooks/typecheck-guard.mjs`, `.claude/agents/security-reviewer.md`, `.claude/skills/pre-pr` |
+| PF2 | `.claude/hooks/check.sh`, `.claude/settings.json` |
+| global | `~/.claude/hooks/docs_guard.py` |
+| autograde | `.claude/agents/qa-runner.md`, `tests/unit/test_doc_links.py` |
+| bpt | `.claude/agents/leak-hunter.md`, `.claude/README.md` |
+| nexio-pro-vision | `.claude/skills/handoff`, `.claude/agents/test-runner.md` |
+| jual-motor | `docs/kickoff.md` |
+
+CI/CD:
+
+| Repo | Files |
+| --- | --- |
+| ujigo | `.github/workflows/{_verify,ci,deploy-staging,release-production,rollback-production,ghcr-cleanup}.yml`, `deploy/bin/{ssh-entry,deploy.sh,install-server}`, `deploy/tests/`, `scripts/rilis.sh`, `src/app/api/health/route.ts`, `.github/actions/discord-notify` |
+| autograde | `.github/workflows/deploy.yml` (candidate → smoke → promote) |
+| nexio-pro-vision | `.github/workflows/release.yml`, `Dockerfile`, `.dockerignore` |
+| eo-web | `Dockerfile` (BuildKit secret) |
+
+Code rules:
+
+| Repo | Files |
+| --- | --- |
+| jual-motor | `eslint.config.mjs`, `src/shared/config/env.ts`, `src/shared/errors/to-response.ts`, `src/shared/lib/logger.ts`, `docs/adr/0003`, `0007` |
+| eo-web | `eslint.config.mjs`, `src/shared/i18n/messages.test.ts`, `scripts/db-runner.mts` |
+| tanam-backend | `CLAUDE.md:731-802`, `src/types/access.ts` |
+| rolixa-web | `.claude/rules/server-actions.md` |
+| autograde | `docs/coding-standard.md`, `tests/unit/test_coding_standard.py` |
+| nexio-pro-vision | `docs/adr/0000-template.md`, `.editorconfig`, `.gitattributes` |
+| nexio-vision-ai | `scripts/check_no_ai_attribution.py`, `apps/web/eslint.config.mjs` |
+
+Testing:
+
+| Repo | Files |
+| --- | --- |
+| jual-motor | `vitest.config.ts`, `tests/integration/db.ts`, `playwright.config.ts` |
+| eo-web | `e2e/fixtures.ts`, `playwright.config.ts` |
+| nexio-vision-ai | `.github/workflows/ci.yml`, `.github/workflows/release-gate.yml`, `scripts/security_regression.py` |
+| ujigo | `src/__tests__/lib/public-rate-limit-coverage.test.ts` |
+| nexio-pro-vision | `backend/tests/api/test_access.py` |
+| palmgrade-frontend | `vitest.config.ts`, `docs/testing.md` |
+| be-satellyte | `src/__tests__/setup.ts` |
+
+Supply chain:
+
+| Repo | Files |
+| --- | --- |
+| bpt | `.github/workflows/image.yml` |
+| autoerp | `deploy/build.sh` (image checks) |
+| nexio-pro-vision | `.github/workflows/ci.yml` (actionlint by sha256) |
+| eo-web | `.github/dependabot.yml`, pnpm build allowances |
+| tanam | gitleaks hook |
+| be-satellyte | BuildKit attestations |
+
+Base paths: Projects = `~/Desktop/Projects/{sawit,pertamina/bpt,nexio-pro-vision,satellyte/*,sawit/*}`. Tools = `~/Desktop/Tools/{ujigo,rolixa-web,PF/PF2,_showcase-shots/jual-motor,nine-figures/eo-web,snail/*}`.
