@@ -1,0 +1,16 @@
+_subdirectory: template
+_answers_file: .copier-answers.yml
+_min_copier_version: "9.19.1"
+
+project_name:
+  type: str
+  help: Human-readable project name
+
+project_slug:
+  type: str
+  help: Lowercase slug used in names
+  default: "{{ project_name | lower | replace(' ', '-') }}"
+
+description:
+  type: str
+  help: One-line project description
