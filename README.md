@@ -50,5 +50,5 @@ Set `TEMPLATE_SRC` to use another template source; the default is `gh:delta-anug
 - A pnpm workspace with shared tooling, the docs skeleton, git hooks, CI and the doc, comment and workflow checks.
 - A Claude Code layer (`.claude/`, `CLAUDE.md`, `AGENTS.md`): guard hooks with tests (`make test-hooks`), read-only review agents, skills (`kickoff`, `verify`, `pre-pr`, `handoff`, `write-adr`, `new-module`, `template-update`, `write-skill`), and path-scoped rules per component. `.claude/README.md` in the generated repo explains each part.
 - `make ai-lint` checks that layer (frontmatter, references, hooks, guard table) and runs inside `make check`.
-- `packages/core` holds config (parsed once from a zod schema), ids (UUIDv7), money (integer minor units) and the clock. `make check-env-example` checks that `.env.example` lists exactly the config keys and runs inside `make check`.
+- `packages/core` holds config (parsed once from a zod schema), ids (UUIDv7), money (integer minor units), the clock, the error taxonomy with its safe-message mapper, and the per-request context. `make check-env-example` checks that `.env.example` lists exactly the config keys and runs inside `make check`.
 - Python 3.9 or newer is a prerequisite because the Claude hooks are Python; `make doctor` checks it.

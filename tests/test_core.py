@@ -55,3 +55,11 @@ def test_check_runs_env_example_check(render):
     assert "node scripts/check-env-example.mjs" in makefile
     check = re.search(r"^check:(.*)##", makefile, re.MULTILINE).group(1).split()
     assert "check-env-example" in check
+
+
+def test_core_exports_errors_and_context(render):
+    core = render(answers_set="web-only") / "packages/core/src"
+    index = (core / "index.ts").read_text()
+    for name in ("AppError", "toErrorResponse", "runWithContext", "ERROR_CODES"):
+        assert name in index
+    assert "fastify" not in (core / "errors/mapper.ts").read_text().lower()
