@@ -31,3 +31,17 @@ def test_help_works_without_project_mk(render):
     (project / "project.mk").unlink()
     out = run(["make", "help"], cwd=project).stdout
     assert "check\tRun every check" in out
+
+
+def test_configure_reasks_questions_with_current_answers(render):
+    project = render(answers_set="full")
+    out = run(["make", "help"], cwd=project).stdout
+    assert "configure\t" in out
+    recipe = run(["make", "-n", "configure"], cwd=project).stdout
+    assert recipe.strip() == "copier update --trust --vcs-ref=:current:"
+
+
+def test_readme_and_contributing_mention_configure(render):
+    project = render(answers_set="full")
+    assert "make configure" in (project / "README.md").read_text()
+    assert "make configure" in (project / "CONTRIBUTING.md").read_text()

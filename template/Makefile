@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor setup fmt fmt-check lint typecheck test dup-check check-docs check-comments check-workflows lint-workflows check ci
+.PHONY: help doctor configure setup fmt fmt-check lint typecheck test dup-check check-docs check-comments check-workflows lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -9,6 +9,9 @@ help: ## Show this list
 
 doctor: ## Check local tools and versions
 	bash scripts/doctor.sh
+
+configure: ## Change the project answers (domains, deploy target, ...)
+	copier update --trust --vcs-ref=:current:
 
 setup: ## Install dependencies
 	if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install; fi
