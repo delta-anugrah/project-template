@@ -9,12 +9,12 @@ _skip_if_exists:
 
 project_name:
   type: str
-  help: Human-readable project name
+  help: Human-readable project name, for example Demo Shop
 
 project_slug:
   type: str
-  help: Lowercase kebab-case slug used in names
-  default: "{{ project_name | lower | replace(' ', '-') }}"
+  help: Short lowercase name used in package names. Enter = made from the project name
+  default: "{{ project_name | lower | regex_replace('[^a-z0-9]+', '-') | trim('-') }}"
   validator: >-
     {% if not (project_slug | regex_search('^[a-z][a-z0-9-]{1,38}[a-z0-9]$')) %}
     project_slug must be kebab-case: 3 to 40 characters, lowercase letters, digits and hyphens
@@ -22,16 +22,17 @@ project_slug:
 
 description:
   type: str
-  help: One-line project description
+  help: One-line project description. Enter = leave it empty
+  default: ""
 
 components:
   type: str
   multiselect: true
-  help: Which parts does the project have?
+  help: What are you building? Space picks, Enter = web and api
   choices:
-    Web app: web
-    API: api
-    Background worker: worker
+    "web: website or UI people open": web
+    "api: backend server that handles data": api
+    "worker: background jobs (emails, scheduled tasks)": worker
   default: [web, api]
   validator: >-
     {% if not components %}
@@ -40,11 +41,13 @@ components:
 
 database:
   type: str
-  help: Database
+  help: >-
+    Database. Enter = {{ 'postgres, because you chose api or worker'
+    if ('api' in components or 'worker' in components) else 'none, because you chose only web' }}
   choices:
     PostgreSQL: postgres
     None: none
-  default: postgres
+  default: "{{ 'postgres' if ('api' in components or 'worker' in components) else 'none' }}"
   validator: >-
     {% if 'worker' in components and database != 'postgres' %}
     The worker needs postgres, choose database postgres
@@ -56,64 +59,72 @@ github_owner:
 
 github_repo:
   type: str
-  help: GitHub repository name
+  help: GitHub repository name. Enter = the short project name
   default: "{{ project_slug }}"
 
 visibility:
   type: str
-  help: Repository visibility
+  help: Repository visibility. Enter = private
   choices: [private, public]
   default: private
 
 github_plan:
   type: str
-  help: GitHub plan of the owner
+  help: GitHub plan of the owner. Enter = free
   choices: [free, pro, team, enterprise]
   default: free
 
 maintainers:
   type: str
-  help: Comma-separated GitHub handles, with or without @
+  help: >-
+    GitHub handles that review code, comma-separated, with or without @.
+    Enter = {{ github_owner }}
+  default: "{{ github_owner }}"
 
 required_approvals:
   type: int
-  help: Approvals required to merge a PR
-  default: 1
+  help: >-
+    Number of approvals a PR needs before merge (0 = none).
+    Enter = {{ '0, because you are on the free plan' if github_plan == 'free' else '1' }}
+  default: "{{ 0 if github_plan == 'free' else 1 }}"
   validator: "{% if required_approvals < 0 %}required_approvals must be 0 or more{% endif %}"
 
 domain_staging:
   type: str
-  help: Staging hostname
+  help: Staging hostname, for example staging.example.com. Enter = decide later
+  default: ""
   validator: >-
-    {% if not (domain_staging | regex_search('^[a-z0-9-]+([.][a-z0-9-]+)+$')) %}
+    {% if domain_staging and not (domain_staging | regex_search('^[a-z0-9-]+([.][a-z0-9-]+)+$')) %}
     Enter a valid hostname, for example staging.example.com
     {% endif %}
 
 domain_production:
   type: str
-  help: Production hostname
+  help: Production hostname, for example app.example.com. Enter = decide later
+  default: ""
   validator: >-
-    {% if not (domain_production | regex_search('^[a-z0-9-]+([.][a-z0-9-]+)+$')) %}
+    {% if domain_production and not (domain_production | regex_search('^[a-z0-9-]+([.][a-z0-9-]+)+$')) %}
     Enter a valid hostname, for example app.example.com
     {% endif %}
 
 deploy_target:
   type: str
-  help: Where the project is deployed
+  help: Where the project is deployed. Enter = not decided yet
   choices:
+    not decided yet: later
     DigitalOcean droplet: do-droplet
     AWS EC2: aws-ec2
     GCP Compute Engine: gcp-gce
-  default: do-droplet
+  default: later
 
 notifications_discord:
   type: bool
-  help: Send notifications to Discord?
+  help: Send notifications to Discord? Enter = no
   default: false
 
 default_locale:
   type: str
-  help: Default language of the web app
+  help: Default language of the web app. Enter = Indonesian
   choices:
     Indonesian: id
     English: en

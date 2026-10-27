@@ -1,8 +1,8 @@
 # {{ project_name }}
 
-{{ description }}
+{% if description %}{{ description }}
 
-## Quick start
+{% endif %}## Quick start
 
 1. Install Node {{ node_version }} (the version in `.nvmrc`).
 2. Run `npm i -g pnpm@{{ pnpm_version }}`.
