@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 # Kickoff
 
-Run this once, in the first session. It writes docs only; it never commits or pushes.
+Run this once, in the first session. It changes no code and never commits or pushes.
 
 1. Run `make doctor`. Fix what it reports (a missing tool is the owner's job to install; say which).
 2. Run `make setup`, then `make check`. Both must pass before anything else. If `make check` fails on a fresh render, stop and say so.

@@ -3,6 +3,7 @@ import os
 
 import pytest
 import yaml
+from conftest import run
 
 SECTIONS = [
     "1. What this is",
@@ -203,4 +204,49 @@ def test_new_module_templates(render):
     folder = render(answers_set="full") / ".claude/skills/new-module/templates"
     assert {p.name for p in folder.iterdir()} == MODULE_TEMPLATES
     for path in folder.iterdir():
-        assert "{{name}}" in path.read_text() or path.name == "tsconfig.json.tpl"
+        if path.name != "tsconfig.json.tpl":
+            assert "{{name}}" in path.read_text()
+    assert "{{scope}}" in (folder / "package.json.tpl").read_text()
+    for name in ("index.ts.tpl", "module.ts.tpl", "module.test.ts.tpl"):
+        assert "{{Name}}" in (folder / name).read_text()
+
+
+@pytest.mark.integration
+def test_new_module_scaffold_typechecks_and_tests_full(setup_project):
+    skill = setup_project / ".claude/skills/new-module/templates"
+    pkg = setup_project / "packages/demo"
+    (pkg / "src").mkdir(parents=True)
+    scope = json.loads((setup_project / "packages/core/package.json").read_text())[
+        "name"
+    ][1:].split("/")[0]
+    targets = {
+        "package.json.tpl": "package.json",
+        "tsconfig.json.tpl": "tsconfig.json",
+        "index.ts.tpl": "src/index.ts",
+        "module.ts.tpl": "src/demo.ts",
+        "module.test.ts.tpl": "src/demo.test.ts",
+    }
+    for tpl, dest in targets.items():
+        text = (skill / tpl).read_text()
+        text = text.replace("{{name}}", "demo").replace("{{Name}}", "Demo")
+        (pkg / dest).write_text(text.replace("{{scope}}", scope))
+    root_ts = setup_project / "tsconfig.json"
+    ts = json.loads(root_ts.read_text())
+    ts["references"].append({"path": "./packages/demo"})
+    root_ts.write_text(json.dumps(ts, indent=2))
+    vitest = setup_project / "vitest.config.ts"
+    patched = vitest.read_text().replace(
+        '      unitProject("core", "packages/core"),\n',
+        '      unitProject("core", "packages/core"),\n'
+        '      unitProject("demo", "packages/demo"),\n',
+    )
+    assert "packages/demo" in patched
+    vitest.write_text(patched)
+    for cmd in (["pnpm", "install"], ["make", "typecheck"], ["make", "test"]):
+        result = run(cmd, cwd=setup_project)
+        assert result.returncode == 0, result.stdout + result.stderr
+    verbose = run(
+        ["pnpm", "exec", "vitest", "run", "--reporter=verbose"], cwd=setup_project
+    )
+    assert "demo.test.ts" in verbose.stdout + verbose.stderr
+    assert (pkg / "dist/index.d.ts").exists()

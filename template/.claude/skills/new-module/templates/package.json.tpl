@@ -1,5 +1,5 @@
 {
-  "name": "@scope/{{name}}",
+  "name": "@{{scope}}/{{name}}",
   "version": "0.0.0",
   "private": true,
   "type": "module",
