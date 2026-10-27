@@ -2,6 +2,28 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-10-27 · docs · Alerts and the `infra` server split in spec and roadmap (PR #7)
+
+**1. Result**
+- Spec section 16 matches `infra` MON-1 to MON-5: UptimeRobot, healthchecks.io, Grafana Cloud through Alloy; Sentry optional, off by default; error log fields, frontend reporter and deploy notifications defined.
+- Spec sections 4, 5, 9, 10, 11, 14, 15, 17, 18 and 20 apply `infra` spec section 10: no public inbound ports (tunnel, ZeroTier), host Caddy owned by `infra`, `ssh-entry`/`deploy.sh`/server setup move to `infra`, staging and prod may share a server as rooms, the project ships compose and deploy config in the image.
+- Roadmap: plan 3 error log fields, plan 4 frontend error reporter, plan 6 project-side deploy and 🚀 DEPLOY notifications, needs `infra` plan 5; `server-setup` skill moves to `infra`.
+- Docs: spec, roadmap, `docs/TODO.md`.
+
+**Decisions**
+- Owner (2026-10-27): apply `infra` section 10 in the same spec change; source maps are built but never served and mapped server-side.
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| `make test` | not run: docs only, nothing under `template/` changed |
+
+**3. Needed from dev**
+- [ ] Review and merge PR #7.
+
+**4. Next**
+- Plan 3: Core, API, database (`v0.3.0`).
+
 ## 2026-10-27 · release · v0.2.0 tagged (tag v0.2.0)
 
 **1. Result**
