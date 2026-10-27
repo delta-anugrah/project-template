@@ -44,16 +44,25 @@ def todo_block(root: pathlib.Path) -> str:
     return "\n".join(["TODO (Now):", *items[:MAX_TODO]])
 
 
+def entry_starts(lines: list[str]) -> list[int]:
+    starts, fenced = [], False
+    for i, ln in enumerate(lines):
+        if ln.startswith("```"):
+            fenced = not fenced
+        elif not fenced and ln.startswith("## "):
+            starts.append(i)
+    return starts
+
+
 def progress_block(root: pathlib.Path) -> str:
     lines = read_lines(root, PROGRESS_FILE)
     if lines is None:
         return f"{PROGRESS_FILE} not found"
-    starts = [i for i, ln in enumerate(lines) if ln.startswith("## ")]
+    starts = entry_starts(lines)
     if not starts:
-        return "Last PROGRESS entry: none"
-    end = next((i for i in starts[1:]), len(lines))
-    entry = lines[starts[0]:end][:MAX_ENTRY_LINES]
-    return "\n".join(["Last PROGRESS entry:", *entry]).rstrip()
+        return "Last PROGRESS entry: no entries yet"
+    end = starts[1] if len(starts) > 1 else len(lines)
+    return "\n".join(["Last PROGRESS entry:", *lines[starts[0]:end][:MAX_ENTRY_LINES]]).rstrip()
 
 
 def brief(root: pathlib.Path, run: Callable = run) -> str:

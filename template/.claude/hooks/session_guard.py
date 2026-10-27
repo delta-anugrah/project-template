@@ -14,33 +14,54 @@ SOFT = 0.60
 HARD = 0.75
 SOFT_MSG = "Context is about {pct}% full. Finish the current task, then recommend a new session at the next task boundary."
 HARD_MSG = "Context is about {pct}% full. Hand off now: run the handoff skill (update docs/PROGRESS.md and docs/TODO.md), then end your reply with the New session block."
+TAIL_BYTES = 256 * 1024
 USAGE_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
 def context_window() -> int:
     try:
-        return int(os.environ.get("CLAUDE_CONTEXT_WINDOW", DEFAULT_WINDOW))
+        value = int(os.environ.get("CLAUDE_CONTEXT_WINDOW", DEFAULT_WINDOW))
     except ValueError:
         return DEFAULT_WINDOW
+    return value if value > 0 else DEFAULT_WINDOW
 
 
-WINDOW = context_window()
+def read_lines(transcript: pathlib.Path, tail: Optional[int]) -> list[str]:
+    with transcript.open("rb") as handle:
+        if tail is not None:
+            handle.seek(0, os.SEEK_END)
+            start = max(handle.tell() - tail, 0)
+            handle.seek(start)
+        else:
+            start = 0
+        lines = handle.read().decode("utf-8", "replace").splitlines()
+    return lines[1:] if start > 0 else lines
 
 
-def usage_tokens(transcript: pathlib.Path) -> Optional[int]:
-    try:
-        lines = transcript.read_text().splitlines()
-    except OSError:
-        return None
+def last_usage(lines: list[str]) -> Optional[int]:
     for raw in reversed(lines):
         try:
-            message = json.loads(raw)["message"]
+            entry = json.loads(raw)
+            message = entry["message"]
             usage = message["usage"]
-            if message["role"] == "assistant" and isinstance(usage, dict):
-                return sum(int(usage.get(key) or 0) for key in USAGE_KEYS)
-        except (ValueError, KeyError, TypeError):
+            if entry.get("isSidechain") or message["role"] != "assistant" or not isinstance(usage, dict):
+                continue
+            total = sum(int(usage.get(key) or 0) for key in USAGE_KEYS)
+        except (ValueError, KeyError, TypeError, AttributeError):
             continue
+        if total > 0:
+            return total
     return None
+
+
+def usage_tokens(transcript: pathlib.Path, tail: int = TAIL_BYTES) -> Optional[int]:
+    try:
+        found = last_usage(read_lines(transcript, tail))
+        if found is None and transcript.stat().st_size > tail:
+            found = last_usage(read_lines(transcript, None))
+    except OSError:
+        return None
+    return found
 
 
 def decide(tokens: Optional[int], window: int, fired: list[str], stop_hook_active: bool) -> tuple[Optional[str], Optional[str]]:

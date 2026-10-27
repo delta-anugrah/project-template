@@ -41,6 +41,31 @@ class UsageTest(unittest.TestCase):
         self.assertIsNone(session_guard.usage_tokens(self.path.with_name("missing.jsonl")))
 
 
+class UsageHardeningTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = pathlib.Path(self.tmp.name) / "t.jsonl"
+
+    def test_skips_sidechain_and_zero_usage_lines(self) -> None:
+        side = json.dumps({"isSidechain": True, "message": {"role": "assistant", "usage": {"input_tokens": 9999}}})
+        rows = [line("assistant", input_tokens=700), side, line("assistant", input_tokens=0)]
+        self.path.write_text("\n".join(rows) + "\n")
+        self.assertEqual(session_guard.usage_tokens(self.path), 700)
+
+    def test_reads_only_the_tail_of_a_big_file(self) -> None:
+        filler = json.dumps({"message": {"role": "user", "content": "x" * 200}})
+        self.path.write_text(line("assistant", input_tokens=5) + "\n" + "\n".join([filler] * 50) + "\n" + line("assistant", input_tokens=42) + "\n")
+        with mock.patch.object(session_guard, "read_lines", wraps=session_guard.read_lines) as spy:
+            self.assertEqual(session_guard.usage_tokens(self.path, tail=2000), 42)
+        self.assertEqual([c.args[1] for c in spy.call_args_list], [2000])
+
+    def test_falls_back_to_a_full_read(self) -> None:
+        filler = json.dumps({"message": {"role": "user", "content": "x" * 200}})
+        self.path.write_text(line("assistant", input_tokens=5) + "\n" + "\n".join([filler] * 50) + "\n")
+        self.assertEqual(session_guard.usage_tokens(self.path, tail=2000), 5)
+
+
 class DecideTest(unittest.TestCase):
     def test_soft_at_sixty_percent(self) -> None:
         level, reason = session_guard.decide(120000, 200000, [], False)
@@ -69,6 +94,11 @@ class DecideTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CLAUDE_CONTEXT_WINDOW": "100000"}):
             self.assertEqual(session_guard.context_window(), 100000)
             self.assertEqual(session_guard.decide(61000, session_guard.context_window(), [], False)[0], "soft")
+
+    def test_non_positive_window_falls_back(self) -> None:
+        for value in ("0", "-5"):
+            with mock.patch.dict(os.environ, {"CLAUDE_CONTEXT_WINDOW": value}):
+                self.assertEqual(session_guard.context_window(), 200000)
 
     def test_bad_window_falls_back(self) -> None:
         with mock.patch.dict(os.environ, {"CLAUDE_CONTEXT_WINDOW": "abc"}):

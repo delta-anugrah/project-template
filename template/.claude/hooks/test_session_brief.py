@@ -13,6 +13,10 @@ TODO = "# TODO\n\n## Now\n\n" + "".join(f"- [ ] T-{i} item {i}\n" for i in range
 PROGRESS = "# Progress\n\nNewest first.\n\n## 2026-01-02 · repo · second\n\nbody two\n\n## 2026-01-01 · repo · first\n\nbody one\n"
 
 
+FORMAT_HEADER = "# Progress\n\nNewest first. Every entry follows this format:\n\n```markdown\n## YYYY-MM-DD · area · title (PR #n / tag)\n\n**1. Result**\n```\n"
+FIRST_ENTRY = "\n## 2026-10-27 · repo · Generated from project-template\n\nreal body\n"
+
+
 class BriefTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -56,6 +60,19 @@ class BriefTest(unittest.TestCase):
         text = session_brief.brief(self.root, run)
         self.assertIn("line38", text)
         self.assertNotIn("line39", text)
+
+    def test_progress_skips_the_fenced_format_block(self) -> None:
+        (self.root / "docs" / "PROGRESS.md").write_text(FORMAT_HEADER + FIRST_ENTRY)
+        text = session_brief.brief(self.root, run)
+        self.assertIn("Generated from project-template", text)
+        self.assertIn("real body", text)
+        self.assertNotIn("YYYY-MM-DD", text)
+
+    def test_progress_with_only_the_format_block_has_no_entries(self) -> None:
+        (self.root / "docs" / "PROGRESS.md").write_text(FORMAT_HEADER)
+        text = session_brief.brief(self.root, run)
+        self.assertIn("Last PROGRESS entry: no entries yet", text)
+        self.assertNotIn("YYYY-MM-DD", text)
 
     def test_missing_files_are_named(self) -> None:
         text = session_brief.brief(self.root, run)
