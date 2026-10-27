@@ -2,6 +2,25 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-10-27 · release · v0.2.0 tagged (tag v0.2.0)
+
+**1. Result**
+- Plan 2 Claude layer released as `v0.2.0` on `main` (f281fd5), after PR #5.
+- Docs: `CHANGELOG.md` (v0.2.0), `docs/TODO.md` (P2 done).
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| Template CI on PR #5 (unit + 4 integration jobs) | pass |
+| `make test` | pass: 131 |
+| `make test-integration` | pass: 15 |
+
+**3. Needed from dev**
+- [ ] Go-ahead to mirror `main` and `v0.2.0` to the personal repo.
+
+**4. Next**
+- Plan 3: Core, API, database (`v0.3.0`).
+
 ## 2026-10-27 · claude-layer · Plan 2 Claude layer (PR #5)
 
 **1. Result**
@@ -10,7 +29,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - `make ai-lint` checks the layer and runs in `make check`; `make test-hooks` runs the hook tests; `make doctor` checks Python 3.9 or newer.
 - Final review wave: `file_guard` also guards `Read` (env files, `*.pem`, `*.key`), `stop_gate` sees new files in new directories, `hooklib.run` kills the process group on timeout, `__pycache__/` is ignored, and `readonly_bash` no longer allows `git tag --sort=x v9`.
 - PR #5 security review: both Bash guards deny abbreviated dangerous options (`git diff --outp=x`, `sort --out=x`).
-- Docs: `README.md`, `CHANGELOG.md` (Unreleased), `CLAUDE.md`, `docs/TODO.md`, roadmap (plans 3 and 6, notes carried forward), spec section 13, plan 2 Execution notes, generated `README.md`, `CLAUDE.md`, `.claude/README.md`, `docs/DOCS-MAP.md`, `docs/TODO.md` and `docs/CODING-STANDARD.md`.
+- Docs: `README.md`, `CHANGELOG.md`, `CLAUDE.md`, `docs/TODO.md`, roadmap (plans 3 and 6, notes carried forward), spec section 13, plan 2 Execution notes, generated `README.md`, `CLAUDE.md`, `.claude/README.md`, `docs/DOCS-MAP.md`, `docs/TODO.md` and `docs/CODING-STANDARD.md`.
 
 **2. Tests**
 | Check | Result |
@@ -26,7 +45,6 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - Nothing. Owner approved PR #5 and said no to the global `session_guard` install.
 
 **4. Next**
-- Merge PR #5, then tag `v0.2.0` and tick P2 in `docs/TODO.md`.
 - Plan 3: Core, API, database, with the `new-migration` and `remove-example` skills.
 
 **Decisions**

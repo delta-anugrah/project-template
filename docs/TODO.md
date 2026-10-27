@@ -4,7 +4,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] P2 Claude layer (`v0.2.0`): in review (PR #5); tick at release.
+- [x] P2 Claude layer (`v0.2.0`): released, tag `v0.2.0`.
 
 ## Next
 
