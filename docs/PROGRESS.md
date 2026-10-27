@@ -2,6 +2,27 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-10-27 · release · v0.1.0 tagged (tag v0.1.0)
+
+**1. Result**
+- Plan 1 Foundation released as `v0.1.0` on `main` (399b90e), after PR #1, #2 and #3.
+- Copy pushed to the private personal repo `marcoabelz/project-template` (main + tag).
+- Local folder moved to `~/Desktop/project-template`.
+- Docs: `docs/TODO.md` (P1 done), roadmap and plan 1 path.
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| Template CI on PR #3 (unit + 4 integration jobs) | pass |
+| Owner ran `new-project` in quick mode end to end | pass: project created, hooks passed on first commit |
+| `make test` after the folder move | pass: 93 |
+
+**3. Needed from dev**
+- Nothing.
+
+**4. Next**
+- Plan 2: Claude layer (`v0.2.0`).
+
 ## 2026-10-27 · foundation · Quick setup, friendlier questions, `make configure` (branch feat/quick-setup)
 
 **1. Result**
