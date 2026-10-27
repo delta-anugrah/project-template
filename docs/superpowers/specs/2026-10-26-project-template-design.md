@@ -89,7 +89,7 @@ Other constraints:
 - **Access from other orgs (call):** the template stays private. A project records the URL it was copied from: the org repo, or the `marcoabelz` mirror for personal and other-org projects. `make template-update` uses the developer's own git credentials. `template-update.yml` uses an optional read token and skips with a notice when the token is missing.
 - **Adding components later (call):** `copier update` with new `components` answers must add a component cleanly. That covers contracts, compose services, workflows and the deploy `SERVICES` list. Template CI tests one upgrade path: web only → web + api + worker.
 
-Copier questions. `new-project` first asks the setup mode **(user)**: **quick** (Enter) asks only the owner, the repo and what you are building, and takes every other answer from its default; **advanced** lets Copier ask every question. Every question shows what Enter gives. `make configure` (`copier update --trust --vcs-ref=:current:`) asks every question again later, with the current answers as defaults.
+Copier questions. `new-project` first asks the setup mode **(user)**: **quick** (Enter) asks only the owner, the repo and what you are building (plus a short project name when the repo name cannot be one), and takes every other answer from its default; **advanced** lets Copier ask every question. Every question shows what Enter gives. `make configure` (`copier update --trust --vcs-ref=:current:`) asks every question again later, with the current answers as defaults.
 
 1. `project_name`, `project_slug`, `description`.
 2. `components` ("What are you building?"): any of `web`, `api`, `worker` (at least one; default `web` and `api`). `contracts` is included whenever `api` is.

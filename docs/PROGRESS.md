@@ -5,7 +5,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 ## 2026-10-27 · foundation · Quick setup, friendlier questions, `make configure` (branch feat/quick-setup)
 
 **1. Result**
-- `new-project` asks the setup mode first: quick (Enter) asks owner, repo and what you are building, then uses defaults and prints them; advanced lets Copier ask everything.
+- `new-project` asks the setup mode first: quick (Enter) asks owner, repo and what you are building (plus a short project name when the repo name cannot be one), then uses defaults and prints them; advanced lets Copier ask everything.
 - Owner defaults to the gh login and must exist on GitHub; repo defaults to the folder name; invalid input is asked again.
 - Questions reworded ("What are you building?", approvals as a number); every help line says what Enter gives.
 - Domains and deploy target can be decided later (`deploy_target: later`); generated `make configure` re-asks with current answers; `make doctor` reminds while deploy is not configured.
