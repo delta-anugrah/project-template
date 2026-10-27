@@ -101,6 +101,23 @@ class SymlinkAndCaseTest(unittest.TestCase):
         self.assertEqual(file_guard.relative_path("../x", self.real), "")
 
 
+class GitTrackedTest(unittest.TestCase):
+    def test_tracked_migration_matches_case_insensitively(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "db" / "migrations").mkdir(parents=True)
+            (root / "db" / "migrations" / "0001_a.sql").write_text("x")
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            subprocess.run(["git", "add", "-A"], cwd=tmp, check=True)
+            subprocess.run([*git, "commit", "-qm", "init"], cwd=tmp, check=True)
+            is_tracked = file_guard.git_tracked(root)
+            hit = file_guard.check_path("DB/Migrations/0001_a.sql", is_tracked)
+            self.assertEqual(hit[0], "deny")
+            self.assertIn("DB/Migrations/0001_a.sql", hit[1])
+            self.assertIsNone(file_guard.check_path("db/migrations/0002_new.sql", is_tracked))
+
+
 class MainTest(unittest.TestCase):
     def run_hook(self, payload: dict, root: str) -> subprocess.CompletedProcess:
         env = {**os.environ, "CLAUDE_PROJECT_DIR": root}

@@ -24,16 +24,16 @@ def _is_generated(rel: str) -> bool:
 def check_path(rel: str, is_tracked: Callable[[str], bool]) -> tuple[str, str] | None:
     if not rel or rel == ".." or rel.startswith("../"):
         return None
-    original, rel = rel, rel.lower()
+    shown, rel = rel, rel.lower()
     name = pathlib.PurePosixPath(rel).name
     if ENV_FILE.match(name) and name != ".env.example":
-        return "deny", f"{rel} holds secrets; ask the owner to change it by hand."
+        return "deny", f"{shown} holds secrets; ask the owner to change it by hand."
     if name in LOCKFILES:
         return "deny", f"{name} is written by the package manager; run pnpm install instead."
     if _is_generated(rel):
-        return "deny", f"{rel} is generated; regenerate it instead of editing it."
-    if rel.startswith(MIGRATIONS) and is_tracked(original):
-        return "deny", f"{rel} is already committed and applied; write a new migration."
+        return "deny", f"{shown} is generated; regenerate it instead of editing it."
+    if rel.startswith(MIGRATIONS) and is_tracked(rel):
+        return "deny", f"{shown} is already committed and applied; write a new migration."
     return None
 
 
@@ -55,8 +55,17 @@ def relative_paths(file_path: str, root: pathlib.Path) -> list[str]:
     return [p for p in dict.fromkeys([relative_path(file_path, root), real]) if p]
 
 
+# Receives a lowercased path and compares it with the lowercased tracked files, as APFS does.
 def git_tracked(root: pathlib.Path) -> Callable[[str], bool]:
-    return lambda rel: run(["git", "ls-files", "--error-unmatch", "--", rel], root, timeout=10).returncode == 0
+    listed: list[set] = []
+
+    def is_tracked(rel: str) -> bool:
+        if not listed:
+            out = run(["git", "ls-files", "-z"], root, timeout=10).stdout
+            listed.append({p.lower() for p in out.split("\0") if p})
+        return rel.lower() in listed[0]
+
+    return is_tracked
 
 
 def main() -> int:
