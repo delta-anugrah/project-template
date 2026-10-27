@@ -15,3 +15,8 @@
 - Fixes from the final review: flow guard re-runs when a PR is retargeted, stricter PR and workflow checks, gitleaks allowlist limited to placeholders, safer `make render`.
 - `new-project` shortcut: `scripts/install-cli.sh` installs a shim that runs the wizard from anywhere; the repository name defaults to the folder name.
 - Node bumped to 26.12.1 (`node_version`, `.nvmrc`, `@types/node` 26.6.5).
+- `new-project` setup mode: quick (default; asks owner, repo and what you are building, takes defaults for the rest and prints them) or advanced (Copier asks everything). Every prompt shows its default; owner and repo names are checked and asked again when invalid.
+- Friendlier questions: "What are you building?" with one-line choice labels, clearer approvals wording, and every help line says what Enter gives.
+- Smarter defaults: database follows the components, maintainers default to the owner, approvals 0 on Free, domains and deploy target can be "decide later" (`deploy_target: later`).
+- Generated `make configure` re-asks every question with the current answers; `make doctor` prints an INFO line while deploy is not configured and when copier is missing.
+- README install line downloads the installer first and runs it only when the download worked.

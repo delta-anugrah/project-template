@@ -87,7 +87,9 @@ def test_question_wording():
     )
     assert cfg["deploy_target"]["choices"]["not decided yet"] == "later"
     for name, question in cfg.items():
-        if isinstance(question, dict) and "default" in question and question.get(
-            "when"
-        ) is not False:
+        if (
+            isinstance(question, dict)
+            and "default" in question
+            and question.get("when") is not False
+        ):
             assert "Enter = " in question["help"], name

@@ -89,16 +89,16 @@ Other constraints:
 - **Access from other orgs (call):** the template stays private. A project records the URL it was copied from: the org repo, or the `marcoabelz` mirror for personal and other-org projects. `make template-update` uses the developer's own git credentials. `template-update.yml` uses an optional read token and skips with a notice when the token is missing.
 - **Adding components later (call):** `copier update` with new `components` answers must add a component cleanly. That covers contracts, compose services, workflows and the deploy `SERVICES` list. Template CI tests one upgrade path: web only → web + api + worker.
 
-Copier questions, asked once at creation:
+Copier questions. `new-project` first asks the setup mode **(user)**: **quick** (Enter) asks only the owner, the repo and what you are building, and takes every other answer from its default; **advanced** lets Copier ask every question. Every question shows what Enter gives. `make configure` (`copier update --trust --vcs-ref=:current:`) asks every question again later, with the current answers as defaults.
 
 1. `project_name`, `project_slug`, `description`.
-2. `components`: any of `web`, `api`, `worker` (at least one). `contracts` is included whenever `api` is.
-3. `database`: `postgres` or `none`. `worker` requires `postgres`.
-4. `github_owner`, `github_repo`, `visibility` (private or public).
+2. `components` ("What are you building?"): any of `web`, `api`, `worker` (at least one; default `web` and `api`). `contracts` is included whenever `api` is.
+3. `database`: `postgres` or `none`; default `postgres` when `api` or `worker` is chosen, else `none`. `worker` requires `postgres`.
+4. `github_owner`, `github_repo`, `visibility` (private or public). `new-project` defaults the owner to the gh login and the repo to the folder name, and checks both before Copier runs.
 5. `github_plan`: `free`, `pro`, `team` or `enterprise`. **This is asked first (user).** The default comes from auto-detection: `gh api orgs/<owner> --jq .plan.name` for an org, or `gh api user --jq .plan.name` for a personal account. The owner must confirm the value. A public repo on Free is treated like paid.
-6. `maintainers`: GitHub handles, used for CODEOWNERS and ruleset bypass lists. `required_approvals` defaults to 1.
-7. `domains`: staging and production.
-8. `deploy_target`: `do-droplet` (default), `aws-ec2` or `gcp-gce`. All three use the same adapter; only the docs differ (firewall, database product names).
+6. `maintainers`: GitHub handles, used for CODEOWNERS and ruleset bypass lists; default the owner (quick mode: the gh login). `required_approvals` defaults to 0 on Free and 1 on paid plans.
+7. `domains`: staging and production. Empty by default, meaning "decide later" **(user)**.
+8. `deploy_target`: `later` (default, "not decided yet"), `do-droplet`, `aws-ec2` or `gcp-gce`. While it is `later` or a domain is empty, `make doctor` prints an INFO line that points to `make configure`. All three use the same adapter; only the docs differ (firewall, database product names).
 9. `notifications`: a Discord webhook, yes or no.
 10. `default_locale`: `id` or `en`, asked only when `web` is chosen.
 
