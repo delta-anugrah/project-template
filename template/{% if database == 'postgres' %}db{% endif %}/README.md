@@ -1,0 +1,40 @@
+# Database
+
+Postgres 18, plain SQL migrations run by [dbmate](https://github.com/amacneil/dbmate), and two roles.
+
+## Layout
+
+| Path            | What it is                                                                |
+| --------------- | ------------------------------------------------------------------------- |
+| `db/migrations` | One SQL file per change, named `<timestamp>_<name>.sql`                   |
+| `db/schema.sql` | The schema after every migration, dumped by `make db-migrate`; committed  |
+| `db/init`       | Runs once when the compose volume is empty: creates the roles and the DBs |
+
+## Roles
+
+- `migrator` owns the schema and runs every migration (DDL).
+- `app` is what the running app uses. It gets `SELECT`, `INSERT`, `UPDATE` and `DELETE` only, through `ALTER DEFAULT PRIVILEGES` in the base migration, so every table the migrator creates later is covered. The app cannot change `audit_log` rows.
+
+Locally, `compose.yml` creates both roles with the placeholder password `change-me` and the databases for the app and for the tests. In staging and prod the roles come from `infra` (ROOM-6) or the managed database, with real secrets; nothing in this repo creates them there.
+
+## Make targets
+
+| Target                         | What it does                                                                |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| `make db-up`                   | Starts the compose Postgres and waits until it is healthy                   |
+| `make db-migrate`              | Applies new migrations with `MIGRATOR_DATABASE_URL`, then dumps the schema  |
+| `make db-new-migration NAME=x` | Creates an empty migration; the name must match `^[a-z0-9_]+$`              |
+| `make db-reset`                | Drops and rebuilds the local database from the migrations                   |
+| `make db-check`                | Migrates a scratch database from empty and fails if `db/schema.sql` differs |
+
+The targets read `.env.example`, then `.env` if it exists. Set `DB_PORT` (and the port in both URLs) when 5432 is taken. The schema dump runs `pg_dump` inside the container, so you need no Postgres client on your machine.
+
+## Safety
+
+Every target that writes runs `scripts/db-safety.mjs` first. It refuses a URL whose host is not `localhost`, `127.0.0.1` or `::1`, and a server whose `cluster_name` is not the compose one (`<project>-local`). It never prints the URL.
+
+## Rules
+
+- Migrations are forward-only and follow expand/contract (DATA-7). Leave `-- migrate:down` empty.
+- Never edit a committed migration: write a new one. The Claude file guard blocks edits to committed files under `db/migrations/`.
+- Commit `db/schema.sql` with the migration that changed it, and run `make db-check` before a PR.

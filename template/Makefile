@@ -63,4 +63,5 @@ check: fmt-check lint typecheck test dup-check check-docs check-comments check-w
 
 ci: check lint-workflows ## Run what CI runs
 
+-include make/*.mk
 -include project.mk

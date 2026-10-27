@@ -5,6 +5,9 @@ scripts/**
 packages/tooling/**
 packages/core/**
 Makefile
+make/**
+db/init/**
+compose.yml
 .husky/**
 lint-staged.config.mjs
 commitlint.config.mjs

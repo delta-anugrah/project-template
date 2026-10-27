@@ -18,6 +18,9 @@
 - `make ai-lint`: check the Claude files (agents, skills, hooks, settings).
 - `make check-env-example`: check `.env.example` lists exactly the config keys.
 - `make test-hooks`: run the hook tests.
+{%- if database == 'postgres' %}
+- `make db-up`, `make db-migrate`, `make db-check`: local Postgres, migrations and the schema drift check (see `db/README.md`).
+{%- endif %}
 - `make help`: list every target.
 
 ## 4. Rules

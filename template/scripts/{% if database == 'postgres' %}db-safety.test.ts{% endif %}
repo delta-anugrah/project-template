@@ -1,0 +1,95 @@
+import { describe, expect, it, vi } from "vitest";
+import { checkDbSafety } from "./db-safety.mjs";
+
+const CLUSTER = "demo-local";
+const LOCAL_URL = "postgres://migrator:s3cret-pw@localhost:5432/demo";
+
+function reader(clusterName: string) {
+  return vi.fn(() => Promise.resolve(clusterName));
+}
+
+describe("checkDbSafety", () => {
+  it("passes a local url on the expected cluster", async () => {
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+      const url = `postgres://app:pw@${host}:5432/demo`;
+      expect(
+        await checkDbSafety({ url, expectedCluster: CLUSTER, readClusterName: reader(CLUSTER) }),
+      ).toEqual({
+        ok: true,
+      });
+    }
+  });
+
+  it("refuses db.example.com without connecting", async () => {
+    const readClusterName = reader(CLUSTER);
+    const url = "postgres://app:s3cret-pw@db.example.com:5432/demo";
+    const result = await checkDbSafety({ url, expectedCluster: CLUSTER, readClusterName });
+    expect(result.ok).toBe(false);
+    expect(readClusterName).not.toHaveBeenCalled();
+  });
+
+  it("refuses a host override in the query string", async () => {
+    const readClusterName = reader(CLUSTER);
+    const url = `${LOCAL_URL}?host=db.example.com`;
+    const result = await checkDbSafety({ url, expectedCluster: CLUSTER, readClusterName });
+    expect(result.ok).toBe(false);
+    expect(readClusterName).not.toHaveBeenCalled();
+  });
+
+  it("refuses a wrong cluster_name", async () => {
+    const result = await checkDbSafety({
+      url: LOCAL_URL,
+      expectedCluster: CLUSTER,
+      readClusterName: reader("prod-main"),
+    });
+    expect(result).toEqual({ ok: false, reason: `cluster_name is not ${CLUSTER}` });
+  });
+
+  it("refuses a missing or malformed url", async () => {
+    for (const url of [undefined, "", "not a url"]) {
+      const result = await checkDbSafety({
+        url,
+        expectedCluster: CLUSTER,
+        readClusterName: reader(CLUSTER),
+      });
+      expect(result.ok).toBe(false);
+    }
+  });
+
+  it("never puts the url or its password in the reason", async () => {
+    const failing = vi.fn(() =>
+      Promise.reject(
+        Object.assign(new Error(`cannot reach ${LOCAL_URL}`), { code: "ECONNREFUSED" }),
+      ),
+    );
+    const cases = [
+      {
+        url: "postgres://app:s3cret-pw@db.example.com:5432/demo",
+        readClusterName: reader(CLUSTER),
+      },
+      { url: LOCAL_URL, readClusterName: reader("other") },
+      { url: LOCAL_URL, readClusterName: failing },
+      { url: "postgres://app:s3cret-pw@", readClusterName: reader(CLUSTER) },
+    ];
+    for (const { url, readClusterName } of cases) {
+      const result = await checkDbSafety({ url, expectedCluster: CLUSTER, readClusterName });
+      expect(result.ok).toBe(false);
+      const reason = result.ok ? "" : result.reason;
+      expect(reason).not.toContain("s3cret-pw");
+      expect(reason).not.toContain("postgres://");
+      expect(reason).not.toContain("db.example.com");
+    }
+  });
+
+  it("names the connection error code only", async () => {
+    const failing = vi.fn(() =>
+      Promise.reject(Object.assign(new Error("boom"), { code: "ECONNREFUSED" })),
+    );
+    const result = await checkDbSafety({
+      url: LOCAL_URL,
+      expectedCluster: CLUSTER,
+      readClusterName: failing,
+    });
+    expect(result).toEqual({ ok: false, reason: "could not read cluster_name (ECONNREFUSED)" });
+  });
+});

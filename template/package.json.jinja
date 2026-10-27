@@ -18,10 +18,17 @@
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
     "@types/node": "26.6.5",
+{%- if database == 'postgres' %}
+    "@types/pg": "8.23.1",
+    "dbmate": "2.37.0",
+{%- endif %}
     "eslint": "10.13.0",
     "husky": "9.1.7",
     "jscpd": "5.4.2",
     "lint-staged": "17.6.0",
+{%- if database == 'postgres' %}
+    "pg": "8.23.1",
+{%- endif %}
     "prettier": "3.9.10",
     "typescript": "6.0.3",
     "vite": "8.3.5",

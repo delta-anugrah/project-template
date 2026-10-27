@@ -11,3 +11,8 @@ Maps each code area to the docs it affects (MAINT-7). A PR that touches an area 
 | `.claude/**`           | `.claude/README.md`, `CLAUDE.md`       |
 | `scripts/**`           | `CONTRIBUTING.md`                      |
 | `packages/core/**`     | `docs/CODING-STANDARD.md`, `README.md` |
+{%- if database == 'postgres' %}
+| `db/**`                | `db/README.md`                         |
+| `compose.yml`          | `README.md`                            |
+| `make/db.mk`           | `db/README.md`, `README.md`            |
+{%- endif %}

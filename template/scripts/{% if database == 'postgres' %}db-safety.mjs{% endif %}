@@ -1,0 +1,82 @@
+// managed by project-template: change it upstream
+import { pathToFileURL } from "node:url";
+import pg from "pg";
+import { PROJECT } from "../packages/core/src/config/project.ts";
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const HOST_PARAMS = ["host", "hostaddr"];
+const CONNECT_TIMEOUT_MS = 5000;
+
+/** @typedef {{ ok: true } | { ok: false; reason: string }} SafetyResult */
+
+/** @param {string | undefined} url @returns {string | null} why the url is not local, without the url */
+function hostProblem(url) {
+  if (!url) return "is not set";
+  if (!URL.canParse(url)) return "is not a valid URL";
+  const parsed = new URL(url);
+  if (!LOCAL_HOSTS.has(parsed.hostname)) return "host is not localhost, 127.0.0.1 or ::1";
+  if (HOST_PARAMS.some((param) => parsed.searchParams.has(param))) {
+    return "sets a host in the query string";
+  }
+  return null;
+}
+
+/** @param {unknown} error @returns {string} */
+function errorCode(error) {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  return typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? code : "unknown error";
+}
+
+/** @typedef {{ url: string | undefined; expectedCluster: string; readClusterName: (url: string) => Promise<string> }} SafetyInput */
+
+/** @param {SafetyInput} input @returns {Promise<SafetyResult>} */
+export async function checkDbSafety({ url, expectedCluster, readClusterName }) {
+  const problem = hostProblem(url);
+  if (problem !== null || !url) return { ok: false, reason: problem ?? "is not set" };
+  let clusterName;
+  try {
+    clusterName = await readClusterName(url);
+  } catch (error) {
+    return { ok: false, reason: `could not read cluster_name (${errorCode(error)})` };
+  }
+  if (clusterName !== expectedCluster) {
+    return { ok: false, reason: `cluster_name is not ${expectedCluster}` };
+  }
+  return { ok: true };
+}
+
+/** @param {string} url @returns {Promise<string>} */
+async function readClusterName(url) {
+  const client = new pg.Client({
+    connectionString: url,
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+  });
+  try {
+    await client.connect();
+    /** @type {import("pg").QueryResult<{ cluster_name: string }>} */
+    const result = await client.query("SHOW cluster_name");
+    return result.rows[0]?.cluster_name ?? "";
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+/** @param {string} name @returns {Promise<number>} */
+async function main(name) {
+  if (!name) {
+    process.stderr.write("usage: node scripts/db-safety.mjs <ENV_VAR_NAME>\n");
+    return 1;
+  }
+  // eslint-disable-next-line no-restricted-properties -- CLI entry reads the variable it is told to check
+  const url = process.env[name];
+  const result = await checkDbSafety({ url, expectedCluster: `${PROJECT}-local`, readClusterName });
+  if (result.ok) {
+    process.stdout.write(`db-safety: ok (${name})\n`);
+    return 0;
+  }
+  process.stderr.write(`db-safety: refused ${name}: ${result.reason}\n`);
+  return 1;
+}
+
+const [, entry = "", name = ""] = process.argv;
+if (import.meta.url === pathToFileURL(entry).href) process.exitCode = await main(name);
