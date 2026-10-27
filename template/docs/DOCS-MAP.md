@@ -9,3 +9,4 @@ Maps each code area to the docs it affects (MAINT-7). A PR that touches an area 
 | `.github/workflows/**` | `CONTRIBUTING.md`                |
 | `.husky/**`            | `CONTRIBUTING.md`                |
 | `.claude/**`           | `.claude/README.md`, `CLAUDE.md` |
+| `scripts/**`           | `CONTRIBUTING.md`                |

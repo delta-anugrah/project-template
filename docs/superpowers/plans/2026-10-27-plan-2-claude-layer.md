@@ -409,4 +409,16 @@ def test_rule_paths_are_quoted(render):
 
 ## Execution notes (where the build differs from the text above)
 
-- (filled during execution)
+- Task 1: `disableBypassPermissionsMode` lives under `permissions` (current Claude Code docs), not at the top level as this plan says.
+- Task 2: `Bash(rm -rf *)` in the settings deny list is a prefix wildcard that also blocks `rm -rf node_modules`, so it was narrowed; `bash_guard` also got fixes for grouped commands, absolute paths, wrappers, a bad local regex, `.key`/`.pem` false positives and `git tag` read flags.
+- Task 4: `vitest related --run` in `stop_gate` gets `--passWithNoTests`, and NOT RUN is shown to the user through `systemMessage`, not stderr.
+- Task 6: `release-gate` cannot start `docs-sync` (subagents cannot start subagents), so the caller runs `docs-sync` first and passes the result; without it `release-gate` answers NO-GO.
+- Task 7: `template-update` uses `copier update --conflict rej` plus a grep for conflict markers, because Copier's default inline mode never writes `.rej` files.
+- Task 9: `ai-lint` reuses the `citedPaths` logic exported by `check-doc-links.mjs` instead of copying the backticked-path check (MAINT-10).
+- Task 9: the `ai-lint` reference check skips the item's own file and matches word boundaries; the plan's corpus made the skill check impossible to fail.
+- Task 9: the commit-attribution check runs in `_verify.yml` (`fetch-depth: 0`, `AI_LINT_BASE=origin/<base_ref or dev>`), not in `pr-lint`, which has no install step and `ai-lint` needs `yaml`.
+- All tasks: every commit keeps `make check` green in a render, so docs cite only paths that exist at that commit; not-yet-existing areas are globs (`db/**`, `apps/web/**`) or placeholders (`.claude/skills/<name>/SKILL.md`, `docs/progress/<YYYY-MM>.md`).
+- All tasks: hook `.py` files have no multi-line docstrings or comments (`check-comments` scans `.py`); `.claude` markdown and JSON must pass prettier; `**/test_*.py` goes in `.jscpd.json` ignore only if the duplicate check trips.
+- All tasks: each task ran `make lint && make test` and `make test-integration ANSWERS=full` (Node 26.12.1, pnpm 12.15.0, gitleaks 8.30.1, `/usr/bin/python3` 3.9.6).
+- Decisions confirmed by the owner on 2026-10-27: `new-migration` and `remove-example` ship in plan 3, `release` ships in plan 6, `qa-explorer` uses `pnpm exec playwright`, and the global `session_guard` install stays optional (Task 11, step 8).
+- Task 10: the spec records the three skill moves as owner decisions with the date.

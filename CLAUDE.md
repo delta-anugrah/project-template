@@ -77,6 +77,6 @@ Rules for the report:
 
 - Spec: `docs/superpowers/specs/2026-10-26-project-template-design.md`
 - Roadmap: `docs/superpowers/plans/2026-10-26-roadmap.md`
-- Plans: `docs/superpowers/plans/`
+- Plans: `docs/superpowers/plans/` (plan 2, the Claude layer: `docs/superpowers/plans/2026-10-27-plan-2-claude-layer.md`)
 - Open work: `docs/TODO.md`
 - History: `docs/PROGRESS.md` (newest first; entry format in spec section 14)

@@ -56,7 +56,7 @@
 - `rule-reviewer`: review a diff against the coding standard.
 - `security-reviewer`: review a diff or audit the repo for security problems.
 - `qa-runner`: run the checks and report RAN, NOT RUN and VERDICT.
-- `release-gate`: GO or NO-GO before a release. It never tags.
+- `release-gate`: GO or NO-GO before a release. It never tags. Run `docs-sync` first and pass it the result; none means NO-GO.
 - `docs-sync`: check every doc against the code.
 - `db-reviewer`: review migrations and queries when `db/**` changes.
 - `qa-explorer`: black-box QA in the browser on local or staging, never prod.

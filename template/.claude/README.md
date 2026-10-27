@@ -6,8 +6,8 @@ This folder sets up Claude Code for this repo. It is a guard rail, not a securit
 
 ## Files
 
-- `.claude/settings.json`: shared permissions and hooks. Bypass mode is off, and Claude adds no attribution to commits or PRs. Personal overrides go in a local settings file that git ignores.
-- `.claude/hooks/*.py`: small Python scripts Claude Code runs on events. They need Python 3.9 or newer, share `.claude/hooks/hooklib.py`, and `make test-hooks` runs their tests.
+- `.claude/settings.json`: shared permissions and hooks. Bypass mode is off (`disableBypassPermissionsMode` under `permissions`), and Claude adds no attribution to commits or PRs. Personal overrides go in a local settings file that git ignores.
+- `.claude/hooks/*.py`: small Python scripts Claude Code runs on events. They need Python 3.9 or newer, share `.claude/hooks/hooklib.py`, and `make doctor` checks that `python3` is there and `make test-hooks` runs their tests.
 - `.claude/agents/*.md`: read-only reviewers. They report findings and never edit files.
 - `.claude/skills/<name>/SKILL.md`: step-by-step procedures Claude follows when you ask for them.
 
@@ -16,17 +16,17 @@ This folder sets up Claude Code for this repo. It is a guard rail, not a securit
 - `bash_guard`: blocks or asks before risky shell commands (force-push, `reset --hard`, deploys).
 - `file_guard`: protects environment files, lockfiles, generated files and applied migrations.
 - `post_edit`: formats and lints a file right after Claude edits it.
-- `stop_gate`: runs typecheck and the affected tests before Claude says it is done.
+- `stop_gate`: runs typecheck and the affected tests before Claude says it is done. A retry with `stop_hook_active` set is not checked again, so it cannot loop.
 - `session_brief`: shows the branch, dirty files, top TODO items and the last PROGRESS entry at session start.
 - `docs_guard`: asks Claude to update docs when code changed.
-- `session_guard`: suggests a new session when the context gets too full.
+- `session_guard`: suggests a new session when the context gets too full: a notice at 60% and a handoff request at 75% of `CLAUDE_CONTEXT_WINDOW` (default 200000).
 
 ## What each agent does
 
 - `rule-reviewer`: reviews a diff against the coding standard.
 - `security-reviewer`: reviews a diff or audits the repo for security problems.
 - `qa-runner`: runs the checks and reports RAN, NOT RUN and a verdict.
-- `release-gate`: answers GO or NO-GO before a release and never tags.
+- `release-gate`: answers GO or NO-GO before a release and never tags. It needs the `docs-sync` result from its caller; without it the answer is NO-GO.
 - `docs-sync`: checks every doc against the code.
 - `db-reviewer`: reviews migrations and queries.
 - `qa-explorer`: tests the running app through the browser, never on prod.
@@ -49,4 +49,4 @@ Add project-specific rules to `RULES` in `.claude/hooks/guard_local.py`. The tem
 
 ## Turn off bypass mode protection
 
-Delete `disableBypassPermissionsMode` from `.claude/settings.json`. Do this only if the team really needs `--dangerously-skip-permissions`.
+Delete `disableBypassPermissionsMode` from the `permissions` block of `.claude/settings.json`. Do this only if the team really needs `--dangerously-skip-permissions`.

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Claude layer in generated repos: `CLAUDE.md`, `AGENTS.md` symlink, `.claude/settings.json` (bypass mode off, no attribution) and `.claude/README.md`.
+- Claude hooks with table tests: `bash_guard`, `file_guard`, `post_edit`, `stop_gate`, `docs_guard`, `session_brief`, `session_guard`, plus `guard_local.py` for project rules.
+- Read-only agents (`rule-reviewer`, `security-reviewer`, `qa-runner`, `release-gate`, `docs-sync`, `db-reviewer`, `qa-explorer`, `deps-reviewer`) behind a read-only Bash allowlist.
+- Skills: `kickoff`, `verify`, `pre-pr`, `handoff`, `write-adr`, `new-module`, `template-update`, `write-skill`; path-scoped rules per component under `.claude/rules/`.
+- `make ai-lint` checks the Claude layer and runs in `make check`; `make test-hooks` runs the hook tests.
+- `make doctor` checks that `python3` is 3.9 or newer.
+- `_verify.yml` checks out full history and runs the commit-attribution check with `AI_LINT_BASE`.
+
 ## v0.1.0 (2026-10-27)
 
 - Bootstrap template repo with Copier and a pytest render harness.
