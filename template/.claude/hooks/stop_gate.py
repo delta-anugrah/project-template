@@ -37,7 +37,7 @@ def not_run(reason: str) -> str:
 
 
 def checks(files: list[str]) -> list[list[str]]:
-    return [["pnpm", "run", "typecheck"], ["pnpm", "exec", "vitest", "related", "--run", "--passWithNoTests", *files]]
+    return [["pnpm", "run", "typecheck"], ["pnpm", "exec", "vitest", "related", "--run", "--passWithNoTests", "--project", "!*-int", *files]]
 
 
 def gate(event: dict, root: pathlib.Path, run: Callable, state: State) -> Optional[str]:

@@ -23,8 +23,7 @@ const BLOCKED_IPV4 = [
   "224.0.0.0/3",
 ];
 
-// BlockList checks IPv4-mapped IPv6 (::ffff:a.b.c.d) against the IPv4 subnets; every other
-// prefix that embeds an IPv4 (compatible, translated, NAT64, Teredo, 6to4) is blocked wholesale.
+// IPv4-mapped IPv6 is checked against the IPv4 subnets; other IPv4-embedding prefixes are blocked wholesale.
 const BLOCKED_IPV6 = [
   "::/96",
   "::ffff:0:0:0/96",

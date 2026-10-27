@@ -279,7 +279,8 @@ def test_new_module_scaffold_typechecks_and_tests_full(setup_project):
         result = run(cmd, cwd=setup_project)
         assert result.returncode == 0, result.stdout + result.stderr
     verbose = run(
-        ["pnpm", "exec", "vitest", "run", "--reporter=verbose"], cwd=setup_project
+        ["pnpm", "exec", "vitest", "run", "--project", "!*-int", "--reporter=verbose"],
+        cwd=setup_project,
     )
     assert "demo.test.ts" in verbose.stdout + verbose.stderr
     assert (pkg / "dist/index.d.ts").exists()

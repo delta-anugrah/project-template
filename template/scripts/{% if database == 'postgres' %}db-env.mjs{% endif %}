@@ -5,6 +5,8 @@ import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
 
 const ENV_FILES = [".env.example", ".env"];
+const DB_URL_KEYS = ["DATABASE_URL", "MIGRATOR_DATABASE_URL"];
+const SUFFIX_FLAG = "--database-suffix=";
 
 /** @param {string[]} fileTexts later files win @param {NodeJS.ProcessEnv} env wins over every file @returns {NodeJS.ProcessEnv} */
 export function mergeEnv(fileTexts, env) {
@@ -14,19 +16,44 @@ export function mergeEnv(fileTexts, env) {
   return Object.assign(merged, env);
 }
 
-/** @param {string} command @param {string[]} args @returns {number} */
-function main(command, args) {
+/** @param {NodeJS.ProcessEnv} env @param {string} suffix appended to the database name of every DB URL @returns {NodeJS.ProcessEnv} */
+export function withDatabaseSuffix(env, suffix) {
+  if (!suffix) return env;
+  const result = { ...env };
+  for (const key of DB_URL_KEYS) {
+    const value = result[key];
+    if (!value || !URL.canParse(value)) continue;
+    const url = new URL(value);
+    url.pathname += suffix;
+    result[key] = url.href;
+  }
+  return result;
+}
+
+/** @param {string[]} argv @returns {{ suffix: string; command: string; args: string[] }} */
+function parseArgs(argv) {
+  const [first = "", ...rest] = argv;
+  if (!first.startsWith(SUFFIX_FLAG)) return { suffix: "", command: first, args: rest };
+  const [command = "", ...args] = rest;
+  return { suffix: first.slice(SUFFIX_FLAG.length), command, args };
+}
+
+/** @param {string[]} argv @returns {number} */
+function main(argv) {
+  const { suffix, command, args } = parseArgs(argv);
   if (!command) {
-    process.stderr.write("usage: node scripts/db-env.mjs <command> [args...]\n");
+    process.stderr.write(
+      "usage: node scripts/db-env.mjs [--database-suffix=<suffix>] <command> [args...]\n",
+    );
     return 1;
   }
   const texts = ENV_FILES.filter((file) => existsSync(file)).map((file) =>
     readFileSync(file, "utf8"),
   );
   // eslint-disable-next-line no-restricted-properties -- passes the caller's environment through, over the files
-  const env = mergeEnv(texts, process.env);
+  const env = withDatabaseSuffix(mergeEnv(texts, process.env), suffix);
   return spawnSync(command, args, { stdio: "inherit", env }).status ?? 1;
 }
 
-const [, entry = "", command = "", ...args] = process.argv;
-if (import.meta.url === pathToFileURL(entry).href) process.exitCode = main(command, args);
+const [, entry = "", ...argv] = process.argv;
+if (import.meta.url === pathToFileURL(entry).href) process.exitCode = main(argv);

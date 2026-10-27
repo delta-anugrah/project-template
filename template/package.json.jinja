@@ -11,7 +11,7 @@
     "typecheck": "tsc -b",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run",
+    "test": "vitest run --project '!*-int'",
     "prepare": "husky"
   },
   "devDependencies": {
@@ -25,6 +25,10 @@
     "eslint": "10.13.0",
     "husky": "9.1.7",
     "jscpd": "5.4.2",
+{%- if database == 'postgres' %}
+    "kysely": "0.29.7",
+    "kysely-codegen": "0.20.0",
+{%- endif %}
     "lint-staged": "17.6.0",
 {%- if database == 'postgres' %}
     "pg": "8.23.1",

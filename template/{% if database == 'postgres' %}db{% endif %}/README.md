@@ -26,6 +26,10 @@ Locally, `compose.yml` creates both roles with the placeholder password `change-
 | `make db-new-migration NAME=x` | Creates an empty migration; the name must match `^[a-z0-9_]+$`                                        |
 | `make db-reset`                | Drops and rebuilds the local database from the migrations                                             |
 | `make db-check`                | Migrates a scratch database from empty and fails if its schema differs from `db/schema.sql` in `HEAD` |
+| `make db-types`                | Migrates, then regenerates the Kysely types in `packages/core/src/db/schema.gen.ts`; commit them      |
+| `make test-integration`        | Migrates the test database (`<db>_test`) and runs every `*.int.test.ts` file against it               |
+
+`make ci` runs `db-check` and `test-integration` too. `make test` skips the `*.int.test.ts` files; wrap a test's writes in `withRollback` from the `core/testing` export (`packages/core/src/db/testing.ts`) so each test leaves the test database as it found it.
 
 The targets take each variable from the shell or the make command line first, then `.env`, then `.env.example` (`scripts/db-env.mjs` parses the files as dotenv, never as shell). So `make db-migrate MIGRATOR_DATABASE_URL=...` works. `make db-check` leaves your working copy alone: commit `db/schema.sql` before you run it. Set `DB_PORT` (and the port in both URLs) when 5432 is taken. The schema dump runs `pg_dump` inside the container, so you need no Postgres client on your machine.
 

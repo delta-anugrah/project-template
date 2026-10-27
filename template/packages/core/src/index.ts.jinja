@@ -7,6 +7,12 @@ export { PROJECT } from "./config/project.js";
 export { envSchema } from "./config/schema.js";
 export type { RequestContext } from "./context.js";
 export { currentContext, requestContext, runWithContext } from "./context.js";
+{%- if database == 'postgres' %}
+export type { DatabaseOptions } from "./db/database.js";
+export { createDatabase } from "./db/database.js";
+export type { DB } from "./db/schema.gen.js";
+export { forUpdate, withTransaction } from "./db/transaction.js";
+{%- endif %}
 export type { FieldError } from "./errors/app-error.js";
 export { AppError, isAppError } from "./errors/app-error.js";
 export type { ErrorCode } from "./errors/codes.js";

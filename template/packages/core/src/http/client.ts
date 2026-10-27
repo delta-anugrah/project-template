@@ -119,10 +119,7 @@ function createSender(options: HttpClientOptions, breaker: Breaker): Send {
   return send;
 }
 
-/**
- * One client per upstream: its breaker protects that upstream.
- * User-supplied urls skip the breaker, so attacker-chosen hosts cannot open it (SEC-7).
- */
+/** One client per upstream; user-supplied urls skip its breaker so attacker hosts cannot open it (SEC-7). */
 export function createHttpClient(options: HttpClientOptions): HttpClient {
   const breaker = options.breaker ? createBreaker(options.breaker, options.clock) : NO_BREAKER;
   const send = createSender(options, breaker);

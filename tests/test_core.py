@@ -1,3 +1,4 @@
+import json
 import re
 
 import pytest
@@ -18,6 +19,44 @@ def test_core_renders_without_db(render):
     assert not (core / "db").exists()
     index = (core / "index.ts").read_text()
     assert "./db" not in index and "Database" not in index
+    package = json.loads((project / "packages/core/package.json").read_text())
+    assert list(package["exports"]) == ["."]
+    assert "kysely" not in package["dependencies"]
+    root = (project / "package.json").read_text()
+    assert "kysely" not in root
+    assert "integrationProject" not in (project / "vitest.config.ts").read_text()
+
+
+def test_core_exports_db_with_postgres(render):
+    project = render(answers_set="full")
+    index = (project / "packages/core/src/index.ts").read_text()
+    for name in ("createDatabase", "withTransaction", "forUpdate", "type { DB }"):
+        assert name in index
+    assert "withRollback" not in index and "testing" not in index
+    package = json.loads((project / "packages/core/package.json").read_text())
+    assert package["exports"]["./testing"] == {
+        "types": "./dist/db/testing.d.ts",
+        "default": "./dist/db/testing.js",
+    }
+    for dep in ("kysely", "pg"):
+        assert re.fullmatch(r"\d+\.\d+\.\d+", package["dependencies"][dep]), dep
+    root = json.loads((project / "package.json").read_text())
+    assert re.fullmatch(r"\d+\.\d+\.\d+", root["devDependencies"]["kysely-codegen"])
+    assert root["devDependencies"]["kysely"] == package["dependencies"]["kysely"]
+
+
+def test_integration_project_is_separate_from_unit_tests(render):
+    project = render(answers_set="full")
+    config = (project / "vitest.config.ts").read_text()
+    assert 'integrationProject("core", "packages/core")' in config
+    root = json.loads((project / "package.json").read_text())
+    assert root["scripts"]["test"] == "vitest run --project '!*-int'"
+    tooling = project / "packages/tooling"
+    assert "**/*.int.test.ts" in (tooling / "vitest.mjs").read_text()
+    integration = (tooling / "vitest-integration.mjs").read_text()
+    assert "int-global-setup.mjs" in integration and "-int`" in integration
+    setup = (tooling / "int-global-setup.mjs").read_text()
+    assert '"DATABASE_URL"' in setup and "db-safety.mjs" in setup
 
 
 @pytest.mark.parametrize(

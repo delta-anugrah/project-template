@@ -14,10 +14,22 @@ DB_PATHS = (
     "scripts/db-dump-schema.sh",
     "scripts/db-env.mjs",
     "scripts/db-env.test.ts",
+    "packages/core/src/db",
+    "packages/tooling/int-global-setup.mjs",
+    "packages/tooling/int-global-setup.test.mjs",
+    "packages/tooling/vitest-integration.mjs",
 )
 OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
 POSTGRES_IMAGE = re.compile(r"^postgres:18\.\d+@sha256:[0-9a-f]{64}$")
-DB_TARGETS = ("db-up", "db-migrate", "db-new-migration", "db-reset", "db-check")
+DB_TARGETS = (
+    "db-up",
+    "db-migrate",
+    "db-types",
+    "db-new-migration",
+    "db-reset",
+    "db-check",
+    "test-integration",
+)
 
 
 STUBS = ("DB_SAFETY=printenv MIGRATOR_DATABASE_URL", "DBMATE=true", "DB_DUMP=true")
@@ -122,7 +134,8 @@ def test_db_targets_are_listed_and_phony(render):
     assert mk.startswith("# managed by project-template: change it upstream")
     targets = re.findall(r"^([a-z][a-z0-9-]*):", mk, re.MULTILINE)
     phony = " ".join(re.findall(r"^\.PHONY:(.*)$", mk, re.MULTILINE)).split()
-    assert set(targets) == set(DB_TARGETS) <= set(phony)
+    assert set(targets) == {*DB_TARGETS, "ci"}
+    assert set(DB_TARGETS) <= set(phony)
 
 
 def test_makefile_includes_make_dir_before_project_mk(render):
@@ -201,3 +214,35 @@ def test_db_check_compares_with_head(render):
     check = mk.split("db-check:")[1]
     assert "git show HEAD:db/schema.sql | diff -u -" in check
     assert "$(DB_DUMP) db/schema.sql" not in check
+
+
+def test_ci_runs_db_check_and_integration_with_postgres(render):
+    full = make(render(answers_set="full"), "-n", "ci").stdout
+    assert "--database-suffix=_scratch" in full
+    assert "--database-suffix=_test" in full
+    assert 'vitest run --project "*-int"' in full
+
+
+def test_web_only_ci_has_no_db_steps(render):
+    web = make(render(answers_set="web-only"), "-n", "ci").stdout
+    assert "database-suffix" not in web and "*-int" not in web
+
+
+def test_suffixed_targets_check_the_unsuffixed_url_first(render):
+    mk = (render(answers_set="full") / "make/db.mk").read_text()
+    for target in ("db-check:", "test-integration:"):
+        recipe = mk.split(target)[1].split("\n\t")[1]
+        assert recipe.startswith(
+            "@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix="
+        ), target
+
+
+def test_db_types_regenerates_the_kysely_schema(render):
+    project = render(answers_set="full")
+    mk = (project / "make/db.mk").read_text()
+    assert "db-types: db-migrate" in mk
+    assert "kysely-codegen" in mk and "packages/core/src/db/schema.gen.ts" in mk
+    schema = (project / "packages/core/src/db/schema.gen.ts").read_text()
+    for table in ("audit_log", "idempotency_keys", "outbox"):
+        assert f"  {table}: " in schema
+    assert "schema_migrations" not in schema

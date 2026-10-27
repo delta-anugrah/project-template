@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".py", ".sh"]);
 const SKIPPED_DIRS = new Set(["generated", "dist", "node_modules"]);
+const GENERATED_FILE = /\.gen\.[cm]?[jt]s$/;
 const TRIPLE = 3;
 const PAIR = 2;
 const REGEX_PRECEDERS = "(,=:[!&|?{};";
@@ -159,8 +160,10 @@ export function checkComments(text, file) {
 }
 
 /** @param {string} path */
-const isChecked = (path) =>
-  EXTENSIONS.has(extname(path)) && !path.split("/").some((part) => SKIPPED_DIRS.has(part));
+export const isChecked = (path) =>
+  EXTENSIONS.has(extname(path)) &&
+  !GENERATED_FILE.test(path) &&
+  !path.split("/").some((part) => SKIPPED_DIRS.has(part));
 
 /** @param {string} path @returns {string[]} */
 function expand(path) {
