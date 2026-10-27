@@ -1,0 +1,23 @@
+import { expect, it } from "vitest";
+import { mergeEnv } from "./db-env.mjs";
+
+const EXAMPLE = "MIGRATOR_DATABASE_URL=postgres://example@localhost/db\nAPP_ENV=local\n";
+const DOTENV =
+  "MIGRATOR_DATABASE_URL=postgres://dotenv@localhost/db?sslmode=disable&connect_timeout=5\n";
+
+it("lets .env override .env.example", () => {
+  expect(mergeEnv([EXAMPLE, DOTENV], {})).toEqual({
+    MIGRATOR_DATABASE_URL: "postgres://dotenv@localhost/db?sslmode=disable&connect_timeout=5",
+    APP_ENV: "local",
+  });
+});
+it("lets the caller's environment win over both files", () => {
+  const merged = mergeEnv([EXAMPLE, DOTENV], {
+    MIGRATOR_DATABASE_URL: "postgres://shell@localhost/db",
+  });
+  expect(merged.MIGRATOR_DATABASE_URL).toBe("postgres://shell@localhost/db");
+  expect(merged.APP_ENV).toBe("local");
+});
+it("keeps shell characters in values as plain text", () => {
+  expect(mergeEnv(["V=a b $HOME `id` & x\n"], {}).V).toBe("a b $HOME `id` & x");
+});

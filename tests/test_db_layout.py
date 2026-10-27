@@ -12,15 +12,46 @@ DB_PATHS = (
     "scripts/db-safety.mjs",
     "scripts/db-safety.test.ts",
     "scripts/db-dump-schema.sh",
+    "scripts/db-env.mjs",
+    "scripts/db-env.test.ts",
 )
 OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
 POSTGRES_IMAGE = re.compile(r"^postgres:18\.\d+@sha256:[0-9a-f]{64}$")
 DB_TARGETS = ("db-up", "db-migrate", "db-new-migration", "db-reset", "db-check")
 
 
-def make(project, *args):
+STUBS = ("DB_SAFETY=printenv MIGRATOR_DATABASE_URL", "DBMATE=true", "DB_DUMP=true")
+DOTENV_URL = (
+    "postgres://migrator:p@localhost:5432/demo-shop?sslmode=disable&connect_timeout=5"
+)
+
+
+def make(project, *args, extra_env=None):
     env = {k: v for k, v in os.environ.items() if k not in OUTER_MAKE_VARS}
-    return run(["make", "--no-print-directory", *args], cwd=project, env=env)
+    env.pop("MIGRATOR_DATABASE_URL", None)
+    return run(
+        ["make", "--no-print-directory", *args],
+        cwd=project,
+        env={**env, **(extra_env or {})},
+    )
+
+
+def stubbed_migrate(project, *args, extra_env=None):
+    bin_dir = project / "stub-bin"
+    bin_dir.mkdir(exist_ok=True)
+    docker = bin_dir / "docker"
+    docker.write_text("#!/bin/sh\nexit 0\n")
+    docker.chmod(0o755)
+    path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    result = make(
+        project,
+        "db-migrate",
+        *STUBS,
+        *args,
+        extra_env={"PATH": path, **(extra_env or {})},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout.strip().splitlines()[-1]
 
 
 def base_migration(project):
@@ -133,3 +164,40 @@ def test_dbmate_and_pg_are_pinned_with_postgres(render):
 def test_web_only_has_no_db_packages(render):
     web = (render(answers_set="web-only") / "package.json").read_text()
     assert "dbmate" not in web and '"pg"' not in web
+
+
+def test_db_env_reads_env_example_without_dotenv(render):
+    project = render(answers_set="full")
+    assert stubbed_migrate(project) == (
+        "postgres://migrator:change-me@localhost:5432/demo-shop?sslmode=disable"
+    )
+
+
+def test_db_env_dotenv_beats_example_and_keeps_ampersand(render):
+    project = render(answers_set="full")
+    (project / ".env").write_text(f"MIGRATOR_DATABASE_URL={DOTENV_URL}\n")
+    assert stubbed_migrate(project) == DOTENV_URL
+
+
+def test_db_env_shell_beats_files(render):
+    project = render(answers_set="full")
+    (project / ".env").write_text(f"MIGRATOR_DATABASE_URL={DOTENV_URL}\n")
+    shell_url = "postgres://migrator:p@127.0.0.1:5432/from_shell"
+    assert (
+        stubbed_migrate(project, extra_env={"MIGRATOR_DATABASE_URL": shell_url})
+        == shell_url
+    )
+
+
+def test_db_env_make_command_line_beats_files(render):
+    project = render(answers_set="full")
+    (project / ".env").write_text(f"MIGRATOR_DATABASE_URL={DOTENV_URL}\n")
+    cli_url = "postgres://migrator:p@127.0.0.1:5432/from_cli"
+    assert stubbed_migrate(project, f"MIGRATOR_DATABASE_URL={cli_url}") == cli_url
+
+
+def test_db_check_compares_with_head(render):
+    mk = (render(answers_set="full") / "make/db.mk").read_text()
+    check = mk.split("db-check:")[1]
+    assert "git show HEAD:db/schema.sql | diff -u -" in check
+    assert "$(DB_DUMP) db/schema.sql" not in check

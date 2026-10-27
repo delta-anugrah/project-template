@@ -2,27 +2,29 @@
 
 .PHONY: db-up db-migrate db-new-migration db-reset db-check
 
-# .env.example holds local placeholders; .env overrides them. URLs stay in shell variables so make never prints them.
-LOAD_DB_ENV = set -a; . ./.env.example; if [ -f .env ]; then . ./.env; fi; set +a
+# Env precedence: shell and make command line, then .env, then .env.example. URLs stay in variables, never in echoed recipes.
+DB_ENV = node scripts/db-env.mjs
 DB_SAFETY = node scripts/db-safety.mjs MIGRATOR_DATABASE_URL
 DBMATE = pnpm exec dbmate --env MIGRATOR_DATABASE_URL --no-dump-schema
+DB_DUMP = bash scripts/db-dump-schema.sh
 MIGRATION_NAME_CHARS = abcdefghijklmnopqrstuvwxyz0123456789_
 
 db-up: ## Start the local Postgres and wait until it is healthy (needs Docker)
 	docker compose up --detach --wait postgres
 
 db-migrate: db-up ## Apply new migrations to the local DB, then dump db/schema.sql
-	@$(LOAD_DB_ENV); $(DB_SAFETY) && $(DBMATE) up && bash scripts/db-dump-schema.sh
+	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(DBMATE) up && $(DB_DUMP) db/schema.sql'
 
 db-new-migration: ## Create a migration file: make db-new-migration NAME=add_orders
 	@case "$$NAME" in ''|*[!$(MIGRATION_NAME_CHARS)]*) echo "NAME must match ^[a-z0-9_]+$$ (for example NAME=add_orders)" >&2; exit 1;; esac; \
 	pnpm exec dbmate new "$$NAME"
 
 db-reset: db-up ## Drop and rebuild the local DB from migrations (refuses a non-local DB)
-	@$(LOAD_DB_ENV); $(DB_SAFETY) && $(DBMATE) drop && $(DBMATE) up && bash scripts/db-dump-schema.sh
+	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(DBMATE) drop && $(DBMATE) up && $(DB_DUMP) db/schema.sql'
 
-db-check: db-up ## Migrate a scratch DB from empty and fail if db/schema.sql drifts
-	@$(LOAD_DB_ENV); $(DB_SAFETY) && \
-	base="$${MIGRATOR_DATABASE_URL%%\?*}" && MIGRATOR_DATABASE_URL="$${base}_scratch$${MIGRATOR_DATABASE_URL#"$$base"}" && \
-	$(DBMATE) drop && $(DBMATE) up && bash scripts/db-dump-schema.sh && $(DBMATE) drop && \
-	git diff --exit-code db/schema.sql
+db-check: db-up ## Migrate a scratch DB from empty and fail if its schema differs from db/schema.sql in HEAD
+	@$(DB_ENV) bash -c '$(DB_SAFETY) && \
+	base="$${MIGRATOR_DATABASE_URL%%\?*}" && export MIGRATOR_DATABASE_URL="$${base}_scratch$${MIGRATOR_DATABASE_URL#"$$base"}" && \
+	dump="$$(mktemp)" && trap "rm -f \"$$dump\"" EXIT && \
+	$(DBMATE) drop && $(DBMATE) up && $(DB_DUMP) "$$dump" && $(DBMATE) drop && \
+	git show HEAD:db/schema.sql | diff -u - "$$dump"'

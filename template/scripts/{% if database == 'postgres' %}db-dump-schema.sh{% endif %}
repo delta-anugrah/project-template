@@ -2,10 +2,10 @@
 # managed by project-template: change it upstream
 set -eu
 
-# Dumps the database named in MIGRATOR_DATABASE_URL to db/schema.sql in dbmate's format, with the server's own pg_dump.
+# Dumps the database named in MIGRATOR_DATABASE_URL to <output> in dbmate's format, with the server's own pg_dump.
+out="${1:?usage: scripts/db-dump-schema.sh <output>}"
 db="${MIGRATOR_DATABASE_URL##*/}"
 db="${db%%\?*}"
-out="db/schema.sql"
 
 dump="$(docker compose exec -T postgres pg_dump --username=postgres --schema-only --no-owner --no-privileges --dbname="$db")"
 versions="$(docker compose exec -T postgres psql --username=postgres --dbname="$db" -Atc \

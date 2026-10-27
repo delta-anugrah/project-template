@@ -19,15 +19,15 @@ Locally, `compose.yml` creates both roles with the placeholder password `change-
 
 ## Make targets
 
-| Target                         | What it does                                                                |
-| ------------------------------ | --------------------------------------------------------------------------- |
-| `make db-up`                   | Starts the compose Postgres and waits until it is healthy                   |
-| `make db-migrate`              | Applies new migrations with `MIGRATOR_DATABASE_URL`, then dumps the schema  |
-| `make db-new-migration NAME=x` | Creates an empty migration; the name must match `^[a-z0-9_]+$`              |
-| `make db-reset`                | Drops and rebuilds the local database from the migrations                   |
-| `make db-check`                | Migrates a scratch database from empty and fails if `db/schema.sql` differs |
+| Target                         | What it does                                                                                          |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `make db-up`                   | Starts the compose Postgres and waits until it is healthy                                             |
+| `make db-migrate`              | Applies new migrations with `MIGRATOR_DATABASE_URL`, then dumps the schema                            |
+| `make db-new-migration NAME=x` | Creates an empty migration; the name must match `^[a-z0-9_]+$`                                        |
+| `make db-reset`                | Drops and rebuilds the local database from the migrations                                             |
+| `make db-check`                | Migrates a scratch database from empty and fails if its schema differs from `db/schema.sql` in `HEAD` |
 
-The targets read `.env.example`, then `.env` if it exists. Set `DB_PORT` (and the port in both URLs) when 5432 is taken. The schema dump runs `pg_dump` inside the container, so you need no Postgres client on your machine.
+The targets take each variable from the shell or the make command line first, then `.env`, then `.env.example` (`scripts/db-env.mjs` parses the files as dotenv, never as shell). So `make db-migrate MIGRATOR_DATABASE_URL=...` works. `make db-check` leaves your working copy alone: commit `db/schema.sql` before you run it. Set `DB_PORT` (and the port in both URLs) when 5432 is taken. The schema dump runs `pg_dump` inside the container, so you need no Postgres client on your machine.
 
 ## Safety
 

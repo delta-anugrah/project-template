@@ -1,0 +1,32 @@
+// managed by project-template: change it upstream
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
+
+const ENV_FILES = [".env.example", ".env"];
+
+/** @param {string[]} fileTexts later files win @param {NodeJS.ProcessEnv} env wins over every file @returns {NodeJS.ProcessEnv} */
+export function mergeEnv(fileTexts, env) {
+  /** @type {NodeJS.ProcessEnv} */
+  const merged = {};
+  for (const text of fileTexts) Object.assign(merged, parseEnv(text));
+  return Object.assign(merged, env);
+}
+
+/** @param {string} command @param {string[]} args @returns {number} */
+function main(command, args) {
+  if (!command) {
+    process.stderr.write("usage: node scripts/db-env.mjs <command> [args...]\n");
+    return 1;
+  }
+  const texts = ENV_FILES.filter((file) => existsSync(file)).map((file) =>
+    readFileSync(file, "utf8"),
+  );
+  // eslint-disable-next-line no-restricted-properties -- passes the caller's environment through, over the files
+  const env = mergeEnv(texts, process.env);
+  return spawnSync(command, args, { stdio: "inherit", env }).status ?? 1;
+}
+
+const [, entry = "", command = "", ...args] = process.argv;
+if (import.meta.url === pathToFileURL(entry).href) process.exitCode = main(command, args);
