@@ -130,7 +130,7 @@
   - `render ANSWERS=<set>`: renders into `.render/<set>/`;
   - `lint`: `uv run ruff check tests` + `uv run ruff format --check tests`.
 
-- [ ] **Step 1: Initialize the repo.** Run `git init -b main` in `~/Desktop/Tools/project-template`, which already contains `docs/superpowers/`. Write `.gitignore` with these entries: `.venv/`, `.render/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.DS_Store`, `.claude/settings.local.json`.
+- [ ] **Step 1: Initialize the repo.** Run `git init -b main` in `~/Desktop/Tools/project-template` (moved to `~/Desktop/project-template` after v0.1.0), which already contains `docs/superpowers/`. Write `.gitignore` with these entries: `.venv/`, `.render/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.DS_Store`, `.claude/settings.local.json`.
 
 - [ ] **Step 2: Write `pyproject.toml`.**
   - Project name `project-template-tests`, `requires-python = ">=3.12"`.

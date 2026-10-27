@@ -4,11 +4,10 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] P1 Foundation (`v0.1.0`): merged via PR #1; tag `v0.1.0` waits for the owner's go-ahead. [plan](superpowers/plans/2026-10-26-plan-1-foundation.md)
+- [ ] P2 Claude layer (`v0.2.0`): next.
 
 ## Next
 
-- [ ] P2 Claude layer (`v0.2.0`)
 - [ ] P3 Core, API, database (`v0.3.0`)
 - [ ] P4 Worker, web, e2e (`v0.4.0`)
 
