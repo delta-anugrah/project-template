@@ -5,7 +5,9 @@ import json
 import pathlib
 import subprocess
 import sys
+import types
 import unittest
+from unittest import mock
 
 import bash_guard
 
@@ -49,6 +51,20 @@ DENY = [
     'bash -c "git reset --hard"',
     "x=$(git push --force)",
     "ssh host 'rm -rf /'",
+    "{ git push -f; }",
+    "! git push -f",
+    "/usr/bin/git push -f",
+    "eval 'git push -f'",
+    "eval git push -f",
+    "timeout 5 git push -f",
+    "nice git reset --hard",
+    "xargs git push -f",
+    "git --git-dir .git push -f",
+    "git --work-tree . reset --hard",
+    "grep TOKEN .env",
+    "grep -A 3 TOKEN .env",
+    "awk '{print}' .env.local",
+    "cat api.key",
 ]
 ASK = [
     "git push origin feat/x",
@@ -85,6 +101,16 @@ ALLOW = [
     "git push-helper",
     'git commit -m "never run git push --force or cat .env"',
     "make release-notes",
+    "rg -n 'api.key' src",
+    'grep -rn "\\.pem" .gitignore',
+    "grep -rn '.env' docs",
+    "git tag --contains HEAD",
+    "git tag -n",
+    "git tag --points-at HEAD",
+    "git tag --merged dev",
+    "git tag --no-merged dev",
+    "git tag --sort=-v:refname",
+    "cat src/monkey.keys.ts",
 ]
 
 
@@ -112,6 +138,22 @@ class ClassifyTest(unittest.TestCase):
         rules = [("deny", r"make\s+nuke\b", "no nuking")]
         self.assertEqual(bash_guard.classify("cd x && make nuke", rules), ("deny", "no nuking"))
         self.assertEqual(bash_guard.classify("grep make nuke docs", rules)[0], "allow")
+
+
+class LocalRulesTest(unittest.TestCase):
+    def test_local_rule_that_does_not_compile_asks(self) -> None:
+        broken = types.SimpleNamespace(RULES=[("deny", "(", "broken")])
+        with mock.patch.dict(sys.modules, {"guard_local": broken}):
+            rules = bash_guard._local_rules()
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0][0], "ask")
+        self.assertIn("guard_local.py does not load", rules[0][2])
+        self.assertEqual(bash_guard.classify("git status", bash_guard.RULES + rules)[0], "ask")
+
+    def test_valid_local_rules_are_kept(self) -> None:
+        local = types.SimpleNamespace(RULES=[("deny", r"make\s+nuke\b", "no nuking")])
+        with mock.patch.dict(sys.modules, {"guard_local": local}):
+            self.assertEqual(bash_guard._local_rules(), local.RULES)
 
 
 class FallbackTest(unittest.TestCase):

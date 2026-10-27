@@ -98,8 +98,7 @@
       "Bash(docker compose down --volumes *)",
       "Bash(rm -rf /)",
       "Bash(rm -rf ~)",
-      "Bash(rm -rf .)",
-      "Bash(rm -rf *)"
+      "Bash(rm -rf .)"
     ]
   },
   "hooks": {

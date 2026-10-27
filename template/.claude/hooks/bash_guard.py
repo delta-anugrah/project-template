@@ -8,36 +8,40 @@ import sys
 from hooklib import pre_tool, read_event
 
 # A command word starts the line or follows a separator, so `cd x && git push` counts and `grep git push` does not.
-START = r"(?:^|[;&|(\n]\s*)"
+START = r"(?:^|[;&|(\n{!]\s*)"
 _ARGS = r"(?:-\S+\s+(?:[^-\s]\S*\s+)?)*"
-# Wrappers that still run the command after them: VAR=val, do/then/else, sudo/env, rtk, ssh host, docker exec, sh -c.
+# Wrappers that still run the command after them: VAR=val, do/then/else, sudo/env/nice/xargs, rtk, ssh host, sh -c.
 WRAP = (
     r"(?:\w+=\S*\s+"
     r"|(?:do|then|else)\s+"
-    r"|(?:sudo|env|time|nohup|exec|command)\s+" + _ARGS + r"(?:\w+=\S*\s+)*"
+    r"|(?:sudo|env|time|nohup|exec|command|nice|xargs)\s+" + _ARGS + r"(?:\w+=\S*\s+)*"
+    r"|timeout\s+" + _ARGS + r"\S+\s+"
+    r"|eval\s+"
     r"|rtk\s+(?:proxy\s+)?"
     r"|ssh\s+" + _ARGS + r"\S+\s+"
     r"|docker(?:-compose|\s+compose)?\s+" + _ARGS + r"(?:exec|run)\s+" + _ARGS + r"\S+\s+"
     r"|(?:ba|z)?sh\s+-\w*c\s+"
     r")*"
 )
-START += WRAP
+START += WRAP + r"(?:\S*/)?"
 SEG = r"[^;&|\n]*"
-GIT = r"git\s+(?:-[Cc]\s+\S+\s+|--[\w-]+(?:=\S*)?\s+)*"
+GIT = r"git\s+(?:-[Cc]\s+\S+\s+|--(?:git-dir|work-tree|namespace)\s+\S+\s+|--[\w-]+(?:=\S*)?\s+)*"
 END = r"(?=\s|$|[;&|)])"
 WORD_END = r"(?![\w-])"
 
-_SHELL_C = re.compile(r"(?:^|[\s;&|(])(?:\S*/)?(?:ba|z|da)?sh\s+(?:-\w+\s+)*-\w*c\s*$")
+_SHELL_C = re.compile(r"(?:^|[\s;&|({!])(?:(?:\S*/)?(?:ba|z|da)?sh\s+(?:-\w+\s+)*-\w*c|eval)\s*$")
 _SSH_HOST = re.compile(r"(?:^|[\s;&|(])ssh\s+" + _ARGS + r"[^-\s]\S*\s+$")
 _FEEDS = re.compile(r"(?:^|[\s;&|(])(?:(?:\S*/)?(?:ba|z|da)?sh|ssh)\b")
 _HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([\w.-]+)\2")
 _SEPARATORS = re.compile(r"[;&|()<>\n`]")
 
 SECRET = (
-    r"(?:(?<![^\s/=])\.env(?!\.(?:example|sample|template)(?![\w.-]))(?:\.[\w-]+)*(?![\w.-])"
-    r"|\.ssh/|\.aws/|\.pem(?![\w.-])|\.key(?![\w.-]))"
+    r"(?<![^\s/=])(?:\.env(?!\.(?:example|sample|template)(?![\w.-]))(?:\.[\w-]+)*(?![\w.-])"
+    r"|\.ssh/|\.aws/|[\w.-]*\.(?:pem|key)(?![\w.-]))"
 )
-READER = r"(?:cat|less|more|head|tail|bat|batcat|nl|tac|xxd|od|strings|base64|grep|egrep|rg|awk|sed|cp|source|\.)\s"
+READER = r"(?:cat|less|more|head|tail|bat|batcat|nl|tac|xxd|od|strings|base64|cp|source|\.)\s"
+# For search tools the first plain word is the pattern, so only a later file argument counts as a secret.
+SEARCHER = r"(?:grep|egrep|rg|awk|sed)\s+(?:-\S+\s+)*[^-\s]\S*\s"
 RM_TARGET = r"(?:/\*?|~/?\*?|\.{1,2}/?\*?|\*|\$\{?HOME\}?/?\*?)"
 
 RULES: list[tuple[str, str, str]] = [
@@ -73,8 +77,9 @@ RULES: list[tuple[str, str, str]] = [
         "rm -rf on /, ~, ., * or $HOME deletes far more than intended.",
     ),
     ("deny", READER + SEG + SECRET, "do not print or copy secret files (.env, keys, ~/.ssh, ~/.aws)."),
+    ("deny", SEARCHER + SEG + SECRET, "do not search inside secret files (.env, keys, ~/.ssh, ~/.aws)."),
     ("ask", GIT + r"push" + WORD_END, "git push publishes commits; confirm the branch first."),
-    ("ask", GIT + r"tag\s+(?!-l\b|--list\b)\S", "git tag creates or deletes a release tag."),
+    ("ask", GIT + r"tag\s+(?!(?:-l|--list|-n\d*|--contains|--points-at|--merged|--no-merged|--sort)(?![\w-]))\S", "git tag creates or deletes a release tag."),
     ("ask", r"gh\s+pr\s+merge\b", "merging a PR changes a shared branch."),
     ("ask", r"gh\s+release\s+(?:create|delete|edit|upload)\b", "gh release changes a published release."),
     ("ask", r"gh\s+workflow\s+run\b", "gh workflow run can start a deploy."),
@@ -90,6 +95,8 @@ def _local_rules() -> list[tuple[str, str, str]]:
     try:
         import guard_local
 
+        for _, pattern, _ in guard_local.RULES:
+            re.compile(START + pattern)
         return list(guard_local.RULES)
     except Exception as error:
         return [("ask", "", f"guard_local.py does not load ({error}); fix it.")]

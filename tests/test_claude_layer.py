@@ -96,3 +96,9 @@ def test_settings_allow_has_no_command_running_forms(render):
         "Bash(git show *--ext-diff*)",
     ]:
         assert rule in deny
+
+
+def test_settings_rm_denies_are_exact(render):
+    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
+    rm = [r for r in s["permissions"]["deny"] if r.startswith("Bash(rm ")]
+    assert rm == ["Bash(rm -rf /)", "Bash(rm -rf ~)", "Bash(rm -rf .)"]
