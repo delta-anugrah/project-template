@@ -21,7 +21,7 @@ For the PR the caller names (`gh pr view <n>`, `gh pr diff <n>`):
 2. Read the changelog or release notes between the two versions (`pnpm view <package>` and the linked notes). Flag every breaking change, deprecation, new peer requirement, Node version change and license change.
 3. Find how the repo uses the package: `grep -rn` for its imports and config. State which breaking changes touch code that exists here, with `file:line`.
 4. For a tool or action: check it still matches the workflow or config that runs it, and that GitHub Action references stay pinned to a commit SHA.
-5. Run `make check` on the PR branch and report the result. Run `pnpm audit` and note any new advisory.
+5. Run `make check` on the current checkout and report the result. The caller checks out the PR branch first; if the checkout is not the PR branch, say so and mark it NOT RUN. Run `pnpm audit` and note any new advisory.
 6. A bump that adds an install script, changes the maintainer or jumps oddly in size is a supply-chain flag: say so.
 
 Output:
