@@ -58,6 +58,7 @@
       "Write(./.claude/**)"
     ],
     "deny": [
+      "Read(**/.env)",
       "Read(./.env)",
       "Edit(./.env)",
       "Read(./.env.local)",
@@ -113,7 +114,7 @@
         ]
       },
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
           {
             "type": "command",

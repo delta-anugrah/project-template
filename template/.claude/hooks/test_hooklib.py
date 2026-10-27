@@ -7,6 +7,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -60,6 +61,20 @@ class RunTest(unittest.TestCase):
     def test_timeout_returns_124(self) -> None:
         cmd = [sys.executable, "-c", "import time; time.sleep(5)"]
         self.assertEqual(hooklib.run(cmd, pathlib.Path.cwd(), timeout=1).returncode, 124)
+
+    def test_timeout_kills_grandchildren(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pid_file = pathlib.Path(tmp) / "pid"
+            child = "import os, time; open(r'%s', 'w').write(str(os.getpid())); time.sleep(8)" % pid_file
+            code = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', %r]); time.sleep(8)" % child
+            started = time.monotonic()
+            result = hooklib.run([sys.executable, "-c", code], pathlib.Path.cwd(), timeout=1)
+            self.assertEqual(result.returncode, 124)
+            self.assertLess(time.monotonic() - started, 4)
+            pid = int(pid_file.read_text())
+            time.sleep(0.3)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
 
     def test_missing_program_returns_127(self) -> None:
         self.assertEqual(hooklib.run(["no-such-program-x"], pathlib.Path.cwd()).returncode, 127)

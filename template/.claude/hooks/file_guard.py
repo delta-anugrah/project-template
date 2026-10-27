@@ -14,6 +14,7 @@ GENERATED = ("postman/collections/**", "**/openapi.json", "**/*.gen.ts")
 LOCKFILES = ("pnpm-lock.yaml", "package-lock.json", "uv.lock")
 MIGRATIONS = "db/migrations/"
 ENV_FILE = re.compile(r"^\.env(\..+)?$")
+SECRET_EXT = (".pem", ".key")
 
 
 def _is_generated(rel: str) -> bool:
@@ -21,13 +22,20 @@ def _is_generated(rel: str) -> bool:
     return any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(rel, g.replace("**/", "", 1)) for g in GENERATED)
 
 
-def check_path(rel: str, is_tracked: Callable[[str], bool]) -> tuple[str, str] | None:
+def is_secret_name(name: str) -> bool:
+    name = name.lower()
+    return (bool(ENV_FILE.match(name)) and name != ".env.example") or name.endswith(SECRET_EXT)
+
+
+def check_path(rel: str, is_tracked: Callable[[str], bool], read: bool = False) -> tuple[str, str] | None:
     if not rel or rel == ".." or rel.startswith("../"):
         return None
     shown, rel = rel, rel.lower()
     name = pathlib.PurePosixPath(rel).name
-    if ENV_FILE.match(name) and name != ".env.example":
+    if is_secret_name(name):
         return "deny", f"{shown} holds secrets; ask the owner to change it by hand."
+    if read:
+        return None
     if name in LOCKFILES:
         return "deny", f"{name} is written by the package manager; run pnpm install instead."
     if _is_generated(rel):
@@ -75,11 +83,16 @@ def main() -> int:
         file_path = tool_input.get("file_path") or tool_input.get("notebook_path")
         if not file_path:
             return 0
-        root = project_dir(event)
-        tracked = git_tracked(root)
-        verdict = next((v for v in (check_path(p, tracked) for p in relative_paths(file_path, root)) if v), None)
     except Exception:
         return 0
+    try:
+        root = project_dir(event)
+        read = event.get("tool_name") == "Read"
+        tracked = git_tracked(root)
+        verdict = next((v for v in (check_path(p, tracked, read) for p in relative_paths(file_path, root)) if v), None)
+    except Exception:
+        # Fail closed for secrets: judge the raw path when the real check crashes.
+        verdict = check_path(str(file_path).replace("\\", "/"), lambda rel: False, True)
     if verdict:
         print(pre_tool(*verdict))
     return 0

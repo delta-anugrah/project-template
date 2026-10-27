@@ -29,6 +29,16 @@ class FakeRun:
         return subprocess.CompletedProcess(cmd, self.code if failed else 0, self.out if failed else "", "")
 
 
+class RealGitTest(unittest.TestCase):
+    def test_new_file_in_a_new_directory_is_listed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            (root / "packages" / "foo").mkdir(parents=True)
+            (root / "packages" / "foo" / "a.ts").write_text("x")
+            self.assertEqual(stop_gate.changed_code(root), ["packages/foo/a.ts"])
+
+
 class GateTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -44,7 +54,7 @@ class GateTest(unittest.TestCase):
     def test_no_code_change_no_run(self) -> None:
         fake = FakeRun(status=" M README.md\0 D a.ts\0")
         self.assertIsNone(stop_gate.gate({}, self.root, fake, self.state))
-        self.assertEqual(fake.calls[-1], ["git", "status", "--porcelain", "-z"])
+        self.assertEqual(fake.calls[-1], ["git", "status", "--porcelain", "-z", "--untracked-files=all"])
         self.assertNotIn(["pnpm", "run", "typecheck"], fake.calls)
 
     def test_changed_code_filters_deleted_and_non_code(self) -> None:

@@ -59,6 +59,18 @@ class CheckPathTest(unittest.TestCase):
                 self.assertIsNone(file_guard.check_path(rel, tracked))
 
 
+class ReadCheckTest(unittest.TestCase):
+    def test_read_denies_secrets_only(self) -> None:
+        for rel in (".env.prod", "apps/api/.env", "x.pem", "keys/a.KEY", ".ENV"):
+            with self.subTest(rel=rel):
+                self.assertEqual(file_guard.check_path(rel, tracked, read=True)[0], "deny")
+
+    def test_read_allows_the_rest(self) -> None:
+        for rel in (".env.example", "package.json", "pnpm-lock.yaml", "src/a.gen.ts", "db/migrations/0001_init.sql"):
+            with self.subTest(rel=rel):
+                self.assertIsNone(file_guard.check_path(rel, tracked, read=True))
+
+
 class RelativePathTest(unittest.TestCase):
     def test_inside_and_outside(self) -> None:
         root = pathlib.Path("/proj")
@@ -131,6 +143,30 @@ class MainTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         out = json.loads(result.stdout)["hookSpecificOutput"]
         self.assertEqual(out["permissionDecision"], "deny")
+
+    def test_read_tool_denies_secrets_and_allows_the_rest(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            for name, denied in ((".env.prod", True), ("x.pem", True), (".env.example", False), ("pnpm-lock.yaml", False)):
+                with self.subTest(name=name):
+                    event = {"tool_name": "Read", "tool_input": {"file_path": os.path.join(root, name)}}
+                    result = self.run_hook(event, root)
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual("deny" in result.stdout, denied)
+
+    def test_env_file_still_denied_when_the_check_crashes(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            event = {"tool_input": {"file_path": os.path.join(root, ".env.prod")}}
+            env = {**os.environ, "CLAUDE_PROJECT_DIR": root, "PYTHONPATH": ""}
+            code = (
+                "import sys, file_guard; sys.argv=['x']; "
+                "file_guard.relative_paths = lambda *a: 1/0; sys.exit(file_guard.main())"
+            )
+            result = subprocess.run(
+                [sys.executable, "-c", code], input=json.dumps(event), text=True, capture_output=True,
+                env={**env, "PYTHONPATH": str(HOOK.parent)}, check=False,
+            )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("deny", result.stdout)
 
     def test_reads_the_notebook_path(self) -> None:
         with tempfile.TemporaryDirectory() as root:

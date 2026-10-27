@@ -14,7 +14,8 @@ This folder sets up Claude Code for this repo. It is a guard rail, not a securit
 ## What each hook does
 
 - `bash_guard`: blocks or asks before risky shell commands (force-push, `reset --hard`, deploys).
-- `file_guard`: protects environment files, lockfiles, generated files and applied migrations.
+- `file_guard`: stops edits to environment files, lockfiles, generated files and applied migrations, and stops reads of environment files (except `.env.example`) and `*.pem` and `*.key` files.
+- `readonly_bash`: limits the read-only agents to an allowlist of read-only shell commands.
 - `post_edit`: formats and lints a file right after Claude edits it.
 - `stop_gate`: runs typecheck and the affected tests before Claude says it is done. A retry with `stop_hook_active` set is not checked again, so it cannot loop.
 - `session_brief`: shows the branch, dirty files, top TODO items and the last PROGRESS entry at session start.

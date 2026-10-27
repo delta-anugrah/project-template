@@ -27,7 +27,7 @@ def porcelain_paths(raw: str) -> list[str]:
 
 def changed_code(root: pathlib.Path, run: Callable = run) -> list[str]:
     prefix = run(["git", "rev-parse", "--show-prefix"], root).stdout.strip()
-    raw = run(["git", "status", "--porcelain", "-z"], root).stdout
+    raw = run(["git", "status", "--porcelain", "-z", "--untracked-files=all"], root).stdout
     paths = [p[len(prefix):] for p in porcelain_paths(raw) if p.startswith(prefix)]
     return [p for p in paths if p.endswith(CODE_EXT)]
 

@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 
@@ -42,11 +43,22 @@ def session_context(text: str) -> str:
 
 def run(cmd: list[str], cwd: pathlib.Path, timeout: int = 120) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, check=False, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, TIMED_OUT, "", f"timed out after {timeout}s")
+        proc = subprocess.Popen(
+            cmd, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
+        )
     except FileNotFoundError as error:
         return subprocess.CompletedProcess(cmd, NOT_FOUND, "", str(error))
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # The child leads its own session, so killing the group also stops grandchildren holding the pipes.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            proc.kill()
+        proc.communicate()
+        return subprocess.CompletedProcess(cmd, TIMED_OUT, "", f"timed out after {timeout}s")
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
 class State:
@@ -56,11 +68,11 @@ class State:
 
     def load(self) -> dict:
         try:
-            data = json.loads(self.path.read_text())
+            data = json.loads(self.path.read_text(encoding="utf-8", errors="replace"))
         except (OSError, ValueError):
             return {}
         return data if isinstance(data, dict) else {}
 
     def save(self, data: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(data))
+        self.path.write_text(json.dumps(data), encoding="utf-8")

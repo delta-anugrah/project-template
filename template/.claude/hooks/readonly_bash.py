@@ -13,11 +13,12 @@ END = r"(?=\s|$)"
 LAST = r"\s*$"
 TARGETS = "check|test|lint|typecheck|ai-lint|test-hooks|check-docs|check-comments|check-workflows|doctor"
 BRANCH_FLAGS = r"(?:-[arv]+|--(?:all|remotes|verbose|show-current)|--(?:list|contains|merged|no-merged)(?:\s+[^-\s]\S*)?)"
-TAG_FLAGS = r"(?:-l|--list|-n\d*|--(?:contains|merged|no-merged|points-at)|--sort(?:=\S+)?)(?:\s+[^-\s]\S*)?"
+TAG_FLAGS = r"(?:-n\d*|--sort(?:=\S+)?|--(?:contains|merged|no-merged|points-at)(?:\s+[^-\s]\S*)?)"
+TAG_LIST = r"(?:-l|--list)(?:\s+(?:" + TAG_FLAGS + r"|[^-\s]\S*))*"
 ALLOW: list[str] = [
     r"git\s+(?:status|log|diff|show|fetch|merge-base|rev-parse|ls-files|blame)" + END,
     r"git\s+branch(?:\s+" + BRANCH_FLAGS + r")*" + LAST,
-    r"git\s+tag(?:\s+" + TAG_FLAGS + r")*" + LAST,
+    r"git\s+tag(?:\s+" + TAG_FLAGS + r")*(?:\s+" + TAG_LIST + r")?" + LAST,
     r"(?:grep|rg|cat|head|tail|ls|find|wc|sort|uniq|jq)" + END,
     r"make\s+(?:" + TARGETS + r")(?:\s+(?:" + TARGETS + r"))*" + LAST,
     r"pnpm\s+(?:test|run\s+(?:typecheck|lint|test)|exec\s+(?:vitest|playwright|tsc)|outdated|why|view|audit)" + END,

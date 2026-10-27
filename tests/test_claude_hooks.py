@@ -48,7 +48,7 @@ def test_hooks_are_registered(render):
     pre = {e["matcher"]: e["hooks"] for e in s["hooks"]["PreToolUse"]}
     assert pre == {
         "Bash": [_command("bash_guard")],
-        "Edit|Write|MultiEdit|NotebookEdit": [_command("file_guard")],
+        "Read|Edit|Write|MultiEdit|NotebookEdit": [_command("file_guard")],
     }
     [post] = s["hooks"]["PostToolUse"]
     assert post["matcher"] == "Edit|Write|MultiEdit"

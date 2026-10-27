@@ -16,7 +16,7 @@ PROGRESS_FILE = "docs/PROGRESS.md"
 
 def read_lines(root: pathlib.Path, rel: str) -> Optional[list[str]]:
     try:
-        return (root / rel).read_text().splitlines()
+        return (root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return None
 

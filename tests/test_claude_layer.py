@@ -56,6 +56,39 @@ def test_settings_deny_keeps_env_example_readable(render):
     assert "Read(./.env.example)" in s["permissions"]["allow"]
 
 
+def test_settings_denies_reading_env_files_at_any_depth(render):
+    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
+    assert "Read(**/.env)" in s["permissions"]["deny"]
+
+
+def test_file_guard_is_registered_for_read(render):
+    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
+    matchers = [
+        m["matcher"]
+        for m in s["hooks"]["PreToolUse"]
+        if "file_guard" in m["hooks"][0]["command"]
+    ]
+    assert any("Read" in m.split("|") for m in matchers)
+
+
+def test_gitignore_ignores_pycache(render):
+    assert (
+        "__pycache__/"
+        in (render(answers_set="full") / ".gitignore").read_text().splitlines()
+    )
+
+
+def test_readme_lists_every_hook(render):
+    root = render(answers_set="full")
+    text = (root / ".claude/README.md").read_text()
+    for hook in (root / ".claude/hooks").glob("*.py"):
+        if not hook.name.startswith("test_") and hook.name not in (
+            "hooklib.py",
+            "guard_local.py",
+        ):
+            assert f"`{hook.stem}`" in text
+
+
 def test_gitignore_has_claude_entries(render):
     text = (render(answers_set="full") / ".gitignore").read_text()
     for entry in [

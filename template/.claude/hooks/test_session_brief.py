@@ -32,6 +32,10 @@ class BriefTest(unittest.TestCase):
         self.assertIn("Dirty: 1 files", text)
         self.assertIn("a.txt", text)
 
+    def test_non_utf8_docs_do_not_crash(self) -> None:
+        (self.root / "docs" / "PROGRESS.md").write_bytes(b"# P\n\n## 2026 caf\xe9\n\nbody\n")
+        self.assertIn("Last PROGRESS entry:", session_brief.brief(self.root, run))
+
     def test_dirty_paths_are_capped_at_ten(self) -> None:
         for i in range(12):
             (self.root / f"f{i:02}.txt").write_text("x")
