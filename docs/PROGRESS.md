@@ -8,14 +8,17 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - Generated repos get a Claude Code layer: `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json` and `.claude/README.md`.
 - Seven hooks with table tests (`bash_guard`, `file_guard`, `post_edit`, `stop_gate`, `docs_guard`, `session_brief`, `session_guard`), eight read-only agents, eight skills and path-scoped rules.
 - `make ai-lint` checks the layer and runs in `make check`; `make test-hooks` runs the hook tests; `make doctor` checks Python 3.9 or newer.
+- Final review wave: `file_guard` also guards `Read` (env files, `*.pem`, `*.key`), `stop_gate` sees new files in new directories, `hooklib.run` kills the process group on timeout, `__pycache__/` is ignored, and `readonly_bash` no longer allows `git tag --sort=x v9`.
 - Docs: `README.md`, `CHANGELOG.md` (Unreleased), `CLAUDE.md`, `docs/TODO.md`, roadmap (plans 3 and 6, notes carried forward), spec section 13, plan 2 Execution notes, generated `README.md`, `CLAUDE.md`, `.claude/README.md`, `docs/DOCS-MAP.md`, `docs/TODO.md` and `docs/CODING-STANDARD.md`.
 
 **2. Tests**
 | Check | Result |
 | --- | --- |
-| `make lint` | pass |
-| `make test` | pass: 127 |
+| `make lint` | pass: ruff check and format clean |
+| `make test` | pass: 131 |
 | `make test-integration` | pass: 15 |
+| `make test-integration ANSWERS=full` | pass: 15 (the full answer set is what the integration suite renders) |
+| `/usr/bin/python3 -m unittest discover -s .claude/hooks -p 'test_*.py'` in a full render | pass: 110 |
 
 **3. Needed from dev**
 - [ ] Review the branch, then give the go-ahead to push and open the PR.

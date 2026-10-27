@@ -531,10 +531,10 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
 - **`.claude/settings.json`:** includes `$schema` and `attribution: {"commit": "", "pr": ""}`, plus `permissions.disableBypassPermissionsMode: "disable"` (under `permissions`, per the current Claude Code settings docs) **(call; remove it if the team needs bypass mode)**. Permissions:
   - allow: read-only git and the exact check commands (`make check`, `make test`, …);
   - ask: `git push`, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the promote/release/rollback targets, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `package.json`, `db/migrations/**` and `.claude/**`;
-  - deny: reading or editing `**/.env`, `**/.env.*` (except `.env.example`), `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**`; every force-push form, including the `rtk` forms; `git reset --hard`; `git diff --output`/`--no-index`; `docker compose down -v`; destructive `rm`.
+  - deny: reading or editing `**/.env`, `**/.env.*` (except `.env.example`), `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**` (reads of env files, `*.pem` and `*.key` are enforced by `file_guard` on the `Read` tool, plus `Read(**/.env)` in settings, because a broad `.env.*` deny would beat the `.env.example` allow); every force-push form, including the `rtk` forms; `git reset --hard`; `git diff --output`/`--no-index`; `docker compose down -v`; destructive `rm`.
 - **Hooks:** each one is called through its interpreter with `"$CLAUDE_PROJECT_DIR"`, so a lost exec bit cannot disable it. Python hooks must run on 3.9.
   - `bash_guard.py`: built on the sawit `guard.py` core, plus per-repo rules and a BLOCK/ALLOW table test that runs in CI. It returns deny for hard blocks and ask for release and deploy. If the guard itself crashes, it blocks only when the raw command contains a risky word.
-  - `file_guard`: protects `.env*`, hand edits to lockfiles, generated files and applied migrations.
+  - `file_guard`: protects `.env*` (edits and reads), `*.pem` and `*.key` reads, hand edits to lockfiles, generated files and applied migrations.
   - `post_edit`: formats and lints the edited file. Errors come back to Claude through exit code 2.
   - `stop_gate`: when code changed, runs typecheck plus the affected tests. It honors `stop_hook_active` (a retry with it set is not re-verified), caps retries, and says NOT RUN when the DB is down.
   - `session_brief`: at SessionStart, shows the branch, dirty files, the top TODO items and the last PROGRESS entry.
