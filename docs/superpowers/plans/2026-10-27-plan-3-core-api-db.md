@@ -292,4 +292,8 @@ Added by this plan:
 
 ## Execution notes (where the build differs from the text above)
 
-- (empty until execution)
+- Pins: zod 4.6.7, uuid 14.0.3, @types/node 26.6.5, pino 10.4.0, undici 8.12.3, pg 8.23.1, @types/pg 8.23.1, dbmate 2.37.0, kysely 0.29.7, kysely-codegen 0.20.0, `postgres:18.6@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6`.
+- The env file source is `template/{{'.env.example'}}.jinja`: `template/.gitignore` ignores `.env.*`, so Copier's dirty-tree draft commit would drop `.env.example.jinja`.
+- Task 4: user-supplied URLs use manual redirects re-checked per hop (max 5), an undici Agent pinned to the vetted address, every IPv4-embedding IPv6 range blocked, and skip the circuit breaker.
+- Task 5: the schema is dumped by `scripts/db-dump-schema.sh` (pg_dump inside the container); make db targets read env through `scripts/db-env.mjs` (shell and make vars > `.env` > `.env.example`, no shell eval); `db-check` diffs against `HEAD`.
+- Task 6: `withTransaction` joins an open transaction; `createDatabase` requires `onPoolError`; `schema.gen.ts` is project-owned (`_skip_if_exists`); `test-integration` runs with `APP_ENV=test`.
