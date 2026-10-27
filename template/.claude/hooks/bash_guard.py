@@ -29,6 +29,18 @@ GIT = r"git\s+(?:-[Cc]\s+\S+\s+|--(?:git-dir|work-tree|namespace)\s+\S+\s+|--[\w
 END = r"(?=\s|$|[;&|)])"
 WORD_END = r"(?![\w-])"
 
+
+def long_option(*names: str) -> str:
+    # git, sort and other getopt_long tools accept any unambiguous prefix of a long option.
+    def prefixes(name: str) -> str:
+        tail = ""
+        for char in reversed(name[1:]):
+            tail = "(?:" + re.escape(char) + tail + ")?"
+        return re.escape(name[0]) + tail
+
+    return r"--(?:" + "|".join(prefixes(name) for name in names) + r")" + WORD_END
+
+
 _SHELL_C = re.compile(r"(?:^|[\s;&|({!])(?:(?:\S*/)?(?:ba|z|da)?sh\s+(?:-\w+\s+)*-\w*c|eval)\s*$")
 _SSH_HOST = re.compile(r"(?:^|[\s;&|(])ssh\s+" + _ARGS + r"[^-\s]\S*\s+$")
 _FEEDS = re.compile(r"(?:^|[\s;&|(])(?:(?:\S*/)?(?:ba|z|da)?sh|ssh)\b")
@@ -53,7 +65,7 @@ RULES: list[tuple[str, str, str]] = [
     ("deny", GIT + r"reset" + WORD_END + SEG + r"\s--ha\w*", "git reset --hard throws away uncommitted work."),
     (
         "deny",
-        GIT + r"(?:diff|log|show)" + WORD_END + SEG + r"\s--(?:output|ext-diff|no-index)" + WORD_END,
+        GIT + r"(?:diff|log|show)" + WORD_END + SEG + r"\s" + long_option("output", "ext-diff", "no-index"),
         "--output writes files, --ext-diff runs programs and --no-index reads outside the repo.",
     ),
     (

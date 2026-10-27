@@ -6,7 +6,7 @@ import re
 import sys
 from typing import Callable
 
-from bash_guard import SECRET, expose
+from bash_guard import SECRET, expose, long_option
 from hooklib import pre_tool, read_event
 
 END = r"(?=\s|$)"
@@ -30,12 +30,16 @@ ALLOW: list[str] = [
 ]
 # Options that write a file, run a program or change state, on an otherwise read-only command.
 DENY_ARGS = re.compile(
-    r"\s(?:--output|--ext-diff|--no-index|--upload-pack|--pre(?:-glob)?|--hostname-bin|--compress-program"
-    r"|--outputFile|--update-snapshots|-exec|-execdir|-ok|-okdir|-delete|-fls|-fprint\w*)(?![\w-])"
+    r"\s(?:"
+    + long_option(
+        "output", "ext-diff", "no-index", "upload-pack", "pre-glob", "hostname-bin", "compress-program",
+        "outputFile", "update-snapshots",
+    )
+    + r"|(?:-exec|-execdir|-ok|-okdir|-delete|-fls|-fprint\w*)(?![\w-]))"
 )
 # Command-specific rules: a pattern for the segment start, and a test that returns True to deny.
 SPECIFIC: list[tuple[str, Callable[[str], bool]]] = [
-    (r"sort" + END, lambda s: bool(re.search(r"\s-\w*o|\s--output", s))),
+    (r"sort" + END, lambda s: bool(re.search(r"\s-\w*o", s))),
     (r"uniq" + END, lambda s: sum(1 for w in s.split()[1:] if not w.startswith("-")) > 1),
     (r"pnpm\s+exec\s+tsc" + END, lambda s: "--noEmit" not in s or bool(re.search(r"\s(?:-b|--build)\b", s))),
     (r"pnpm\s+exec\s+playwright" + END, lambda s: bool(re.search(r"\s(?:install|install-deps)\b", s))),
