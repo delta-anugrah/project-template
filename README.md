@@ -31,4 +31,6 @@ new-project <name>
 Without the shortcut, run `scripts/new-project.sh ~/Desktop/Projects/<name>` from a checkout of this repo.
 
 The script asks for the GitHub owner and repo name (Enter keeps the folder name), detects the GitHub plan (and asks you to confirm it), then runs Copier for the remaining questions.
+The shortcut always runs the latest `main`; pin another version with `PROJECT_TEMPLATE_REF`.
+Updating existing projects later with `make template-update` is planned (plan 6).
 Set `TEMPLATE_SRC` to use another template source; the default is `gh:delta-anugrah/project-template`.

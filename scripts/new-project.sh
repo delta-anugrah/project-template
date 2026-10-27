@@ -66,7 +66,7 @@ ask_visibility() {
 
 printf 'GitHub owner: '
 read -r owner
-default_repo=$(basename "$dest")
+default_repo=$(basename "$(cd "$dest" 2>/dev/null && pwd -P || echo "$dest")")
 printf 'Repository name [%s]: ' "$default_repo"
 read -r repo
 repo="${repo:-$default_repo}"

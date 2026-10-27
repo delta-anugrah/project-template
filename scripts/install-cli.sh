@@ -38,10 +38,14 @@ if [ \$# -lt 1 ]; then
   exit 2
 fi
 
+command -v gh >/dev/null 2>&1 || { echo "FIX: install gh and run gh auth login" >&2; exit 1; }
+
 tmp=\$(mktemp)
 trap 'rm -f "\$tmp"' EXIT
-gh api "repos/\$repo/contents/scripts/new-project.sh?ref=\$ref" -H "Accept: application/vnd.github.raw" >"\$tmp" ||
-  { echo "FIX: ask for access to \$repo and run gh auth login" >&2; exit 1; }
+if ! gh api "repos/\$repo/contents/scripts/new-project.sh?ref=\$ref" -H "Accept: application/vnd.github.raw" >"\$tmp" || [ ! -s "\$tmp" ]; then
+  echo "FIX: ask for access to \$repo and run gh auth login" >&2
+  exit 1
+fi
 bash "\$tmp" "\$@"
 SHIM
 chmod +x "$BIN_DIR/new-project"

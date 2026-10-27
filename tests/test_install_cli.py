@@ -97,3 +97,21 @@ def test_shim_fetch_failure_prints_access_fix(tmp_path):
     assert result.returncode == 1
     out = result.stdout + result.stderr
     assert "FIX: ask for access to delta-anugrah/project-template" in out
+    assert not (tmp_path / "log").exists()
+
+
+def test_shim_empty_fetch_is_an_access_failure(tmp_path):
+    result = run_shim(tmp_path, ["dest"], FAKE_GH_CONTENTS_EMPTY="1")
+    assert result.returncode == 1
+    assert "FIX: ask for access to" in result.stdout + result.stderr
+    assert not (tmp_path / "log").exists()
+
+
+def test_shim_without_gh_prints_install_fix(tmp_path):
+    assert install(tmp_path).returncode == 0
+    result = run(
+        ["/bin/bash", str(shim_of(tmp_path)), "dest"],
+        env=env_for(tmp_path, path=SYSTEM_PATH),
+    )
+    assert result.returncode == 1
+    assert "FIX: install gh and run gh auth login" in result.stderr
