@@ -18,6 +18,10 @@ HOOK_FILES = [
     ".claude/hooks/test_stop_gate.py",
     ".claude/hooks/docs_guard.py",
     ".claude/hooks/test_docs_guard.py",
+    ".claude/hooks/session_brief.py",
+    ".claude/hooks/test_session_brief.py",
+    ".claude/hooks/session_guard.py",
+    ".claude/hooks/test_session_guard.py",
 ]
 SUITE = [sys.executable, "-m", "unittest", "discover", "-s", ".claude/hooks"]
 
@@ -45,7 +49,13 @@ def test_hooks_are_registered(render):
     assert post["matcher"] == "Edit|Write|MultiEdit"
     assert post["hooks"] == [_command("post_edit")]
     [stop] = s["hooks"]["Stop"]
-    assert stop["hooks"] == [_command("stop_gate"), _command("docs_guard")]
+    assert stop["hooks"] == [
+        _command("stop_gate"),
+        _command("docs_guard"),
+        _command("session_guard"),
+    ]
+    [start] = s["hooks"]["SessionStart"]
+    assert start["hooks"] == [_command("session_brief")]
 
 
 def test_hook_files_start_with_managed_header_and_future_import(render):

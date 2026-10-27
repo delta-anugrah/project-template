@@ -28,3 +28,8 @@ CONTRIBUTING.md
 .claude/hooks/test_stop_gate.py
 .claude/hooks/docs_guard.py
 .claude/hooks/test_docs_guard.py
+.claude/hooks/session_brief.py
+.claude/hooks/test_session_brief.py
+.claude/hooks/session_guard.py
+.claude/hooks/test_session_guard.py
+.claude/skills/handoff/**
