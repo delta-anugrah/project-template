@@ -4,7 +4,6 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] Spec PR: align section 16 (Monitoring) with `infra` MON-1 to MON-5: UptimeRobot, healthchecks.io, Grafana Cloud through Alloy; Sentry optional, off by default
 - [ ] P3 Core, API, database (`v0.3.0`), including the `new-migration` and `remove-example` skills and the error log fields the `infra` Grafana alert reads
 
 ## Next

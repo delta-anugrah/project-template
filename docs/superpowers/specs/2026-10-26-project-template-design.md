@@ -82,8 +82,8 @@ Other constraints:
 - **Engine:** Copier 9 or later **(call)**. The repo root holds the template's own README, docs, CI and tests. Generated content lives under `template/` (`_subdirectory`).
 - **Versioning:** the template gets semver tags plus a CHANGELOG. Each generated repo records its template version in `.copier-answers.yml`. `make template-update` runs `copier update` and the result goes through a normal PR.
 - **Who owns which files (call):**
-  - Template-owned: `.github/workflows/`, `.github/actions/`, `deploy/bin/`, `deploy/tests/`, `scripts/`, the generic hooks/agents/skills/rules in `.claude/`, `packages/tooling`, `packages/core`, and the `Makefile`. Project targets go in `project.mk`, which the Makefile includes. Each template-owned file starts with the header line `managed by project-template: change it upstream`.
-  - Project-owned: `apps/*`, `packages/contracts`, `db/migrations/`, `deploy/config.sh`, `deploy/<env>/`, `project.mk`, project rules, and the contents of the docs.
+  - Template-owned: `.github/workflows/`, `.github/actions/`, `scripts/`, the generic hooks/agents/skills/rules in `.claude/`, `packages/tooling`, `packages/core`, and the `Makefile`. Project targets go in `project.mk`, which the Makefile includes. Each template-owned file starts with the header line `managed by project-template: change it upstream`.
+  - Project-owned: `apps/*`, `packages/contracts`, `db/migrations/`, `deploy/` (app compose file and deploy config), `project.mk`, project rules, and the contents of the docs.
   - Shared: `CLAUDE.md`.
   - `copier update` applies the template's diff as a 3-way merge. Local edits survive, and conflicts show up in the update PR. `file_guard` asks before Claude edits a template-owned file. Project extensions live in project-owned code (for example `apps/api/src/shared/`), never in `packages/core`.
 - **Access from other orgs (call):** the template stays private. A project records the URL it was copied from: the org repo, or the `marcoabelz` mirror for personal and other-org projects. `make template-update` uses the developer's own git credentials. `template-update.yml` uses an optional read token and skips with a notice when the token is missing.
@@ -129,7 +129,7 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 ├─ postman/collections/  postman/environments/
 ├─ docs/                     # TODO, PROGRESS, CODING-STANDARD, REVIEW-CHECKLIST, architecture,
 │                            # security, github-setup, adr/, runbooks/, progress/ (archive)
-├─ deploy/                   # bin/, staging/, production/, caddy/, tests/, config.sh, README.md
+├─ deploy/                   # compose.yml (app services), deploy config (data only), README.md
 ├─ scripts/                  # doctor, check-env-example, check-grype-ignores, ai-lint,
 │                            # approvals-check, promote, release, github-setup
 ├─ .claude/                  # settings.json, hooks/, agents/, skills/, rules/, README.md
@@ -430,34 +430,24 @@ Record the deployed digests somewhere the daily scan can read without prod SSH, 
 
 Deploy adapter (VPS: DigitalOcean Droplet, EC2 or GCE) **(user: DO first; call: details)**:
 
-- **Servers:** staging and production never share a server **(call)**. One server may host several projects; each project-environment gets its own OS user, directory and compose project. Default: every project gets its own prod server, while staging servers may be shared across projects to save cost **(call)**. Ubuntu LTS with unattended security upgrades.
-  - **Firewall:** cloud firewall plus ufw. Ports 80/443 are public. SSH (22) is key-only, restricted by IP where possible.
-  - **Docker:** Docker Engine and the compose plugin, installed from Docker's own repo.
-- **Proxy:** one `edge` Caddy per server (automatic TLS), installed by `install-server` on a shared Docker network. Each project-environment adds its own site file, and its containers join that network. Nothing else publishes ports **(call)**.
+Servers are built and run by `infra`, which follows the `infra` spec (`infra/docs/superpowers/specs/2026-10-27-server-standard-design.md`). This template ships only the project side of a deploy and must match these `infra` controls:
+
+- **Servers and rooms:** `infra` creates each project-environment as a room with its own OS user, directory and compose project (`infra` 4.1). Staging and production may share one server for now as separate rooms; separate servers stay the target (`infra` ROOM-2). Ubuntu LTS with unattended security upgrades.
+  - **Network:** no public inbound ports. Web traffic comes through a Cloudflare Tunnel (`infra` NET-1), admins reach SSH only over ZeroTier (`infra` ACC-1), and CI reaches SSH through the tunnel with a Cloudflare Access service token (`infra` DEP-2). Cloud firewall and ufw as in `infra` NET-2.
+  - **Docker:** installed and configured by `infra` (`infra` CTR-1, CTR-2).
+- **Proxy:** the edge Caddy is a host service that `infra` installs and owns, behind `cloudflared`, speaking plain HTTP on 127.0.0.1. Each room publishes its web port on 127.0.0.1 only; there is no shared Docker network.
 - **Database:**
-  - Prod uses DigitalOcean Managed PostgreSQL with point-in-time backups. One cluster per project is recommended; the fallback is a shared cluster with its own database and roles per project.
-  - Staging may use a Postgres container on the staging server **(call)**.
-  - Trusted sources = the droplet. Separate `migrator` and `app` roles.
-  - AWS uses RDS; GCP uses Cloud SQL.
-- **`deploy/bin/ssh-entry`** (from ujigo): a forced command for each environment user.
-  - It accepts only `deploy|rollback|status <env> <version>` and `logs <env> <request-id>`. `logs` is read-only: it returns the log lines with that request ID from the last 7 days, at most 500 lines. It backs `make logs ENV= RID=` **(call)**.
-  - The GHCR read token arrives on stdin and is short-lived.
-  - The host key is pinned in a GitHub secret, with `StrictHostKeyChecking=yes`.
-  - Never use appleboy ssh-action.
-- **`deploy/bin/deploy.sh`** (from ujigo, generalized through `deploy/config.sh`): `SERVICES`, `HEALTH_PATH`, `MIGRATE_CMD`, `MIGRATE_STATUS_CMD`, `BACKUP_CMD`, `REQUIRED_ENV`.
-  - Process safety: setsid + flock, env invariant checks, a downgrade guard.
-  - Pulls by digest, with a throwaway docker config.
-  - Migrations run through the migrator image. A backup step runs when a migration is pending and the DB has no point-in-time restore.
-  - Rolling replace with health and version checks, and auto-revert in reverse order.
-  - Keeps current/previous state files, and container logs stay on the server.
-- **`deploy/bin/install-server`** (from ujigo): an idempotent bootstrap that runs only from a reviewed commit.
-  - Sets up users, sudoers (checked with `visudo -c`), root-owned directories, the Caddy config and the firewall.
-  - Prints the host key to put in GitHub secrets.
+  - Prod uses a managed PostgreSQL with point-in-time backups (DigitalOcean Managed PostgreSQL; RDS on AWS, Cloud SQL on GCP), or a database that `infra` runs for the room as a separate data project (`infra` ROOM-6). One cluster per project is recommended; the fallback is a shared cluster with its own database and roles per project.
+  - Staging uses an `infra`-run data project. The project's server compose holds app services only, never the database.
+  - Separate `migrator` and `app` roles.
+- **Deploy scripts:** `ssh-entry` (forced command: `deploy|rollback|status <env> <version>` and read-only `logs <env> <request-id>`, which backs `make logs ENV= RID=`), `deploy.sh` and server setup are generic, root-owned and owned by `infra` (`infra` DEP-1, DEP-5). They started from the ujigo scripts.
+  - CI uses a pinned host key (`StrictHostKeyChecking=yes`) and never appleboy ssh-action. The GHCR read token arrives on stdin and is short-lived.
+- **What the project ships (`infra` DEP-5):** every release image carries the app compose file and a data-only deploy config: `SERVICES`, `HEALTH_PATH`, `MIGRATE_CMD`, `MIGRATE_STATUS_CMD`, `BACKUP_CMD` (commands that run inside containers) and `REQUIRED_ENV`. `deploy.sh` reads them from the exact image digest and rejects anything outside its policy (privileged, host network or PID, extra capabilities, host paths outside the room, the Docker socket, ports not on 127.0.0.1, missing limits or healthchecks). No git checkout on the server and no file copy from CI.
+  - Template CI checks the generated compose against the same policy, so a project learns about a rejection before it deploys.
 - **Secrets:**
-  - App secrets live in `/etc/<project>/<env>.env` (root, 0600). `deploy.sh` checks them against a `REQUIRED_ENV` list generated from the env schema.
-  - GitHub holds only the per-environment SSH key, known_hosts, the host and the Discord webhook. On Free plans the prod key stays off GitHub (section 15).
+  - App secrets live in `/etc/<project>/<env>.env` (root, 0600). `deploy.sh` checks them against the `REQUIRED_ENV` list generated from the env schema.
+  - GitHub holds only the per-environment SSH key, known_hosts, the SSH hostname, the Cloudflare Access service token and the Discord webhook. On Free plans the prod key stays off GitHub and prod releases run from a maintainer's laptop over ZeroTier (section 15, `infra` DEP-3).
   - Rotation is described in a runbook.
-- **Tests:** `deploy/tests/*.test.sh` plus shellcheck, both in CI.
 
 ## 12. Dependencies and supply chain
 
@@ -629,7 +619,7 @@ Rules for the report:
 | `README.md` | Quick start in 15 minutes: prerequisites, `make doctor`, `make setup`, `make dev` |
 | `docs/architecture.md`, `docs/CODING-STANDARD.md`, `docs/REVIEW-CHECKLIST.md` | The REVIEW-CHECKLIST is ordered by rule ID and includes a security section |
 | `docs/adr/0000-template.md` + index | Status, Date, Deciders, Context, Decision, Alternatives, Consequences, **Enforced by** |
-| `docs/runbooks/` | deploy, release, rollback, hotfix, incident, restore, server-setup, secrets-rotation, and find-an-error. The last one goes from a user's request ID to the log lines (`make logs`) and the error-tracking event |
+| `docs/runbooks/` | deploy, release, rollback, hotfix, incident, restore, secrets-rotation, and find-an-error. The last one goes from a user's request ID or a Grafana alert to the log lines (`make logs` or Grafana Cloud). Server runbooks live in `infra` |
 | `docs/security.md`, `SECURITY.md`, `docs/github-setup.md`, `CONTRIBUTING.md` | See sections 12 and 15 |
 | `postman/` **(user)** | `collections/` in the v3 format (one YAML file per request, with examples) and `environments/` (local, staging, prod) with placeholders only. `make api-docs` generates OpenAPI from `contracts`, then the collection from OpenAPI. CI regenerates both and fails on any diff |
 | `.github/pull_request_template.md` **(user: one format everywhere, English, short, every change recorded)** | **Title:** a Conventional Commit, `type(scope): summary` in the imperative, at most 72 characters. **Body sections:** `## Summary` (what and why, 1 to 3 lines); `## Changes` (one line per change in behavior, API, config, schema or dependencies, ending with `- Docs: <files updated, or not needed: reason>`); `## Verification` (table `\| Command \| Result \|`); `## Risk & rollback` (risk level and why, how to roll back, migrations and new env vars); `## Checklist` (`make check` green, tests added with a failing test first for bugs, docs/ADR/`.env.example` updated, no secrets, no AI attribution); then `Closes #n` when there is an issue. **Enforcement:** `pr-lint.yml` runs `scripts/check-pr.mjs`, which fails on a non-conventional title, a missing section, an empty Summary or Changes, a missing `Docs:` line, a Verification table with no rows, or AI attribution. `check-docs-impact` runs in the same workflow. Bot PRs (Renovate, back-merge) get the title check only. The `pre-pr` skill drafts the title and body from the full diff against the base, so no change goes unlisted. Squash merges use the PR title and body, so the record also lands in git history |
@@ -665,13 +655,17 @@ The script prints the manual steps it cannot do:
 
 ## 16. Monitoring
 
-Monitoring is a **(call)**, required for production.
+Monitoring is a **(call)**, required for production. Servers, uptime checks, heartbeats, log shipping and alert routing are run by `infra` (MON-1 to MON-5 and roadmap plan 7 in the `infra` spec (`infra/docs/superpowers/specs/2026-10-27-server-standard-design.md`)). This template makes the app produce what those checks read, and sends its own deploy messages.
 
-- **Health:** every app exposes `/health`, `/health/ready` and its version.
-- **Uptime:** DigitalOcean Uptime checks on the prod and staging URLs, alerting by email and Discord. External monitors are documented for AWS and GCP.
-- **Error tracking:** a Sentry-compatible SDK that switches on when `SENTRY_DSN` is set (Sentry or self-hosted GlitchTip), and does nothing otherwise. It is recommended for prod. Events are tagged with `requestId`, the release (git SHA) and the environment, and PII is scrubbed before sending.
-- **Logs:** JSON to stdout with request IDs, Docker log rotation, and a fixed retention on the server.
-- **Server metrics:** the DigitalOcean monitoring agent, with CPU, memory and disk alerts.
+- **Health:** every app exposes `/health`, `/health/ready` and its version. Both answer `HEAD` with 200, because the free UptimeRobot plan sends `HEAD`.
+- **Uptime:** UptimeRobot checks the prod and staging health URLs (`infra` MON-1).
+- **Heartbeats:** scheduled jobs ping healthchecks.io (`infra` MON-2).
+- **Logs:** JSON to stdout, rotated by the Docker daemon (`infra` CTR-2) and shipped to Grafana Cloud through Grafana Alloy (`infra` MON-4). Every error line carries `project`, `env`, `release` (version and git SHA), `requestId`, `route`, `source` (`api`, `worker` or `frontend`) and `err` with its type, message, stack and the first app frame as `file:line`.
+- **Error alerts:** a Grafana Cloud rule owned by `infra` reads `level=error` lines grouped by project, env and error. A new error goes to `#<project>-alert`; a prod spike (over 50 in 5 minutes) goes to `#alert-darurat`. Expected delay is 1 to 2 minutes.
+- **Frontend errors:** a small reporter (`window.onerror`, `unhandledrejection`, a React error boundary) posts to an app endpoint that is rate-limited, size-capped and scrubs PII, then logs a `level=error`, `source=frontend` line with the fields above. Source maps are built but never served; the endpoint maps the stack to source `file:line` before logging.
+- **Error tracking SDK:** optional and off by default. A Sentry-compatible SDK switches on only when `SENTRY_DSN` is set (Sentry or self-hosted GlitchTip). Events are tagged with `requestId`, the release and the environment, and PII is scrubbed before sending.
+- **Server metrics and host checks:** Grafana Alloy metrics and `resource-check.sh`, both run by `infra` (MON-3, MON-4).
+- **Discord:** the layout and Indonesian message template agreed on 2026-10-27 (shared `#alert-darurat` and `#alert-server`; per project `#<project>-diskusi`, `#<project>-alert`, `#<project>-deploy`). `.github/actions/discord-notify` sends the 🚀 DEPLOY message to `#<project>-deploy`; its webhook URL is a per-environment secret, never hardcoded.
 
 ## 17. Template self-test, versioning, mirror
 
@@ -695,28 +689,28 @@ The work is split into two phases **(user)**. Everything is built and tested in 
 - the coding standard and lint;
 - every test layer, the Docker images, the Makefile;
 - all workflows in section 11, including the deploy steps of promote/release, `rollback.yml`, `scan-deployed.yml` and `restore-drill.yml`;
-- `deploy/` (ssh-entry, deploy.sh, install-server, edge Caddy, deploy tests) and the Free-plan local prod release (`scripts/release`);
-- the monitoring hooks: health endpoints, the optional error-tracking SDK, and the uptime/metrics setup written as a runbook;
+- the project side of deploy (app compose file and data-only deploy config in the image, the compose policy check) and the Free-plan local prod release (`scripts/release`);
+- the monitoring hooks: health endpoints that answer `HEAD`, the error log fields, the frontend error reporter, the optional error-tracking SDK, and deploy notifications;
 - the supply-chain checks, the whole Claude layer, docs, TODO/PROGRESS, Postman, `make github-setup`, and the template self-test.
 
 Deploy is tested against a throwaway server **(call)**:
 
 - **In template CI:** the GitHub Actions Ubuntu runner plays the server.
-  1. `install-server` runs on it.
-  2. Postgres runs as a container in place of the managed DB.
-  3. Caddy uses its internal CA instead of public TLS.
-  4. The pipeline deploys over SSH to the forced-command user on localhost.
+  1. One room is set up on it with `infra`'s `ssh-entry`, `deploy.sh` and host Caddy, from a pinned `infra` tag **(call)**.
+  2. Postgres runs as a data project in place of the managed DB.
+  3. Caddy serves plain HTTP on 127.0.0.1, as behind the tunnel.
+  4. The pipeline deploys over SSH to the forced-command user on localhost (no tunnel on the runner).
   5. It deploys a deliberately broken image and checks that auto-revert happens.
   6. It runs a manual rollback, then a Free-plan local release through `scripts/release`.
 - **On a laptop:** the same test can run against a local Ubuntu VM (OrbStack or Multipass), as `make deploy-test`.
-- **When it runs:** the job triggers on changes under `deploy/`, `scripts/` or the deploy workflows, plus once a week.
+- **When it runs:** the job triggers on changes under `deploy/`, `scripts/` or the deploy workflows, a new pinned `infra` tag, plus once a week.
 
 **Phase 2: final check on DigitalOcean (later, when the account is ready).** Only what a real cloud server can prove:
 
-- a real DNS name with public HTTPS;
+- a real DNS name served through the Cloudflare Tunnel;
 - the DO Cloud Firewall;
 - DO Managed PostgreSQL (trusted sources, roles);
-- DO monitoring and uptime checks;
+- UptimeRobot, healthchecks.io and a Grafana error alert reaching Discord from a real deploy;
 - a rollback drill on real servers;
 - the daily scan of an image that is really deployed;
 - a Free-plan prod release from a maintainer's machine to a real server.
@@ -774,7 +768,7 @@ CI/CD:
 
 | Repo | Files |
 | --- | --- |
-| ujigo | `.github/workflows/{_verify,ci,deploy-staging,release-production,rollback-production,ghcr-cleanup}.yml`, `deploy/bin/{ssh-entry,deploy.sh,install-server}`, `deploy/tests/`, `scripts/rilis.sh`, `src/app/api/health/route.ts`, `.github/actions/discord-notify` |
+| ujigo | `.github/workflows/{_verify,ci,deploy-staging,release-production,rollback-production,ghcr-cleanup}.yml`, `deploy/bin/{ssh-entry,deploy.sh,install-server}` and `deploy/tests/` (now reused by `infra`), `scripts/rilis.sh`, `src/app/api/health/route.ts`, `.github/actions/discord-notify` |
 | autograde | `.github/workflows/deploy.yml` (candidate → smoke → promote) |
 | nexio-pro-vision | `.github/workflows/release.yml`, `Dockerfile`, `.dockerignore` |
 | eo-web | `Dockerfile` (BuildKit secret) |
