@@ -74,3 +74,34 @@ def test_source_is_never_a_local_path(tmp_path):
         FAKE_GH_VISIBILITY="PRIVATE",
     )
     assert "gh:delta-anugrah/project-template" in log
+
+
+def test_empty_repo_name_defaults_to_destination_basename(tmp_path):
+    log = run_wrapper(
+        tmp_path,
+        "acme\n\ny\n",
+        FAKE_GH_ORG_PLAN="team",
+        FAKE_GH_VISIBILITY="PRIVATE",
+    )
+    assert "--data github_repo=dest" in log
+
+
+def test_dot_destination_uses_real_folder_name(tmp_path):
+    (tmp_path / "myapp").mkdir()
+    log = tmp_path / "log"
+    env = {
+        **os.environ,
+        "PATH": f"{FAKES}{os.pathsep}{os.environ['PATH']}",
+        "NEW_PROJECT_SKIP_SETUP": "1",
+        "FAKE_COPIER_LOG": str(log),
+        "FAKE_GH_ORG_PLAN": "team",
+        "FAKE_GH_VISIBILITY": "PRIVATE",
+    }
+    result = run(
+        ["/bin/bash", str(SCRIPT), "."],
+        cwd=tmp_path / "myapp",
+        env=env,
+        stdin="acme\n\ny\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--data github_repo=myapp" in log.read_text()

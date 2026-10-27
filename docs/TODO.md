@@ -4,7 +4,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] P1 Foundation (`v0.1.0`): built locally; publish and tag (task 10) wait for the owner's go-ahead. [plan](superpowers/plans/2026-10-26-plan-1-foundation.md)
+- [ ] P1 Foundation (`v0.1.0`): merged via PR #1; tag `v0.1.0` waits for the owner's go-ahead. [plan](superpowers/plans/2026-10-26-plan-1-foundation.md)
 
 ## Next
 

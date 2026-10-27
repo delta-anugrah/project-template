@@ -2,6 +2,29 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-10-27 · foundation · Plan 1 merged, `new-project` shortcut and Node 26 (PR #1, branch feat/new-project-cli)
+
+**1. Result**
+- Plan 1 merged to `main` via PR #1.
+- `new-project <name>` shortcut: `scripts/install-cli.sh` writes a shim to `~/.local/bin`; the repository name defaults to the folder name.
+- Node bumped to 26.12.1 (`node_version`, `.nvmrc`, `@types/node` 26.6.5).
+- Docs: `README.md` (install once, create a project), `CHANGELOG.md` v0.1.0, `docs/TODO.md`, roadmap note removed.
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| `make lint` | pass |
+| `make test` | pass: 64 |
+| `make test-integration` (Node 26.12.1) | pass: 13 |
+| PR #1 CI | unit + 4 integration jobs green |
+
+**3. Needed from you**
+- [ ] Approve the PR, then give the go-ahead to tag `v0.1.0`.
+
+**4. Next**
+- Tag `v0.1.0`, push the personal mirror.
+- Plan 2: Claude layer.
+
 ## 2026-10-26 · foundation · Plan 1 tasks 2-9 and final-review fixes (branch feat/plan-1-foundation, not yet pushed)
 
 **1. Result**
