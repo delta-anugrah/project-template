@@ -26,7 +26,7 @@ Added by this plan:
 - **DB safety (spec 8):** every test and every make target that writes to a DB refuses a host other than `localhost`, `127.0.0.1` or `::1`, and refuses a DB whose `cluster_name` is not `<project_slug>-local`. DB URLs are never printed, including in thrown errors.
 - **Integration needs Docker.** `make test-integration` in a generated repo starts compose Postgres itself. The template repo's own `make test-integration` therefore needs Docker too; template CI already has it.
 
-## Decisions for the owner (confirm before execution)
+## Decisions (confirmed by the owner on 2026-10-27)
 
 1. **One name per log field.** Spec 16 says `release` and `source`; PROD-2 says `version` and `service`. Use `release` (`<version>+<short sha>`) and `source` (`api`, `worker`, `frontend`) only, and update PROD-2 in the spec and in the generated `docs/CODING-STANDARD.md` in Task 3. Reason: two names for one value break the Grafana rule.
 2. **`api` requires `postgres`.** Add a Copier validator ("The api needs postgres, choose database postgres"), like the existing worker one. Reason: the example module, idempotency, outbox and audit all need the DB; an api without a DB would need a second, untested shape of every api file.
