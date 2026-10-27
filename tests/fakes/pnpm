@@ -1,0 +1,8 @@
+#!/bin/bash
+# Fake pnpm: prints the version from package.json packageManager
+if [ "${1:-}" = "-v" ]; then
+  [ -n "${FAKE_PNPM_VERSION:-}" ] && { echo "$FAKE_PNPM_VERSION"; exit 0; }
+  sed -n 's/.*"packageManager": *"pnpm@\([^"]*\)".*/\1/p' package.json
+  exit 0
+fi
+exit 0

@@ -1,0 +1,13 @@
+{% set owners = [] -%}
+{% for handle in maintainers.split(',') -%}
+{% set name = handle.strip().lstrip('@') -%}
+{% if name %}{% set _ = owners.append('@' ~ name) %}{% endif -%}
+{% endfor -%}
+{% set line = owners | join(' ') -%}
+* {{ line }}
+/.github/ {{ line }}
+/.claude/ {{ line }}
+/CLAUDE.md {{ line }}
+/deploy/ {{ line }}
+/Dockerfile* {{ line }}
+/Makefile {{ line }}

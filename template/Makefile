@@ -1,0 +1,54 @@
+# managed by project-template: change it upstream
+
+.PHONY: help doctor setup fmt fmt-check lint typecheck test dup-check check-docs check-comments check-workflows lint-workflows check ci
+
+.DEFAULT_GOAL := help
+
+help: ## Show this list
+	@grep -h -E '^[a-z][a-z0-9-]*:.*## ' $(MAKEFILE_LIST) | sed -e 's/:.*## /\t/' | sort
+
+doctor: ## Check local tools and versions
+	bash scripts/doctor.sh
+
+setup: ## Install dependencies
+	if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install; fi
+
+fmt: ## Format all files
+	pnpm run format
+
+fmt-check: ## Check formatting
+	pnpm run format:check
+
+lint: ## Run ESLint
+	pnpm run lint
+
+typecheck: ## Run the TypeScript build check
+	pnpm run typecheck
+
+test: ## Run unit tests
+	pnpm run test
+
+dup-check: ## Find duplicated code
+	pnpm exec jscpd .
+
+check-docs: ## Check doc links and rule IDs
+	node scripts/check-doc-links.mjs
+
+check-comments: ## Check comments (one line, no dead code)
+	node scripts/check-comments.mjs
+
+check-workflows: ## Check workflow policy (pins, permissions, timeouts)
+	node scripts/check-workflows.mjs
+
+ACTIONLINT = rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+ZIZMOR = ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9
+
+lint-workflows: ## Lint workflows with actionlint and zizmor (needs Docker)
+	docker run --rm -v "$(CURDIR)":/repo -w /repo $(ACTIONLINT)
+	docker run --rm -v "$(CURDIR)":/repo -w /repo $(ZIZMOR) --offline .github/workflows
+
+check: fmt-check lint typecheck test dup-check check-docs check-comments check-workflows ## Run every check
+
+ci: check lint-workflows ## Run what CI runs
+
+-include project.mk

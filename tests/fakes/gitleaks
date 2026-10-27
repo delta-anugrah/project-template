@@ -1,0 +1,3 @@
+#!/bin/bash
+# Fake gitleaks: always healthy
+exit 0

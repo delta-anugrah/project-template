@@ -1,0 +1,13 @@
+{
+  "minTokens": 70,
+  "threshold": 0,
+  "gitignore": true,
+  "ignore": [
+    "**/*.test.ts",
+    "**/*.test.mjs",
+    "**/generated/**",
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**"
+  ]
+}

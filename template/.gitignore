@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.next/
+coverage/
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
+
+.claude/settings.local.json
+CLAUDE.local.md
+.claude/worktrees/
+.remember/
+.playwright-mcp/
+
+.DS_Store

@@ -1005,3 +1005,9 @@ git add -A && git commit -m "ci: add template ci with render and integration mat
   Commit these on the branch `docs/v0.1.0` and open a PR into `main`. Merge it after CI is green, following the owner's review rules for this repo.
 
 - [ ] **Step 6: Tag.** Ask the owner before tagging. Then run: `git tag -a v0.1.0 -m "v0.1.0: foundation" && git push origin v0.1.0`. Expected: the tag is visible with `gh release list` or `git ls-remote --tags origin`.
+
+## Execution notes (where the build differs from the text above)
+
+- Task 8: the `flow-guard` job lives in `pr-lint.yml`, not `ci.yml` (it triggers on `edited`, so retargeting a PR re-runs it). `_verify.yml` runs `pnpm/action-setup` before `actions/setup-node`.
+- Task 8: `check-workflows` also requires top-level `permissions: {}` exactly and, for PR workflows, `concurrency` with `cancel-in-progress`. `check-pr` also rejects the unedited PR template and titles over 72 characters.
+- Task 9: the `full` matrix entry runs every integration test; the other sets run `ANSWERS=<set>`.

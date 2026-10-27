@@ -1,0 +1,28 @@
+#!/bin/bash
+# Fake gh: answers come from FAKE_GH_* environment variables
+case "$1 $2" in
+  "auth status")
+    [ "${FAKE_GH_AUTH_FAIL:-}" = "1" ] && exit 1
+    exit 0
+    ;;
+  "api user")
+    case "$*" in
+      *.login*) echo "${FAKE_GH_LOGIN:-}" ;;
+      *) echo "${FAKE_GH_USER_PLAN:-}" ;;
+    esac
+    exit 0
+    ;;
+  "repo view")
+    [ -n "${FAKE_GH_VISIBILITY:-}" ] || exit 1
+    echo "$FAKE_GH_VISIBILITY"
+    exit 0
+    ;;
+esac
+case "$1 $2" in
+  "api orgs/"*)
+    [ -n "${FAKE_GH_ORG_PLAN:-}" ] || exit 1
+    echo "$FAKE_GH_ORG_PLAN"
+    exit 0
+    ;;
+esac
+exit 1

@@ -1,0 +1,45 @@
+# Progress
+
+Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
+
+## 2026-10-26 · foundation · Plan 1 tasks 2-9 and final-review fixes (branch feat/plan-1-foundation, not yet pushed)
+
+**1. Result**
+- Answer sets, update test, and the `new-project` wrapper with GitHub plan detection.
+- Generated baseline, Makefile with `doctor`, git hooks (secrets, lint, commit format, attribution), docs skeleton with rule IDs, and the doc-links, comment and docs-impact checks.
+- Generated CI: `_verify.yml`, `ci.yml`, `pr-lint.yml` (check-pr, docs-impact and flow-guard), workflow policy check; template CI with the integration matrix.
+- Review fixes: flow-guard re-runs on retarget, check-pr rejects an unedited template and long titles, workflow check needs `permissions: {}` and cancel-in-progress, gitleaks allows only placeholders in `.env.example`, safer `make render` and doctor.
+- Docs: `CHANGELOG.md`, `docs/TODO.md`, this file, `CLAUDE.md`, `template/CONTRIBUTING.md`, `template/docs/CODING-STANDARD.md`.
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| `make lint` | pass |
+| `make test` | pass: 52 |
+| `make test-integration` | pass: 13 |
+
+**3. Needed from you**
+- [ ] Go-ahead to publish and tag `v0.1.0` (plan 1, task 10).
+
+**4. Next**
+- Task 10: publish and tag, after the go-ahead.
+- Plan 2: Claude layer.
+
+## 2026-10-26 · foundation · Template repo bootstrap and render harness (plan 1, task 1)
+
+**1. Result**
+- Copier template skeleton: `copier.yml`, `template/README.md.jinja`, answers file template.
+- pytest `render` fixture, Makefile targets, uv tooling with pinned dev deps.
+- Docs: `CLAUDE.md`, `AGENTS.md`, `README.md`, `CHANGELOG.md`, `docs/TODO.md`, this file.
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| `make test` | pass: 1 |
+| `make lint` | pass |
+
+**3. Needed from you**
+- Nothing.
+
+**4. Next**
+- Task 2: answer sets and the update test.

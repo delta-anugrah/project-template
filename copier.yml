@@ -1,0 +1,131 @@
+_subdirectory: template
+_answers_file: .copier-answers.yml
+_min_copier_version: "9.19.1"
+_preserve_symlinks: true
+_skip_if_exists:
+  - docs/TODO.md
+  - docs/PROGRESS.md
+  - project.mk
+
+project_name:
+  type: str
+  help: Human-readable project name
+
+project_slug:
+  type: str
+  help: Lowercase kebab-case slug used in names
+  default: "{{ project_name | lower | replace(' ', '-') }}"
+  validator: >-
+    {% if not (project_slug | regex_search('^[a-z][a-z0-9-]{1,38}[a-z0-9]$')) %}
+    project_slug must be kebab-case: 3 to 40 characters, lowercase letters, digits and hyphens
+    {% endif %}
+
+description:
+  type: str
+  help: One-line project description
+
+components:
+  type: str
+  multiselect: true
+  help: Which parts does the project have?
+  choices:
+    Web app: web
+    API: api
+    Background worker: worker
+  default: [web, api]
+  validator: >-
+    {% if not components %}
+    Pick at least one component
+    {% endif %}
+
+database:
+  type: str
+  help: Database
+  choices:
+    PostgreSQL: postgres
+    None: none
+  default: postgres
+  validator: >-
+    {% if 'worker' in components and database != 'postgres' %}
+    The worker needs postgres, choose database postgres
+    {% endif %}
+
+github_owner:
+  type: str
+  help: GitHub user or organization that will own the repo
+
+github_repo:
+  type: str
+  help: GitHub repository name
+  default: "{{ project_slug }}"
+
+visibility:
+  type: str
+  help: Repository visibility
+  choices: [private, public]
+  default: private
+
+github_plan:
+  type: str
+  help: GitHub plan of the owner
+  choices: [free, pro, team, enterprise]
+  default: free
+
+maintainers:
+  type: str
+  help: Comma-separated GitHub handles, with or without @
+
+required_approvals:
+  type: int
+  help: Approvals required to merge a PR
+  default: 1
+  validator: "{% if required_approvals < 0 %}required_approvals must be 0 or more{% endif %}"
+
+domain_staging:
+  type: str
+  help: Staging hostname
+  validator: >-
+    {% if not (domain_staging | regex_search('^[a-z0-9-]+([.][a-z0-9-]+)+$')) %}
+    Enter a valid hostname, for example staging.example.com
+    {% endif %}
+
+domain_production:
+  type: str
+  help: Production hostname
+  validator: >-
+    {% if not (domain_production | regex_search('^[a-z0-9-]+([.][a-z0-9-]+)+$')) %}
+    Enter a valid hostname, for example app.example.com
+    {% endif %}
+
+deploy_target:
+  type: str
+  help: Where the project is deployed
+  choices:
+    DigitalOcean droplet: do-droplet
+    AWS EC2: aws-ec2
+    GCP Compute Engine: gcp-gce
+  default: do-droplet
+
+notifications_discord:
+  type: bool
+  help: Send notifications to Discord?
+  default: false
+
+default_locale:
+  type: str
+  help: Default language of the web app
+  choices:
+    Indonesian: id
+    English: en
+  default: id
+  when: "{{ 'web' in components }}"
+
+node_version:
+  type: str
+  default: "24.22.1"
+  when: false
+
+pnpm_version:
+  type: str
+  default: "12.15.0"
+  when: false
