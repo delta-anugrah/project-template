@@ -36,8 +36,11 @@ it("points both DB URLs at the suffixed database and keeps the query string", ()
     APP_ENV: "local",
   });
 });
-it("leaves a missing or invalid URL alone", () => {
-  expect(withDatabaseSuffix({ DATABASE_URL: "not a url" }, "_test")).toEqual({
-    DATABASE_URL: "not a url",
-  });
+it("leaves a missing URL alone", () => {
+  expect(withDatabaseSuffix({ APP_ENV: "local" }, "_test")).toEqual({ APP_ENV: "local" });
+});
+it("refuses an invalid URL without printing it", () => {
+  expect(() => withDatabaseSuffix({ DATABASE_URL: "not a url pw-x" }, "_test")).toThrow(
+    /^DATABASE_URL is not a valid URL$/,
+  );
 });

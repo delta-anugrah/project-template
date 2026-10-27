@@ -16,13 +16,14 @@ export function mergeEnv(fileTexts, env) {
   return Object.assign(merged, env);
 }
 
-/** @param {NodeJS.ProcessEnv} env @param {string} suffix appended to the database name of every DB URL @returns {NodeJS.ProcessEnv} */
+/** @param {NodeJS.ProcessEnv} env @param {string} suffix appended to the database name of every DB URL; throws, naming only the key, on an invalid URL @returns {NodeJS.ProcessEnv} */
 export function withDatabaseSuffix(env, suffix) {
   if (!suffix) return env;
   const result = { ...env };
   for (const key of DB_URL_KEYS) {
     const value = result[key];
-    if (!value || !URL.canParse(value)) continue;
+    if (!value) continue;
+    if (!URL.canParse(value)) throw new Error(`${key} is not a valid URL`);
     const url = new URL(value);
     url.pathname += suffix;
     result[key] = url.href;
@@ -51,7 +52,14 @@ function main(argv) {
     readFileSync(file, "utf8"),
   );
   // eslint-disable-next-line no-restricted-properties -- passes the caller's environment through, over the files
-  const env = withDatabaseSuffix(mergeEnv(texts, process.env), suffix);
+  const merged = mergeEnv(texts, process.env);
+  let env;
+  try {
+    env = withDatabaseSuffix(merged, suffix);
+  } catch (error) {
+    process.stderr.write(`db-env: ${error instanceof Error ? error.message : "invalid DB URL"}\n`);
+    return 1;
+  }
   return spawnSync(command, args, { stdio: "inherit", env }).status ?? 1;
 }
 

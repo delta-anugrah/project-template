@@ -6,6 +6,7 @@ export function withTransaction<T>(
   db: Kysely<DB>,
   fn: (trx: Transaction<DB>) => Promise<T>,
 ): Promise<T> {
+  if (db.isTransaction) return fn(db as Transaction<DB>);
   return db.transaction().execute(fn);
 }
 

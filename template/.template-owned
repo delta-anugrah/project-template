@@ -4,6 +4,7 @@
 scripts/**
 packages/tooling/**
 packages/core/**
+!packages/core/src/db/schema.gen.ts
 Makefile
 make/**
 db/init/**

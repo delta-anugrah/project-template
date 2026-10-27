@@ -36,6 +36,6 @@ db-check: db-up ## Migrate a scratch DB from empty and fail if its schema differ
 
 test-integration: db-up ## Migrate the local test DB (<db>_test) and run the *.int.test.ts files (needs Docker)
 	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_test bash -c '$(DBMATE) up && \
-	pnpm exec vitest run --project "*-int"'
+	APP_ENV=test pnpm exec vitest run --project "*-int"'
 
 ci: db-check test-integration

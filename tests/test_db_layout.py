@@ -3,7 +3,7 @@ import re
 import stat
 
 import yaml
-from conftest import run
+from conftest import ROOT, run
 
 DB_PATHS = (
     "db",
@@ -246,3 +246,20 @@ def test_db_types_regenerates_the_kysely_schema(render):
     for table in ("audit_log", "idempotency_keys", "outbox"):
         assert f"  {table}: " in schema
     assert "schema_migrations" not in schema
+
+
+def test_schema_types_are_project_owned(render):
+    project = render(answers_set="full")
+    owned = (project / ".template-owned").read_text().splitlines()
+    assert "packages/core/**" in owned
+    assert "!packages/core/src/db/schema.gen.ts" in owned
+    copier_conf = yaml.safe_load((ROOT / "copier.yml").read_text())
+    assert "packages/core/src/db/schema.gen.ts" in copier_conf["_skip_if_exists"]
+    readme = (project / "db/README.md").read_text()
+    assert "`make db-types` rewrites it" in readme
+
+
+def test_integration_tests_run_with_app_env_test(render):
+    mk = (render(answers_set="full") / "make/db.mk").read_text()
+    recipe = mk.split("test-integration:")[1]
+    assert 'APP_ENV=test pnpm exec vitest run --project "*-int"' in recipe

@@ -10,7 +10,13 @@ import type { Kysely } from "kysely";
 
 const PARALLEL = 2;
 const INCREMENTS = 50;
-const db = createDatabase(loadProcessConfig().DATABASE_URL, { max: PARALLEL });
+const config = loadProcessConfig();
+const db = createDatabase(config.DATABASE_URL, {
+  max: PARALLEL,
+  onPoolError: (error) => {
+    throw error;
+  },
+});
 const AT = new Date("2026-01-01T00:00:00Z");
 
 afterAll(() => db.destroy());
@@ -59,6 +65,25 @@ describe("db", () => {
     });
     expect(seen).toEqual([{ id }]);
     expect(await outboxRows(id)).toEqual([]);
+  });
+
+  it("withTransaction joins the transaction withRollback opened", async () => {
+    const id = newId();
+    const seen = await withRollback(db, (trx) =>
+      withTransaction(trx, async (inner) => {
+        await inner
+          .insertInto("outbox")
+          .values({ id, type: "test.rollback", payload: { test: true } })
+          .execute();
+        return inner.selectFrom("outbox").select("id").where("id", "=", id).execute();
+      }),
+    );
+    expect(seen).toEqual([{ id }]);
+    expect(await outboxRows(id)).toEqual([]);
+  });
+
+  it("runs with APP_ENV=test", () => {
+    expect(config.APP_ENV).toBe("test");
   });
 
   it("forUpdate serializes two parallel updates of one row", async () => {
