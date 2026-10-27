@@ -109,9 +109,11 @@ def test_shim_empty_fetch_is_an_access_failure(tmp_path):
 
 def test_shim_without_gh_prints_install_fix(tmp_path):
     assert install(tmp_path).returncode == 0
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
     result = run(
         ["/bin/bash", str(shim_of(tmp_path)), "dest"],
-        env=env_for(tmp_path, path=SYSTEM_PATH),
+        env=env_for(tmp_path, path=str(empty_bin)),
     )
     assert result.returncode == 1
     assert "FIX: install gh and run gh auth login" in result.stderr
