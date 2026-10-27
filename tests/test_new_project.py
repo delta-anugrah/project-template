@@ -1,5 +1,7 @@
 import os
+import re
 
+import yaml
 from conftest import ROOT, run
 
 FAKES = ROOT / "tests" / "fakes"
@@ -199,3 +201,49 @@ def test_quick_mode_prints_auto_answers_and_configure_hint(tmp_path):
     assert "deploy_target: later" in result.stdout
     assert "domain_staging: decide later" in result.stdout
     assert "make configure" in result.stdout
+
+
+SLUG_PROMPT = "Short project name for files and URLs"
+
+
+def test_wrapper_slug_rule_matches_copier():
+    script = SCRIPT.read_text()
+    wrapper_regex = re.search(r"^SLUG_PATTERN='([^']+)'$", script, re.MULTILINE)
+    cfg = yaml.safe_load((ROOT / "copier.yml").read_text())
+    copier_regex = re.search(
+        r"regex_search\('([^']+)'\)", cfg["project_slug"]["validator"]
+    )
+    assert wrapper_regex.group(1) == copier_regex.group(1)
+
+
+def test_good_repo_name_passes_slug_without_extra_prompt(tmp_path):
+    result = wrapper(tmp_path, "\nacme\nCoba_Template\n\ny\n", **TEAM)
+    assert result.returncode == 0, result.stderr
+    assert SLUG_PROMPT not in result.stderr
+    assert "--data project_slug=coba-template " in (tmp_path / "log").read_text()
+
+
+def test_bad_slug_from_repo_name_asks_for_one(tmp_path):
+    result = wrapper(tmp_path, "\nacme\n1app\n\n9x\nmy-app\ny\n", **TEAM)
+    assert result.returncode == 0, result.stderr
+    assert f"{SLUG_PROMPT} [app-1app]: " in result.stderr
+    assert "starting with a letter" in result.stderr
+    log = (tmp_path / "log").read_text()
+    assert "--data project_slug=my-app " in log and "--data github_repo=1app " in log
+
+
+def test_slug_suggestion_is_taken_on_enter(tmp_path):
+    result = wrapper(tmp_path, "\nacme\nab\n\n\ny\n", **TEAM)
+    assert result.returncode == 0, result.stderr
+    assert "--data project_slug=ab-app " in (tmp_path / "log").read_text()
+
+
+def test_bad_mode_plan_and_visibility_say_why(tmp_path):
+    result = wrapper(
+        tmp_path,
+        "3\n2\nacme\nshop\nbig\nfree\nhidden\nprivate\n",
+        FAKE_GH_ORG_PLAN="",
+        FAKE_GH_VISIBILITY="",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count("Not valid: choose") == 3

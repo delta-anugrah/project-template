@@ -4,6 +4,8 @@ set -eu
 TEMPLATE_SRC="${TEMPLATE_SRC:-gh:delta-anugrah/project-template}"
 VALID_PLANS="free pro team enterprise"
 DEFAULT_COMPONENTS="web,api"
+SLUG_PATTERN='^[a-z][a-z0-9-]{1,38}[a-z0-9]$'
+SLUG_HINT="3 to 40 characters: lowercase letters, digits and -, starting with a letter"
 AUTO_KEYS="project_slug database maintainers required_approvals deploy_target domain_staging domain_production default_locale notifications_discord"
 
 if [ $# -ne 1 ]; then
@@ -74,6 +76,7 @@ ask_mode() {
       "" | 1 | quick) echo quick && return ;;
       2 | advanced) echo advanced && return ;;
     esac
+    echo "Not valid: choose 1 (quick) or 2 (advanced)" >&2
   done
 }
 
@@ -119,6 +122,45 @@ ask_components() {
   done
 }
 
+slug_from() {
+  lower "$1" | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//'
+}
+
+is_valid_slug() {
+  printf '%s' "$1" | grep -Eq "$SLUG_PATTERN"
+}
+
+suggest_slug() {
+  local slug="$1"
+  case "$slug" in
+    [a-z]*) ;;
+    *) slug="app${slug:+-$slug}" ;;
+  esac
+  slug=$(printf '%s' "$slug" | cut -c1-40 | sed -E 's/-+$//')
+  [ ${#slug} -ge 3 ] || slug="$slug-app"
+  echo "$slug"
+}
+
+ask_slug() {
+  local slug="" suggestion="" answer=""
+  slug=$(slug_from "$1")
+  if is_valid_slug "$slug"; then
+    echo "$slug"
+    return
+  fi
+  suggestion=$(suggest_slug "$slug")
+  echo "The repository name $1 does not give a valid short project name ($SLUG_HINT)." >&2
+  while true; do
+    answer=$(read_answer "Short project name for files and URLs [$suggestion]: ") || exit 1
+    answer="${answer:-$suggestion}"
+    if is_valid_slug "$answer"; then
+      echo "$answer"
+      return
+    fi
+    echo "Not valid: $SLUG_HINT" >&2
+  done
+}
+
 detect_plan() {
   local owner="$1" login="$2" plan=""
   plan=$(gh api "orgs/$owner" --jq .plan.name 2>/dev/null || true)
@@ -140,6 +182,7 @@ ask_plan() {
       echo "$answer"
       return
     fi
+    echo "Not valid: choose free, pro, team or enterprise" >&2
   done
 }
 
@@ -154,6 +197,7 @@ ask_visibility() {
         return
         ;;
     esac
+    echo "Not valid: choose private or public" >&2
   done
 }
 
@@ -176,6 +220,7 @@ default_repo=$(basename "$(cd "$dest" 2>/dev/null && pwd -P || echo "$dest")")
 repo=$(ask_checked "Repository name" "$default_repo" "from the folder name" repo_problem)
 if [ "$mode" = "quick" ]; then
   components=$(ask_components)
+  slug=$(ask_slug "$repo")
 fi
 
 plan=$(detect_plan "$owner" "$login")
@@ -200,7 +245,8 @@ set -- --trust
 if [ "$mode" = "quick" ]; then
   set -- "$@" --defaults \
     --data "components=$components" \
-    --data "project_name=$repo"
+    --data "project_name=$repo" \
+    --data "project_slug=$slug"
   [ -z "$login" ] || set -- "$@" --data "maintainers=$login"
 fi
 set -- "$@" \

@@ -37,7 +37,7 @@ The first question is the setup mode. Every question shows its default in bracke
 - **Quick** (Enter): asks the GitHub owner (default: your gh login), the repo name (default: the folder name) and what you are building (web, api, worker; default web and api). It detects the GitHub plan (and asks you to confirm it) and the visibility, then uses the defaults for everything else and prints what it chose.
 - **Advanced** (`2`): asks the owner and repo, detects the plan, then Copier asks every other question.
 
-The script checks that the owner exists on GitHub and that the repo name is valid, and asks again if not.
+The script checks that the owner exists on GitHub and that the repo name is valid, and asks again if not. In quick mode, when the repo name does not give a valid short project name (3 to 40 characters: lowercase letters, digits and -, starting with a letter), it asks for one and suggests a value.
 The defaults: database postgres when you build an api or worker (else none), maintainers = you, PR approvals 0 on the free plan (else 1), Indonesian as the web language, and domains and deploy target "decide later".
 When you know the domains and the server, run `make configure` inside the project: Copier asks every question again with your current answers as defaults. `make doctor` reminds you while deploy is not configured yet.
 The shortcut always runs the latest `main`; pin another version with `PROJECT_TEMPLATE_REF`.
