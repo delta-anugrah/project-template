@@ -36,7 +36,7 @@ def commit_all(cwd, message):
 
 def update_with_conflicting_edits(tmp_path, template_file, project_file, project_edit):
     tpl = tmp_path / "tpl"
-    shutil.copytree(ROOT, tpl, ignore=shutil.ignore_patterns(*IGNORED))
+    shutil.copytree(ROOT, tpl, symlinks=True, ignore=shutil.ignore_patterns(*IGNORED))
     git(tpl, "init", "-b", "main")
     commit_all(tpl, "init")
     git(tpl, "tag", "v0.0.1")

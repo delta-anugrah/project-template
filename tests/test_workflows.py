@@ -62,3 +62,9 @@ def test_rendered_workflow_files_match_template_sources(render):
         assert not path.name.endswith(".jinja"), path
         rendered = project / path.relative_to(TEMPLATE_ROOT / "template")
         assert rendered.read_bytes() == path.read_bytes(), path.name
+
+
+def test_verify_workflow_gives_ai_lint_the_commit_history(render):
+    text = (render(answers_set="full") / ".github/workflows/_verify.yml").read_text()
+    assert "fetch-depth: 0" in text
+    assert "AI_LINT_BASE: origin/${{ github.base_ref || 'dev' }}" in text

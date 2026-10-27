@@ -1,0 +1,20 @@
+---
+paths:
+  - "db/**"
+  - "**/*repository*.ts"
+---
+
+<!-- managed by project-template: change it upstream -->
+
+# Database rules
+
+Full rules: `docs/CODING-STANDARD.md`. Cite the ID in reviews.
+
+- SEC-3: parameterized Kysely only, identifiers from constants.
+- DATA-1: multi-step writes in one transaction.
+- DATA-2: atomic check-then-write: constraint, FOR UPDATE or version column.
+- DATA-4: money as integer minor units.
+- DATA-5: UTC timestamptz, injected clock.
+- DATA-6: UUIDv7 public IDs.
+- DATA-7: forward-only migrations, never edit an applied one.
+- EFF-1: no N+1, index frequent queries.

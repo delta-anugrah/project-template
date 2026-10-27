@@ -6,6 +6,7 @@ _skip_if_exists:
   - docs/TODO.md
   - docs/PROGRESS.md
   - project.mk
+  - .claude/hooks/guard_local.py
 
 project_name:
   type: str

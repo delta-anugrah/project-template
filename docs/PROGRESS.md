@@ -2,6 +2,42 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-10-27 · claude-layer · Plan 2 Claude layer (PR #5)
+
+**1. Result**
+- Generated repos get a Claude Code layer: `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json` and `.claude/README.md`.
+- Eight hooks with table tests (`bash_guard`, `file_guard`, `post_edit`, `stop_gate`, `docs_guard`, `session_brief`, `session_guard`, `readonly_bash`), eight read-only agents, eight skills and path-scoped rules.
+- `make ai-lint` checks the layer and runs in `make check`; `make test-hooks` runs the hook tests; `make doctor` checks Python 3.9 or newer.
+- Final review wave: `file_guard` also guards `Read` (env files, `*.pem`, `*.key`), `stop_gate` sees new files in new directories, `hooklib.run` kills the process group on timeout, `__pycache__/` is ignored, and `readonly_bash` no longer allows `git tag --sort=x v9`.
+- PR #5 security review: both Bash guards deny abbreviated dangerous options (`git diff --outp=x`, `sort --out=x`).
+- Docs: `README.md`, `CHANGELOG.md` (Unreleased), `CLAUDE.md`, `docs/TODO.md`, roadmap (plans 3 and 6, notes carried forward), spec section 13, plan 2 Execution notes, generated `README.md`, `CLAUDE.md`, `.claude/README.md`, `docs/DOCS-MAP.md`, `docs/TODO.md` and `docs/CODING-STANDARD.md`.
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| `make lint` | pass: ruff check and format clean |
+| `make test` | pass: 131 |
+| `make test-integration` | pass: 15 |
+| `make test-integration ANSWERS=full` | pass: 2 (`-k full` selects the full answer set only) |
+| PR #5 CI (unit, 4 integration jobs) | pass |
+| `/usr/bin/python3 -m unittest discover -s .claude/hooks -p 'test_*.py'` in a full render | pass: 110 |
+
+**3. Needed from dev**
+- Nothing. Owner approved PR #5 and said no to the global `session_guard` install.
+
+**4. Next**
+- Merge PR #5, then tag `v0.2.0` and tick P2 in `docs/TODO.md`.
+- Plan 3: Core, API, database, with the `new-migration` and `remove-example` skills.
+
+**Decisions**
+- Owner approved on 2026-10-27: `new-migration` and `remove-example` move to plan 3 and `release` to plan 6; `qa-explorer` uses `pnpm exec playwright`; the global `session_guard` install is optional.
+- `disableBypassPermissionsMode` sits under `permissions`, as the current Claude Code docs say.
+- `release-gate` cannot start `docs-sync`, so the caller runs it and passes the result; no result means NO-GO.
+- `template-update` uses `copier update --conflict rej` plus a conflict-marker grep.
+- `ai-lint` reuses `citedPaths` from `check-doc-links.mjs`; its commit-attribution check runs in `_verify.yml` with full history.
+- `Bash(rm -rf *)` deny was narrowed so `rm -rf node_modules` works; `stop_gate` runs `vitest related --run --passWithNoTests` and reports NOT RUN through `systemMessage`.
+- Not-yet-existing paths are written as globs or placeholders so each commit keeps `make check` green.
+
 ## 2026-10-27 · release · v0.1.0 tagged (tag v0.1.0)
 
 **1. Result**

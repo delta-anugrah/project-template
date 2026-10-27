@@ -1,4 +1,5 @@
 node_modules/
+__pycache__/
 dist/
 .next/
 coverage/
@@ -11,6 +12,7 @@ coverage/
 .claude/settings.local.json
 CLAUDE.local.md
 .claude/worktrees/
+.claude/state/
 .remember/
 .playwright-mcp/
 

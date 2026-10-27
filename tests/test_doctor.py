@@ -111,3 +111,13 @@ def test_doctor_missing_copier_is_info_only(render, tmp_path):
     result = run(["bash", "scripts/doctor.sh"], cwd=project, env=env)
     assert result.returncode == 0, result.stdout
     assert "INFO: install copier" in result.stdout
+
+
+def test_doctor_reports_old_or_missing_python(render, monkeypatch):
+    project = render(answers_set="full")
+    for flag in ("FAKE_PYTHON_OLD", "FAKE_PYTHON_MISSING"):
+        monkeypatch.setenv(flag, "1")
+        result = run_doctor(project)
+        monkeypatch.delenv(flag)
+        assert result.returncode == 1
+        assert "FIX: install Python 3.9 or newer" in result.stdout

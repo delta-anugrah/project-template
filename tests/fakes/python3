@@ -1,0 +1,12 @@
+#!/bin/bash
+# Fake python3: fails on request, delegates everything else to the real python3
+[ -n "${FAKE_PYTHON_MISSING:-}" ] && exit 127
+[ -n "${FAKE_PYTHON_OLD:-}" ] && exit 1
+fakes_dir="$(cd "$(dirname "$0")" && pwd)"
+real_path=""
+old_ifs="$IFS"; IFS=:
+for dir in $PATH; do
+  [ "$dir" = "$fakes_dir" ] || real_path="${real_path:+$real_path:}$dir"
+done
+IFS="$old_ifs"
+PATH="$real_path" exec python3 "$@"

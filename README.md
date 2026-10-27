@@ -43,3 +43,10 @@ When you know the domains and the server, run `make configure` inside the projec
 The shortcut always runs the latest `main`; pin another version with `PROJECT_TEMPLATE_REF`.
 Updating existing projects later with `make template-update` is planned (plan 6).
 Set `TEMPLATE_SRC` to use another template source; the default is `gh:delta-anugrah/project-template`.
+
+## What a generated repo contains
+
+- A pnpm workspace with shared tooling, the docs skeleton, git hooks, CI and the doc, comment and workflow checks.
+- A Claude Code layer (`.claude/`, `CLAUDE.md`, `AGENTS.md`): guard hooks with tests (`make test-hooks`), read-only review agents, skills (`kickoff`, `verify`, `pre-pr`, `handoff`, `write-adr`, `new-module`, `template-update`, `write-skill`), and path-scoped rules per component. `.claude/README.md` in the generated repo explains each part.
+- `make ai-lint` checks that layer (frontmatter, references, hooks, guard table) and runs inside `make check`.
+- Python 3.9 or newer is a prerequisite because the Claude hooks are Python; `make doctor` checks it.

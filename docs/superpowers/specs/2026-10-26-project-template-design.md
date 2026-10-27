@@ -528,15 +528,15 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   8. Final report **(user)**: the four-part format in section 14
   9. Where TODO and PROGRESS live
 - **`AGENTS.md`:** a symlink to `CLAUDE.md`. **`.claude/README.md`** explains the layer to humans: it is a guard rail, not a security boundary.
-- **`.claude/settings.json`:** includes `$schema` and `attribution: {"commit": "", "pr": ""}`, plus `disableBypassPermissionsMode: "disable"` **(call; remove it if the team needs bypass mode)**. Permissions:
+- **`.claude/settings.json`:** includes `$schema` and `attribution: {"commit": "", "pr": ""}`, plus `permissions.disableBypassPermissionsMode: "disable"` (under `permissions`, per the current Claude Code settings docs) **(call; remove it if the team needs bypass mode)**. Permissions:
   - allow: read-only git and the exact check commands (`make check`, `make test`, …);
   - ask: `git push`, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the promote/release/rollback targets, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `package.json`, `db/migrations/**` and `.claude/**`;
-  - deny: reading or editing `**/.env`, `**/.env.*` (except `.env.example`), `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**`; every force-push form, including the `rtk` forms; `git reset --hard`; `git diff --output`/`--no-index`; `docker compose down -v`; destructive `rm`.
+  - deny: reading or editing `**/.env`, `**/.env.*` (except `.env.example`), `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**` (reads of env files, `*.pem` and `*.key` are enforced by `file_guard` on the `Read` tool, plus `Read(**/.env)` in settings, because a broad `.env.*` deny would beat the `.env.example` allow); every force-push form, including the `rtk` forms; `git reset --hard`; `git diff --output`/`--no-index`; `docker compose down -v`; destructive `rm`.
 - **Hooks:** each one is called through its interpreter with `"$CLAUDE_PROJECT_DIR"`, so a lost exec bit cannot disable it. Python hooks must run on 3.9.
   - `bash_guard.py`: built on the sawit `guard.py` core, plus per-repo rules and a BLOCK/ALLOW table test that runs in CI. It returns deny for hard blocks and ask for release and deploy. If the guard itself crashes, it blocks only when the raw command contains a risky word.
-  - `file_guard`: protects `.env*`, hand edits to lockfiles, generated files and applied migrations.
+  - `file_guard`: protects `.env*` (edits and reads), `*.pem` and `*.key` reads, hand edits to lockfiles, generated files and applied migrations.
   - `post_edit`: formats and lints the edited file. Errors come back to Claude through exit code 2.
-  - `stop_gate`: when code changed, runs typecheck plus the affected tests. It honors `stop_hook_active`, caps retries, and says NOT RUN when the DB is down.
+  - `stop_gate`: when code changed, runs typecheck plus the affected tests. It honors `stop_hook_active` (a retry with it set is not re-verified), caps retries, and says NOT RUN when the DB is down.
   - `session_brief`: at SessionStart, shows the branch, dirty files, the top TODO items and the last PROGRESS entry.
   - `docs_guard`: a repo copy that steps aside when the global guard exists.
   - `session_guard` **(user: suggest a new session when this one gets too long, with the prompt ready)**: a Stop hook.
@@ -549,7 +549,7 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - `security-reviewer`: has a diff mode and a full-audit mode, plus the bypass classes from leak-hunter.
   - `qa-runner`: reports RAN / NOT RUN / VERDICT.
   - `release-gate`: answers GO / NO-GO and never tags.
-  - `docs-sync`: checks every doc against the code using `docs/DOCS-MAP.md`. It runs before each release (from `release-gate`) and monthly.
+  - `docs-sync`: checks every doc against the code using `docs/DOCS-MAP.md`. It runs before each release and monthly. The caller (the release flow) runs it and passes the result to `release-gate`, which answers NO-GO without it, because subagents cannot start subagents.
   - `db-reviewer` **(user)**: reviews migrations, queries, transactions, race conditions and idempotency against the DATA rules. It is triggered by changes under `db/` or in repositories.
   - `qa-explorer` **(user)**: black-box QA through the browser (Playwright) on local or staging, never on prod. It reports findings as P0 to P3 and writes NOT EXECUTED for anything it couldn't run. It never passes something only from reading code.
   - `deps-reviewer` **(user)**: handles Renovate PRs. It reads the changelogs of the updated packages, flags breaking changes, finds where the package is used, runs the checks, and recommends approve or hold.
@@ -559,12 +559,12 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - `kickoff`: user-invoked, for the first session.
   - `verify`: quick or full.
   - `pre-pr`.
-  - `release`: user-invoked only.
+  - `release`: user-invoked only. Ships in plan 6, with the release flow **(owner decision 2026-10-27)**.
   - `handoff`: writes the PROGRESS entry, then prints the new-session prompt. The prompt names the plan/task/step, the branch, what is done, the exact next step, open questions, and the files to read first. In the new session, `session_brief` injects the same entry, so the prompt stays short.
   - `write-adr`.
   - `new-module`: scaffolds from `.tpl` templates.
-  - `new-migration`.
-  - `remove-example`.
+  - `new-migration`: ships in plan 3, with `db/` **(owner decision 2026-10-27)**.
+  - `remove-example`: ships in plan 3, with the example module **(owner decision 2026-10-27)**.
   - `template-update`.
   - `write-skill` **(user)**: the way to create a new skill. It sets valid frontmatter, a description that says when to use the skill, and `disable-model-invocation: true` for side effects. No secrets or host names go in a skill. ai-lint validates the result.
 - **Rules:** `.claude/rules/{api,web,worker,db,testing,ci-cd,security}.md`, each with a quoted `paths:` frontmatter.

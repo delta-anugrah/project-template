@@ -1,0 +1,17 @@
+---
+paths:
+  - "apps/worker/**"
+---
+
+<!-- managed by project-template: change it upstream -->
+
+# Worker rules
+
+Full rules: `docs/CODING-STANDARD.md`. Cite the ID in reviews.
+
+- SCALE-4: idempotent jobs, backoff, dead-letter when exhausted.
+- SCALE-1: no in-memory state shared across jobs.
+- DATA-1: one transaction per multi-step write, no external calls inside.
+- PROD-2: structured logs carry the request ID from the job.
+- PROD-3: timeout on every outbound call.
+- PROD-4: graceful shutdown.

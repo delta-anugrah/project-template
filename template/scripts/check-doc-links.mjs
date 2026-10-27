@@ -47,7 +47,7 @@ function isPathCandidate(span) {
 }
 
 /** @param {string} text @returns {string[]} */
-function citedPaths(text) {
+export function citedPaths(text) {
   const spans = [...withoutFences(text).matchAll(/`([^`\n]+)`/g)].map((match) => match[1] ?? "");
   return spans.filter(isPathCandidate);
 }

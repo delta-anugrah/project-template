@@ -6,9 +6,10 @@
 
 1. Install Node {{ node_version }} (the version in `.nvmrc`).
 2. Run `npm i -g pnpm@{{ pnpm_version }}`.
-3. Install Docker, gh and gitleaks.
+3. Install Docker, gh, gitleaks and Python 3.9 or newer (the Claude hooks need it).
 4. Run `make doctor` to check your setup.
 5. Run `make setup` to install dependencies.
 6. Run `make check` to run every check.
+7. Open Claude Code in the repo and say "kickoff" for the first session.
 
 Run `make configure` to change your answers later, for example when you know the domains and the deploy server.
