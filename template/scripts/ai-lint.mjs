@@ -1,6 +1,6 @@
 // managed by project-template: change it upstream
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse } from "yaml";
@@ -13,6 +13,7 @@ const MAX_DESCRIPTION = 1024;
 const UNQUOTED_COLON = /^\s*[\w-]+: [^"'[{|>].*: /m;
 const HOOK_COMMAND = /^(python3|node) "\$CLAUDE_PROJECT_DIR\/([^"]+)"$/;
 const SKILL_FILE = /^\.claude\/skills\/([^/]+)\/SKILL\.md$/;
+const SETTINGS_FILE = ".claude/settings.json";
 const PATH_GROUP = 2;
 const SKILL_FOLDER_INDEX = 2;
 const SYMLINK_MODE = "120000";
@@ -22,7 +23,7 @@ const HOOK_TEST_ARGS = ["-m", "unittest", "discover", "-s", ".claude/hooks", "-p
 
 /** @param {string} text @returns {string | null} the YAML between the leading --- fences */
 function frontmatterOf(text) {
-  const match = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
   return match ? (match[1] ?? "") : null;
 }
 
@@ -40,16 +41,21 @@ function checkDescription(file, data) {
     : [];
 }
 
-/** @param {string} file @param {Mapping} data @returns {string[]} */
-function checkContract(file, data) {
+/** @param {string} file @param {Mapping} data @param {(p: string) => boolean} exists @returns {string[]} */
+function checkContract(file, data, exists) {
   const skill = SKILL_FILE.exec(file);
-  const errors = skill || file.startsWith(".claude/agents/") ? checkDescription(file, data) : [];
+  const agent = file.startsWith(".claude/agents/");
+  const errors = skill || agent ? checkDescription(file, data) : [];
   if (skill && data["name"] !== skill[1]) errors.push(`${file}: name must equal the folder name`);
+  if (agent) {
+    for (const command of hookCommands({ hooks: data["hooks"] }))
+      errors.push(...checkHookCommand(file, command, exists));
+  }
   return errors;
 }
 
-/** @param {string} file @param {string} text @returns {string[]} */
-export function checkFrontmatter(file, text) {
+/** @param {string} file @param {string} text @param {(p: string) => boolean} [exists] @returns {string[]} */
+export function checkFrontmatter(file, text, exists = () => true) {
   const raw = frontmatterOf(text);
   if (raw === null) return [`${file}: missing frontmatter`];
   if (UNQUOTED_COLON.test(raw)) return [`${file}: unquoted colon in a frontmatter value`];
@@ -60,7 +66,9 @@ export function checkFrontmatter(file, text) {
   } catch (error) {
     return [`${file}: invalid YAML frontmatter (${String(error).split("\n")[0]})`];
   }
-  return isMapping(data) ? checkContract(file, data) : [`${file}: frontmatter is not a mapping`];
+  return isMapping(data)
+    ? checkContract(file, data, exists)
+    : [`${file}: frontmatter is not a mapping`];
 }
 
 /** @param {string} text @returns {string[]} */
@@ -90,12 +98,12 @@ function hookCommands(settings) {
   });
 }
 
-/** @param {string} command @param {(p: string) => boolean} exists @returns {string[]} */
-function checkHookCommand(command, exists) {
+/** @param {string} file @param {string} command @param {(p: string) => boolean} exists @returns {string[]} */
+function checkHookCommand(file, command, exists) {
   const match = HOOK_COMMAND.exec(command);
-  if (!match) return [`.claude/settings.json: hook command needs an interpreter: ${command}`];
+  if (!match) return [`${file}: hook command needs an interpreter: ${command}`];
   const path = match[PATH_GROUP] ?? "";
-  return exists(path) ? [] : [`.claude/settings.json: hook file missing: ${path}`];
+  return exists(path) ? [] : [`${file}: hook file missing: ${path}`];
 }
 
 /** @param {unknown} settings @param {(p: string) => boolean} exists @returns {string[]} */
@@ -104,28 +112,50 @@ export function checkSettings(settings, exists) {
     isMapping(settings) && "enableAllProjectMcpServers" in settings
       ? [".claude/settings.json: enableAllProjectMcpServers is not allowed"]
       : [];
-  return [...errors, ...hookCommands(settings).flatMap((c) => checkHookCommand(c, exists))];
+  return [
+    ...errors,
+    ...hookCommands(settings).flatMap((c) => checkHookCommand(SETTINGS_FILE, c, exists)),
+  ];
 }
 
 /** @typedef {(args: string[]) => { status: number | null; stdout: string }} Git */
 
-/** @param {Git} git @returns {string[]} */
-export function checkRepo(git) {
+/** @returns {string | null} where AGENTS.md points on disk, null when it is not a symlink */
+function workingTreeLink() {
+  try {
+    return lstatSync("AGENTS.md").isSymbolicLink() ? readlinkSync("AGENTS.md") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {Git} git @param {() => string | null} [link] @returns {string[]} */
+export function checkRepo(git, link = workingTreeLink) {
   const errors = [];
   const entry = git(["ls-files", "-s", "AGENTS.md"]).stdout;
-  const target = git(["cat-file", "-p", ":AGENTS.md"]).stdout.trim();
-  if (!entry.startsWith(SYMLINK_MODE) || target !== "CLAUDE.md")
-    errors.push("AGENTS.md: must be a tracked symlink to CLAUDE.md");
+  const tracked = entry.trim() !== "";
+  const target = tracked ? git(["cat-file", "-p", ":AGENTS.md"]).stdout.trim() : link();
+  if ((tracked && !entry.startsWith(SYMLINK_MODE)) || target !== "CLAUDE.md")
+    errors.push("AGENTS.md: must be a symlink to CLAUDE.md");
   if (git(["ls-files", ".claude/settings.local.json"]).stdout.trim() !== "")
     errors.push(".claude/settings.local.json: must not be tracked");
   return errors;
 }
 
-/** @param {string[]} names @param {string} corpus @returns {string[]} */
-export function checkReferences(names, corpus) {
-  return names
-    .filter((name) => !corpus.includes(name))
-    .map((name) => `${name}: not referenced from CLAUDE.md, a skill or a hook`);
+/** @typedef {{ file: string; text: string }} Doc */
+
+/** @param {string} name @returns {RegExp} */
+const wordPattern = (name) =>
+  new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`);
+
+/** @param {{ name: string; file: string }[]} items @param {Doc[]} docs @returns {string[]} */
+export function checkReferences(items, docs) {
+  return items
+    .filter(
+      ({ name, file }) =>
+        !docs.some((doc) => doc.file !== file && wordPattern(name).test(doc.text)),
+    )
+    .map(({ name }) => `${name}: not referenced from CLAUDE.md, another skill or a hook`);
 }
 
 /** @param {string} messages @param {string} prBody @returns {string[]} */
@@ -189,17 +219,19 @@ function lintFiles() {
     if (!existsSync(file)) continue;
     errors.push(...checkBacktickPaths(file, read(file), existsSync));
     if (file !== "CLAUDE.md" && file !== ".claude/README.md")
-      errors.push(...checkFrontmatter(file, read(file)));
+      errors.push(...checkFrontmatter(file, read(file), existsSync));
   }
   errors.push(...checkSettings(JSON.parse(read(".claude/settings.json")), existsSync));
-  const skillBodies = skills.filter((file) => file.endsWith("SKILL.md")).map(read);
-  const names = [
-    ...agents.map((file) => file.replace(/^.*\//, "").replace(/\.md$/, "")),
-    ...skills
-      .filter((file) => file.endsWith("SKILL.md"))
-      .map((file) => file.split("/")[SKILL_FOLDER_INDEX] ?? ""),
+  const skillFiles = skills.filter((file) => file.endsWith("SKILL.md"));
+  const docs = [
+    { file: "CLAUDE.md", text: claude },
+    ...[...skillFiles, ...hooks].map((file) => ({ file, text: read(file) })),
   ];
-  errors.push(...checkReferences(names, [claude, ...skillBodies, ...hooks.map(read)].join("\n")));
+  const items = [
+    ...agents.map((file) => ({ file, name: file.replace(/^.*\//, "").replace(/\.md$/, "") })),
+    ...skillFiles.map((file) => ({ file, name: file.split("/")[SKILL_FOLDER_INDEX] ?? "" })),
+  ];
+  errors.push(...checkReferences(items, docs));
   return errors;
 }
 
