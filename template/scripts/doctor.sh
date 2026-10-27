@@ -21,4 +21,13 @@ gitleaks version >/dev/null 2>&1 || fix "install gitleaks (for example: brew ins
 [ -n "$(git config user.name)" ] || fix "git config --global user.name \"Your Name\""
 [ -n "$(git config user.email)" ] || fix "git config --global user.email \"you@example.com\""
 
+command -v copier >/dev/null 2>&1 || echo "INFO: install copier to use make configure (for example: uv tool install copier)"
+
+answer() {
+  sed -n "s/^$1: *//p" .copier-answers.yml 2>/dev/null | tr -d "'\""
+}
+if [ -f .copier-answers.yml ] && { [ "$(answer deploy_target)" = "later" ] || [ -z "$(answer domain_staging)" ] || [ -z "$(answer domain_production)" ]; }; then
+  echo "INFO: deploy is not configured yet: run make configure when you know the domains and server"
+fi
+
 exit "$failed"

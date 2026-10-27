@@ -8,7 +8,7 @@
 2. Run `make setup` to install dependencies.
 3. Run `make check` before every PR. It runs formatting, lint, types, tests, duplication, docs, comment and workflow policy checks. CI also runs `make lint-workflows` (needs Docker).
 
-Run `make help` to see every target.
+Run `make configure` to change the project answers (domains, deploy target and the rest) when they change. Run `make help` to see every target.
 
 ## Branches and commits
 

@@ -77,7 +77,7 @@ def test_shim_runs_new_project_flow(tmp_path):
     result = run_shim(
         tmp_path,
         [str(tmp_path / "dest")],
-        stdin="acme\nshop\ny\n",
+        stdin="2\nacme\nshop\ny\n",
         FAKE_GH_ORG_PLAN="team",
         FAKE_GH_VISIBILITY="PRIVATE",
     )
@@ -117,3 +117,25 @@ def test_shim_without_gh_prints_install_fix(tmp_path):
     )
     assert result.returncode == 1
     assert "FIX: install gh and run gh auth login" in result.stderr
+
+
+def readme_install_line():
+    readme = (ROOT / "README.md").read_text()
+    lines = [line for line in readme.splitlines() if "install-cli.sh" in line]
+    assert len(lines) == 1
+    return lines[0]
+
+
+def test_readme_install_line_installs_on_success(tmp_path):
+    result = run(["/bin/bash", "-c", readme_install_line()], env=env_for(tmp_path))
+    assert result.returncode == 0, result.stderr
+    assert shim_of(tmp_path).exists()
+
+
+def test_readme_install_line_runs_nothing_when_fetch_fails(tmp_path):
+    result = run(
+        ["/bin/bash", "-c", readme_install_line()],
+        env=env_for(tmp_path, FAKE_GH_CONTENTS_FAIL="1"),
+    )
+    assert "command not found" not in result.stderr
+    assert not shim_of(tmp_path).exists()

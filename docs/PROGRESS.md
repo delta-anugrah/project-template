@@ -2,6 +2,30 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-10-27 · foundation · Quick setup, friendlier questions, `make configure` (branch feat/quick-setup)
+
+**1. Result**
+- `new-project` asks the setup mode first: quick (Enter) asks owner, repo and what you are building (plus a short project name when the repo name cannot be one), then uses defaults and prints them; advanced lets Copier ask everything.
+- Owner defaults to the gh login and must exist on GitHub; repo defaults to the folder name; invalid input is asked again.
+- Questions reworded ("What are you building?", approvals as a number); every help line says what Enter gives.
+- Domains and deploy target can be decided later (`deploy_target: later`); generated `make configure` re-asks with current answers; `make doctor` reminds while deploy is not configured.
+- README install line no longer runs an error body.
+- Docs: `README.md`, `CHANGELOG.md`, spec questions section, roadmap plan 6 (`server-setup` skill), generated README and CONTRIBUTING.
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| `make lint` | pass |
+| `make test` | pass: 88 |
+| `make test-integration` (Node 26.12.1) | pass: 13 |
+| `new-project` quick mode end to end against the local template, then `make setup` and `make check` in the result | pass |
+
+**3. Needed from you**
+- [ ] Review the branch, then give the go-ahead to push and open the PR.
+
+**4. Next**
+- Open the PR, then tag `v0.1.0`.
+
 ## 2026-10-27 · foundation · Plan 1 merged, `new-project` shortcut and Node 26 (PR #1, branch feat/new-project-cli)
 
 **1. Result**

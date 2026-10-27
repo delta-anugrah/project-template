@@ -6,10 +6,15 @@ case "$1 $2" in
     exit 0
     ;;
   "api repos/"*)
-    [ "${FAKE_GH_CONTENTS_FAIL:-}" = "1" ] && exit 1
+    [ "${FAKE_GH_CONTENTS_FAIL:-}" = "1" ] && { echo "{\"message\": \"Not Found\"}"; exit 1; }
     [ "${FAKE_GH_CONTENTS_EMPTY:-}" = "1" ] && exit 0
     path="${2#*/contents/}"
     cat "$(dirname "$0")/../../${path%%\?*}"
+    exit 0
+    ;;
+  "api users/"*)
+    [ "$2" = "users/${FAKE_GH_MISSING_USER:-}" ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    echo "${2#users/}"
     exit 0
     ;;
   "api user")

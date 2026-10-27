@@ -1,10 +1,18 @@
+import os
 import re
 
 from conftest import run
 
+OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
+
+
+def make(project, *args):
+    env = {k: v for k, v in os.environ.items() if k not in OUTER_MAKE_VARS}
+    return run(["make", "--no-print-directory", *args], cwd=project, env=env).stdout
+
 
 def test_help_lists_targets(render):
-    out = run(["make", "help"], cwd=render(answers_set="full")).stdout
+    out = make(render(answers_set="full"), "help")
     for target in ("doctor", "setup", "check", "ci"):
         assert target in out
 
@@ -29,5 +37,19 @@ def test_makefile_shape(render):
 def test_help_works_without_project_mk(render):
     project = render(answers_set="full")
     (project / "project.mk").unlink()
-    out = run(["make", "help"], cwd=project).stdout
+    out = make(project, "help")
     assert "check\tRun every check" in out
+
+
+def test_configure_reasks_questions_with_current_answers(render):
+    project = render(answers_set="full")
+    out = make(project, "help")
+    assert "configure\t" in out
+    recipe = make(project, "-n", "configure").splitlines()
+    assert "copier update --trust --vcs-ref=:current:" in recipe
+
+
+def test_readme_and_contributing_mention_configure(render):
+    project = render(answers_set="full")
+    assert "make configure" in (project / "README.md").read_text()
+    assert "make configure" in (project / "CONTRIBUTING.md").read_text()

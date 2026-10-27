@@ -1,3 +1,8 @@
 #!/bin/bash
 # Fake copier: records its arguments as one line
 echo "$*" >> "$FAKE_COPIER_LOG"
+for dest; do :; done
+if [ -n "${FAKE_COPIER_ANSWERS:-}" ]; then
+  mkdir -p "$dest"
+  printf '%s' "$FAKE_COPIER_ANSWERS" > "$dest/.copier-answers.yml"
+fi
