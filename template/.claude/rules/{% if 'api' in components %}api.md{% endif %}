@@ -1,0 +1,21 @@
+---
+paths:
+  - "apps/api/**"
+---
+
+<!-- managed by project-template: change it upstream -->
+
+# API rules
+
+Full rules: `docs/CODING-STANDARD.md`. Cite the ID in reviews.
+
+- SEC-1: validate every input with a schema at the edge.
+- SEC-2: authz on the server, deny by default.
+- SEC-3: SQL only through Kysely with parameters.
+- SEC-8: rate limits and size limits on public routes.
+- PROD-1: one error shape, no raw errors to users.
+- PROD-2: structured logs with the request ID.
+- PROD-3: timeout on every outbound call.
+- DATA-3: idempotency key on side-effect POSTs.
+- SCALE-3: cursor pagination on every list.
+- MAINT-2: route, controller, service, repository.

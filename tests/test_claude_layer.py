@@ -250,3 +250,33 @@ def test_new_module_scaffold_typechecks_and_tests_full(setup_project):
     )
     assert "demo.test.ts" in verbose.stdout + verbose.stderr
     assert (pkg / "dist/index.d.ts").exists()
+
+
+@pytest.mark.parametrize(
+    "answers_set,expected",
+    [
+        ("full", {"api", "web", "worker", "db", "testing", "ci-cd", "security"}),
+        ("free", {"api", "web", "worker", "db", "testing", "ci-cd", "security"}),
+        ("api-only", {"api", "db", "testing", "ci-cd", "security"}),
+        ("web-only", {"web", "testing", "ci-cd", "security"}),
+    ],
+)
+def test_rules_follow_components(render, answers_set, expected):
+    root = render(answers_set=answers_set) / ".claude/rules"
+    assert {p.stem for p in root.glob("*.md")} == expected
+
+
+def test_rule_paths_are_quoted(render):
+    for path in (render(answers_set="full") / ".claude/rules").glob("*.md"):
+        head = path.read_text().split("---")[1]
+        globs = [
+            ln.strip()[2:] for ln in head.splitlines() if ln.strip().startswith("- ")
+        ]
+        assert globs and all(g.startswith('"') and g.endswith('"') for g in globs)
+
+
+def test_rules_are_short_and_owned(render):
+    project = render(answers_set="full")
+    for path in (project / ".claude/rules").glob("*.md"):
+        assert len(path.read_text().splitlines()) <= 20 + 8, path
+    assert ".claude/rules/**" in (project / ".template-owned").read_text().splitlines()
