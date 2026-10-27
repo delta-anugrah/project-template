@@ -19,7 +19,7 @@ def commands_for(rel: str) -> list[list[str]]:
         return []
     prettier = ["pnpm", "exec", "prettier", "--write", rel]
     if rel.endswith(CODE):
-        return [prettier, ["pnpm", "exec", "eslint", "--max-warnings=0", rel]]
+        return [prettier, ["pnpm", "exec", "eslint", "--max-warnings=0", "--no-warn-ignored", rel]]
     return [prettier] if rel.endswith(FORMAT_ONLY) else []
 
 

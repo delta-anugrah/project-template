@@ -22,8 +22,9 @@ def _is_generated(rel: str) -> bool:
 
 
 def check_path(rel: str, is_tracked: Callable[[str], bool]) -> tuple[str, str] | None:
-    if not rel or rel.startswith(".."):
+    if not rel or rel == ".." or rel.startswith("../"):
         return None
+    original, rel = rel, rel.lower()
     name = pathlib.PurePosixPath(rel).name
     if ENV_FILE.match(name) and name != ".env.example":
         return "deny", f"{rel} holds secrets; ask the owner to change it by hand."
@@ -31,15 +32,27 @@ def check_path(rel: str, is_tracked: Callable[[str], bool]) -> tuple[str, str] |
         return "deny", f"{name} is written by the package manager; run pnpm install instead."
     if _is_generated(rel):
         return "deny", f"{rel} is generated; regenerate it instead of editing it."
-    if rel.startswith(MIGRATIONS) and is_tracked(rel):
+    if rel.startswith(MIGRATIONS) and is_tracked(original):
         return "deny", f"{rel} is already committed and applied; write a new migration."
     return None
 
 
-# Project-relative POSIX path, or "" when the path is outside the project.
+def _inside(target: str, base: str) -> str:
+    rel = os.path.relpath(target, base)
+    return "" if rel == ".." or rel.startswith(".." + os.sep) else rel.replace(os.sep, "/")
+
+
+# Project-relative POSIX path as written, or "" when the path is outside the project.
 def relative_path(file_path: str, root: pathlib.Path) -> str:
-    rel = os.path.relpath(os.path.normpath(os.path.join(str(root), file_path)), str(root))
-    return "" if rel.startswith("..") else rel.replace(os.sep, "/")
+    target = os.path.normpath(os.path.join(str(root), file_path))
+    return _inside(target, str(root)) or _inside(target, os.path.realpath(str(root)))
+
+
+# The path as written plus where symlinks really lead, so an alias cannot hide a protected file.
+def relative_paths(file_path: str, root: pathlib.Path) -> list[str]:
+    real_root = os.path.realpath(str(root))
+    real = _inside(os.path.realpath(os.path.join(str(root), file_path)), real_root)
+    return [p for p in dict.fromkeys([relative_path(file_path, root), real]) if p]
 
 
 def git_tracked(root: pathlib.Path) -> Callable[[str], bool]:
@@ -54,7 +67,8 @@ def main() -> int:
         if not file_path:
             return 0
         root = project_dir(event)
-        verdict = check_path(relative_path(file_path, root), git_tracked(root))
+        tracked = git_tracked(root)
+        verdict = next((v for v in (check_path(p, tracked) for p in relative_paths(file_path, root)) if v), None)
     except Exception:
         return 0
     if verdict:

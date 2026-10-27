@@ -68,6 +68,39 @@ class RelativePathTest(unittest.TestCase):
         self.assertEqual(file_guard.relative_path("/elsewhere/.env", root), "")
 
 
+class SymlinkAndCaseTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.real = pathlib.Path(os.path.realpath(self.tmp.name)) / "real"
+        self.real.mkdir()
+        self.link = pathlib.Path(self.tmp.name) / "link"
+        os.symlink(self.real, self.link)
+
+    def denied(self, file_path: str, root: pathlib.Path) -> bool:
+        paths = file_guard.relative_paths(file_path, root)
+        return any(file_guard.check_path(p, tracked) for p in paths)
+
+    def test_symlinked_project_root(self) -> None:
+        self.assertTrue(self.denied(str(self.real / ".env"), self.link))
+        self.assertTrue(self.denied(str(self.link / ".env"), self.real))
+
+    def test_in_project_alias_to_a_secret(self) -> None:
+        (self.real / ".env").write_text("X=1")
+        os.symlink(self.real / ".env", self.real / "alias.ts")
+        self.assertTrue(self.denied("alias.ts", self.real))
+
+    def test_case_variants(self) -> None:
+        for rel in (".ENV", "apps/.Env.Local", "PNPM-LOCK.YAML", "A.GEN.TS", "DB/Migrations/0001_init.sql"):
+            with self.subTest(rel=rel):
+                self.assertIsNotNone(file_guard.check_path(rel, lambda r: True))
+
+    def test_dotdot_prefixed_names_are_inside(self) -> None:
+        self.assertEqual(file_guard.relative_path("..foo", self.real), "..foo")
+        self.assertIsNotNone(file_guard.check_path("..foo/.env", tracked))
+        self.assertEqual(file_guard.relative_path("../x", self.real), "")
+
+
 class MainTest(unittest.TestCase):
     def run_hook(self, payload: dict, root: str) -> subprocess.CompletedProcess:
         env = {**os.environ, "CLAUDE_PROJECT_DIR": root}

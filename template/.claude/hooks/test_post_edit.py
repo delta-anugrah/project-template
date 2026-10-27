@@ -29,7 +29,7 @@ class CommandsForTest(unittest.TestCase):
             with self.subTest(name=name):
                 cmds = post_edit.commands_for(name)
                 self.assertEqual([c[2] for c in cmds], ["prettier", "eslint"])
-                self.assertEqual(cmds[1], ["pnpm", "exec", "eslint", "--max-warnings=0", name])
+                self.assertEqual(cmds[1], ["pnpm", "exec", "eslint", "--max-warnings=0", "--no-warn-ignored", name])
 
     def test_docs_and_config_get_prettier_only(self) -> None:
         for name in ("a.md", "a.json", "a.yml", "a.yaml", "a.css"):
