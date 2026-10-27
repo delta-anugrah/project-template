@@ -24,9 +24,9 @@ Every rule has an ID. CLAUDE.md and the docs cite rules by ID, and `scripts/chec
 | DATA-1 | Writes with several steps run in one transaction. No external calls inside a transaction; use the outbox | A half-finished write leaves data broken | integration tests (planned: plan 3), review checklist | None |
 | DATA-2 | No race conditions. A check followed by a write must be atomic: a unique constraint, an atomic update, `SELECT … FOR UPDATE`, or a version column | Two requests at once can both pass the check | concurrency integration tests (planned: plan 3) | None |
 | DATA-3 | POST routes with side effects (payments, orders, sends) require an `Idempotency-Key`. Incoming webhooks are deduped by event ID | Retries must not charge or send twice | route policy, route-coverage test (planned: plan 3) | None |
-| DATA-4 | Money is stored as integer minor units, never as a float | Floats round wrongly | branded type, lint (planned: plan 3) | None |
+| DATA-4 | Money is stored as integer minor units, never as a float | Floats round wrongly | branded type `Minor` in `packages/core/src/money.ts`, lint (planned: plan 3) | None |
 | DATA-5 | Time is stored in UTC (`timestamptz`) and converted only for display. The clock is injected | Time zones and hidden clocks cause bugs and flaky tests | lint ban on `new Date()` and `Date.now()` outside `packages/core/src/clock.ts` and tests | `packages/core/src/clock.ts` and tests |
-| DATA-6 | Public IDs are UUIDv7. Sequential IDs are never exposed | Sequential IDs leak counts and invite guessing | type, review checklist (planned: plan 3) | None |
+| DATA-6 | Public IDs are UUIDv7. Sequential IDs are never exposed | Sequential IDs leak counts and invite guessing | `newId` in `packages/core/src/ids.ts`, review checklist | None |
 | DATA-7 | Migrations are forward-only and follow expand/contract. An applied migration is never edited | Editing history breaks every database that already ran it | file guard, CI (planned: plan 3) | None |
 | DATA-8 | An audit log records sensitive actions: auth events, role changes, deletes, admin actions | You need to answer who did what, and when | example, review checklist (planned: plan 3) | None |
 | SCALE-1 | App processes are stateless: no in-memory state shared across requests | Stateful processes cannot be scaled or restarted safely | review checklist | None |

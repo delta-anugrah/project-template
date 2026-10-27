@@ -38,6 +38,7 @@ The first question is the setup mode. Every question shows its default in bracke
 - **Advanced** (`2`): asks the owner and repo, detects the plan, then Copier asks every other question.
 
 The script checks that the owner exists on GitHub and that the repo name is valid, and asks again if not. In quick mode, when the repo name does not give a valid short project name (3 to 40 characters: lowercase letters, digits and -, starting with a letter), it asks for one and suggests a value.
+The api and the worker both require postgres: Copier rejects database none with either of them.
 The defaults: database postgres when you build an api or worker (else none), maintainers = you, PR approvals 0 on the free plan (else 1), Indonesian as the web language, and domains and deploy target "decide later".
 When you know the domains and the server, run `make configure` inside the project: Copier asks every question again with your current answers as defaults. `make doctor` reminds you while deploy is not configured yet.
 The shortcut always runs the latest `main`; pin another version with `PROJECT_TEMPLATE_REF`.
@@ -49,4 +50,5 @@ Set `TEMPLATE_SRC` to use another template source; the default is `gh:delta-anug
 - A pnpm workspace with shared tooling, the docs skeleton, git hooks, CI and the doc, comment and workflow checks.
 - A Claude Code layer (`.claude/`, `CLAUDE.md`, `AGENTS.md`): guard hooks with tests (`make test-hooks`), read-only review agents, skills (`kickoff`, `verify`, `pre-pr`, `handoff`, `write-adr`, `new-module`, `template-update`, `write-skill`), and path-scoped rules per component. `.claude/README.md` in the generated repo explains each part.
 - `make ai-lint` checks that layer (frontmatter, references, hooks, guard table) and runs inside `make check`.
+- `packages/core` holds config (parsed once from a zod schema), ids (UUIDv7), money (integer minor units) and the clock. `make check-env-example` checks that `.env.example` lists exactly the config keys and runs inside `make check`.
 - Python 3.9 or newer is a prerequisite because the Claude hooks are Python; `make doctor` checks it.
