@@ -7,7 +7,7 @@ This folder sets up Claude Code for this repo. It is a guard rail, not a securit
 ## Files
 
 - `.claude/settings.json`: shared permissions and hooks. Bypass mode is off, and Claude adds no attribution to commits or PRs. Personal overrides go in a local settings file that git ignores.
-- `.claude/hooks/*.py`: small Python scripts Claude Code runs on events. They are added by later changes to the template.
+- `.claude/hooks/*.py`: small Python scripts Claude Code runs on events. They need Python 3.9 or newer, share `.claude/hooks/hooklib.py`, and `make test-hooks` runs their tests.
 - `.claude/agents/*.md`: read-only reviewers. They report findings and never edit files.
 - `.claude/skills/<name>/SKILL.md`: step-by-step procedures Claude follows when you ask for them.
 
@@ -45,7 +45,7 @@ This folder sets up Claude Code for this repo. It is a guard rail, not a securit
 
 ## Add a local guard rule
 
-Put project-specific rules in the guard_local hook (a Python file in the hooks folder). The template does not overwrite that file. Each rule says which command or path it matches and whether to deny or ask.
+Add project-specific rules to `RULES` in `.claude/hooks/guard_local.py`. The template never overwrites that file. Each rule is a tuple `("deny" or "ask", regex, reason)`. The regex matches at the start of a command, after any separator (`;`, `&&`, `|`) or wrapper (`sudo`, `bash -c`, `ssh host`), so `r"make\s+nuke\b"` catches `cd x && make nuke` but not `grep make nuke docs`. A deny wins over an ask. Run `make test-hooks` after a change.
 
 ## Turn off bypass mode protection
 

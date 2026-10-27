@@ -16,3 +16,7 @@ CONTRIBUTING.md
 .github/pull_request_template.md
 .claude/settings.json
 .claude/README.md
+.claude/hooks/hooklib.py
+.claude/hooks/bash_guard.py
+.claude/hooks/test_hooklib.py
+.claude/hooks/test_bash_guard.py

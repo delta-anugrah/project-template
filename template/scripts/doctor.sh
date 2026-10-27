@@ -18,6 +18,7 @@ have_pnpm="$(pnpm -v 2>/dev/null)"
 docker info >/dev/null 2>&1 || fix "install and start Docker (https://docs.docker.com/get-docker/)"
 gh auth status >/dev/null 2>&1 || fix "gh auth login (install gh first: https://cli.github.com)"
 gitleaks version >/dev/null 2>&1 || fix "install gitleaks (for example: brew install gitleaks)"
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1 || fix "install Python 3.9 or newer for the Claude hooks (for example: brew install python)"
 [ -n "$(git config user.name)" ] || fix "git config --global user.name \"Your Name\""
 [ -n "$(git config user.email)" ] || fix "git config --global user.email \"you@example.com\""
 

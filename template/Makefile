@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor configure setup fmt fmt-check lint typecheck test dup-check check-docs check-comments check-workflows lint-workflows check ci
+.PHONY: help doctor configure setup fmt fmt-check lint typecheck test test-hooks dup-check check-docs check-comments check-workflows lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -30,6 +30,9 @@ typecheck: ## Run the TypeScript build check
 
 test: ## Run unit tests
 	pnpm run test
+
+test-hooks: ## Run the Claude hook tests
+	python3 -m unittest discover -s .claude/hooks -p 'test_*.py'
 
 dup-check: ## Find duplicated code
 	pnpm exec jscpd .
