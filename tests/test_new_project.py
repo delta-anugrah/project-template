@@ -74,3 +74,13 @@ def test_source_is_never_a_local_path(tmp_path):
         FAKE_GH_VISIBILITY="PRIVATE",
     )
     assert "gh:delta-anugrah/project-template" in log
+
+
+def test_empty_repo_name_defaults_to_destination_basename(tmp_path):
+    log = run_wrapper(
+        tmp_path,
+        "acme\n\ny\n",
+        FAKE_GH_ORG_PLAN="team",
+        FAKE_GH_VISIBILITY="PRIVATE",
+    )
+    assert "--data github_repo=dest" in log

@@ -66,8 +66,10 @@ ask_visibility() {
 
 printf 'GitHub owner: '
 read -r owner
-printf 'Repository name: '
+default_repo=$(basename "$dest")
+printf 'Repository name [%s]: ' "$default_repo"
 read -r repo
+repo="${repo:-$default_repo}"
 
 plan=$(detect_plan "$owner")
 if [ -n "$plan" ]; then
