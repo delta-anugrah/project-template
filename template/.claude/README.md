@@ -1,0 +1,50 @@
+# The Claude layer
+
+This folder sets up Claude Code for this repo. It is a guard rail, not a security boundary: it stops honest mistakes, and a determined person or a clever command can still get around it. Real protection is branch rules, CI and secrets kept out of the repo.
+
+## Files
+
+- `.claude/settings.json`: shared permissions and hooks. Bypass mode is off, and Claude adds no attribution to commits or PRs. Personal overrides go in a local settings file that git ignores.
+- `.claude/hooks/*.py`: small Python scripts Claude Code runs on events. They are added by later changes to the template.
+- `.claude/agents/*.md`: read-only reviewers. They report findings and never edit files.
+- `.claude/skills/<name>/SKILL.md`: step-by-step procedures Claude follows when you ask for them.
+
+## What each hook does
+
+- `bash_guard`: blocks or asks before risky shell commands (force-push, `reset --hard`, deploys).
+- `file_guard`: protects environment files, lockfiles, generated files and applied migrations.
+- `post_edit`: formats and lints a file right after Claude edits it.
+- `stop_gate`: runs typecheck and the affected tests before Claude says it is done.
+- `session_brief`: shows the branch, dirty files, top TODO items and the last PROGRESS entry at session start.
+- `docs_guard`: asks Claude to update docs when code changed.
+- `session_guard`: suggests a new session when the context gets too full.
+
+## What each agent does
+
+- `rule-reviewer`: reviews a diff against the coding standard.
+- `security-reviewer`: reviews a diff or audits the repo for security problems.
+- `qa-runner`: runs the checks and reports RAN, NOT RUN and a verdict.
+- `release-gate`: answers GO or NO-GO before a release and never tags.
+- `docs-sync`: checks every doc against the code.
+- `db-reviewer`: reviews migrations and queries.
+- `qa-explorer`: tests the running app through the browser, never on prod.
+- `deps-reviewer`: reviews Renovate PRs.
+
+## What each skill does
+
+- `kickoff`: guides the first session.
+- `verify`: runs the checks (quick or full).
+- `pre-pr`: gets a branch ready for a PR.
+- `handoff`: writes the PROGRESS entry and the next-session prompt.
+- `write-adr`: writes an architecture decision record.
+- `new-module`: scaffolds a new module.
+- `template-update`: pulls a new template version into the repo.
+- `write-skill`: turns a repeated procedure into a skill.
+
+## Add a local guard rule
+
+Put project-specific rules in the guard_local hook (a Python file in the hooks folder). The template does not overwrite that file. Each rule says which command or path it matches and whether to deny or ask.
+
+## Turn off bypass mode protection
+
+Delete `disableBypassPermissionsMode` from `.claude/settings.json`. Do this only if the team really needs `--dangerously-skip-permissions`.

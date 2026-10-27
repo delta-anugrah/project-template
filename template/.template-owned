@@ -14,3 +14,5 @@ docs/REVIEW-CHECKLIST.md
 docs/adr/0000-template.md
 CONTRIBUTING.md
 .github/pull_request_template.md
+.claude/settings.json
+.claude/README.md

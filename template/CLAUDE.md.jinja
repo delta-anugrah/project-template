@@ -1,0 +1,109 @@
+# {{ project_name }}
+
+## 1. What this is
+
+{% if description %}{{ description }}{% else %}{{ project_name }}{% endif %}. A Node/TypeScript monorepo made from project-template. The rules live in `docs/CODING-STANDARD.md`; this file is the short version for Claude.
+
+## 2. How to answer
+
+- Answer in the user's language, direct and to the point.
+- Use an analogy when something is complex.
+
+## 3. Commands
+
+- `make doctor`: check local tools and versions.
+- `make setup`: install dependencies.
+- `make check`: the gate. Run it before saying a task is done.
+- `make ci`: what CI runs (needs Docker).
+- `make ai-lint`: check the Claude files (agents, skills, hooks, settings).
+- `make test-hooks`: run the hook tests.
+- `make help`: list every target.
+
+## 4. Rules
+
+- MAINT-7: docs change with the code (`docs/DOCS-MAP.md`).
+- MAINT-8: comments only where the why is not obvious, one line max.
+- MAINT-9: SOLID, one responsibility per module and function.
+- MAINT-10: DRY, one source of truth.
+- GIT-1: Conventional Commits in English, no AI attribution anywhere.
+- GIT-2: branches are named `<type>/<kebab>`.
+- SEC-1: validate every external input with a schema at the edge.
+- Skills: when a procedure is complex, has many steps, or comes up a second time, capture it right away as a skill in `.claude/skills/<name>/SKILL.md` with the `write-skill` skill, and name it in the final report. Generic skills go in `docs/TODO.md` as "move to template".
+
+## 5. Never do
+
+- Push, tag, release, promote, roll back, `ssh` or `scp` without the owner's go-ahead (the guard asks).
+- Force-push in any form, `git reset --hard`, `git diff --output`, `git diff --no-index`.
+- `docker compose down -v` or any destructive `rm` (`rm -rf /`, `~`, `.`, `*`).
+- Read or edit env files (all except `.env.example`), `*.pem`, `*.key`, `~/.ssh`, `~/.aws`.
+- Hand-edit lockfiles, generated files or applied migrations.
+- Add an MCP server config or turn on all project MCP servers.
+
+## 6. Traps
+
+- 2026-10-27: a deny rule beats an allow rule in settings.json, so never add a broad `.env.*` deny.
+
+## 7. When to read what
+
+- `kickoff`: first session of a new project.
+- `verify`: before claiming a task works (quick or full).
+- `pre-pr`: before opening a PR.
+- `handoff`: when the session is long, to write the PROGRESS entry and the next-session prompt.
+- `write-adr`: a decision with lasting impact.
+- `new-module`: scaffold a new module.
+- `template-update`: pull a new template version into this repo.
+- `write-skill`: capture a repeated procedure as a skill.
+- `rule-reviewer`: review a diff against the coding standard.
+- `security-reviewer`: review a diff or audit the repo for security problems.
+- `qa-runner`: run the checks and report RAN, NOT RUN and VERDICT.
+- `release-gate`: GO or NO-GO before a release. It never tags.
+- `docs-sync`: check every doc against the code.
+- `db-reviewer`: review migrations and queries when `db/**` changes.
+- `qa-explorer`: black-box QA in the browser on local or staging, never prod.
+- `deps-reviewer`: review Renovate PRs.
+
+## 8. Final report
+
+Claude ends every finished task with this report, written in the user's language:
+
+```markdown
+## <Task>: done | partial | failed
+
+**1. Result**
+
+- <what changed or now works, one line each>
+- Docs: <docs changed, or one sentence why none>
+
+**2. Tests**
+
+| Check              | Result            |
+| ------------------ | ----------------- |
+| `<exact command>`  | pass: <counts>    |
+| `<exact command>`  | fail: <key error> |
+| <what was not run> | not run: <reason> |
+
+**3. Needed from you**
+
+- [ ] <concrete action for the dev: manual test, third-party setup, secret, approval>
+- If there is none, write "Nothing."
+
+**4. Next**
+
+- <up to 3 next steps, most important first>
+```
+
+Rules for the report:
+
+- Direct and to the point: one point per line, about 15 lines at most.
+- Results come only from commands that actually ran. Anything that didn't run is "not run" with the reason, never "pass".
+- Questions and decisions waiting on the dev go in part 3.
+- Any project-specific report requirement fits inside these four parts; there is never a second format.
+- Answers that don't close a task (questions, discussion) don't use it.
+
+## 9. Where things are
+
+- Open work: `docs/TODO.md`
+- History (newest first): `docs/PROGRESS.md`
+- Code area to docs map: `docs/DOCS-MAP.md`
+- Rules: `docs/CODING-STANDARD.md`
+- The Claude layer, explained for humans: `.claude/README.md`

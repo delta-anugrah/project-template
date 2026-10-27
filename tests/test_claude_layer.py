@@ -1,0 +1,72 @@
+import json
+import os
+
+import pytest
+
+SECTIONS = [
+    "1. What this is",
+    "2. How to answer",
+    "3. Commands",
+    "4. Rules",
+    "5. Never do",
+    "6. Traps",
+    "7. When to read what",
+    "8. Final report",
+    "9. Where things are",
+]
+
+
+@pytest.mark.parametrize("answers_set", ["full", "api-only", "web-only", "free"])
+def test_claude_md_sections_and_length(render, answers_set):
+    text = (render(answers_set=answers_set) / "CLAUDE.md").read_text()
+    heads = [
+        line[3:]
+        for line in text.splitlines()
+        if line.startswith("## ") and line[3:4].isdigit()
+    ]
+    assert heads == SECTIONS
+    assert len(text.splitlines()) <= 150
+
+
+def test_claude_md_has_required_rules(render):
+    text = (render(answers_set="full") / "CLAUDE.md").read_text()
+    for rule in ["MAINT-7", "MAINT-8", "MAINT-9", "MAINT-10", "GIT-1", "write-skill"]:
+        assert rule in text
+
+
+def test_agents_md_is_symlink(render):
+    path = render(answers_set="full") / "AGENTS.md"
+    assert path.is_symlink() and os.readlink(path) == "CLAUDE.md"
+
+
+def test_settings_basics(render):
+    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
+    assert s["attribution"] == {"commit": "", "pr": ""}
+    assert s["permissions"]["disableBypassPermissionsMode"] == "disable"
+    assert "enableAllProjectMcpServers" not in s
+    assert any("git push" in r for r in s["permissions"]["ask"])
+    assert any("reset --hard" in r for r in s["permissions"]["deny"])
+
+
+def test_settings_deny_keeps_env_example_readable(render):
+    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
+    assert not any(r.endswith(".env.*)") for r in s["permissions"]["deny"])
+    assert "Read(./.env.example)" in s["permissions"]["allow"]
+
+
+def test_gitignore_has_claude_entries(render):
+    text = (render(answers_set="full") / ".gitignore").read_text()
+    for entry in [
+        ".claude/settings.local.json",
+        "CLAUDE.local.md",
+        ".claude/worktrees/",
+        ".claude/state/",
+        ".remember/",
+        ".playwright-mcp/",
+    ]:
+        assert entry in text.splitlines()
+
+
+def test_claude_files_are_template_owned(render):
+    owned = (render(answers_set="full") / ".template-owned").read_text().splitlines()
+    assert ".claude/settings.json" in owned and ".claude/README.md" in owned
