@@ -36,3 +36,10 @@ CONTRIBUTING.md
 .claude/hooks/readonly_bash.py
 .claude/hooks/test_readonly_bash.py
 .claude/agents/**
+.claude/skills/kickoff/**
+.claude/skills/verify/**
+.claude/skills/pre-pr/**
+.claude/skills/write-adr/**
+.claude/skills/new-module/**
+.claude/skills/template-update/**
+.claude/skills/write-skill/**

@@ -1,0 +1,21 @@
+---
+name: template-update
+description: Pulls a new project-template version into this repo with copier update, resolves conflicts and opens a PR. Use only when the owner asks to update from the template.
+disable-model-invocation: true
+---
+
+<!-- managed by project-template: change it upstream -->
+
+# Template update
+
+1. Start from a clean branch off `dev`: `git status --short` must be empty. Create a branch named chore/template-update.
+2. Run `copier update --trust --defaults`. Note the old and new template versions from its output.
+3. Find conflicts with the command below. Resolve every one by hand: keep the template change in files listed in `.template-owned`, keep the project change everywhere else, then delete the reject file. Also search for leftover conflict markers.
+
+```bash
+find . -name '*.rej' -not -path './node_modules/*'
+```
+
+4. Run `make setup` (dependencies may have changed), then `make check`. Fix what breaks.
+5. Read the template changelog entries between the two versions. Check that new answers and new files fit this project.
+6. Commit as `chore: update template to <version>`. Open the PR with the same title, using the `pre-pr` skill for the body. Ask the owner before pushing.

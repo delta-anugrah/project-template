@@ -156,3 +156,51 @@ def test_agents_are_template_owned_with_header(render):
             "<!-- managed by project-template: change it upstream -->"
             in text.split("---\n")[2]
         )
+
+
+SKILLS = {
+    "kickoff",
+    "verify",
+    "pre-pr",
+    "handoff",
+    "write-adr",
+    "new-module",
+    "template-update",
+    "write-skill",
+}
+SIDE_EFFECTS = {"kickoff", "template-update"}
+MODULE_TEMPLATES = {
+    "package.json.tpl",
+    "tsconfig.json.tpl",
+    "index.ts.tpl",
+    "module.ts.tpl",
+    "module.test.ts.tpl",
+}
+
+
+def test_skills_frontmatter(render):
+    root = render(answers_set="full") / ".claude/skills"
+    assert {p.name for p in root.iterdir()} == SKILLS
+    for name in SKILLS:
+        meta = _frontmatter(root / name / "SKILL.md")
+        assert meta["name"] == name and 20 <= len(meta["description"]) <= 1024
+        assert bool(meta.get("disable-model-invocation")) == (name in SIDE_EFFECTS)
+
+
+def test_skills_are_template_owned_with_header(render):
+    project = render(answers_set="full")
+    owned = (project / ".template-owned").read_text().splitlines()
+    for name in SKILLS:
+        assert f".claude/skills/{name}/**" in owned
+        text = (project / f".claude/skills/{name}/SKILL.md").read_text()
+        assert (
+            "<!-- managed by project-template: change it upstream -->"
+            in text.split("---\n")[2]
+        )
+
+
+def test_new_module_templates(render):
+    folder = render(answers_set="full") / ".claude/skills/new-module/templates"
+    assert {p.name for p in folder.iterdir()} == MODULE_TEMPLATES
+    for path in folder.iterdir():
+        assert "{{name}}" in path.read_text() or path.name == "tsconfig.json.tpl"
