@@ -1,7 +1,10 @@
+import ast
 import json
 import os
+import re
 import sys
 
+import pytest
 import yaml
 from conftest import ROOT, run
 
@@ -95,3 +98,39 @@ def test_make_test_hooks_runs_the_suite(render):
     )
     check = run(["make", "--no-print-directory", "-n", "check"], cwd=project, env=env)
     assert "unittest" not in check.stdout
+
+
+SYSTEM_PYTHON = "/usr/bin/python3"
+FUTURE_IMPORT = "from __future__ import annotations"
+
+
+def test_hooks_parse_as_python39():
+    for hook in sorted((ROOT / "template/.claude/hooks").glob("*.py")):
+        src = hook.read_text()
+        ast.parse(src, filename=str(hook), feature_version=(3, 9))
+        assert FUTURE_IMPORT in src, hook.name
+
+
+def _system_python_is_39():
+    if not os.path.exists(SYSTEM_PYTHON):
+        return False
+    return (
+        re.search(r"Python 3\.9\.", run([SYSTEM_PYTHON, "--version"]).stdout)
+        is not None
+    )
+
+
+@pytest.mark.skipif(not _system_python_is_39(), reason="system python is not 3.9")
+def test_hook_tests_pass_on_system_python(render):
+    cmd = [SYSTEM_PYTHON, "-m", "unittest", "discover", "-s", ".claude/hooks"]
+    result = run([*cmd, "-p", "test_*.py"], cwd=render(answers_set="full"))
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.integration
+def test_ai_lint_fails_on_broken_frontmatter(setup_project):
+    skill = setup_project / ".claude/skills/verify/SKILL.md"
+    skill.write_text(skill.read_text().replace("name: verify", "name: [broken", 1))
+    result = run(["make", "ai-lint"], cwd=setup_project)
+    assert result.returncode != 0
+    assert "ai-lint:" in result.stdout + result.stderr

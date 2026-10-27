@@ -6,7 +6,7 @@
 
 1. Run `make doctor` and fix what it reports.
 2. Run `make setup` to install dependencies.
-3. Run `make check` before every PR. It runs formatting, lint, types, tests, duplication, docs, comment and workflow policy checks. CI also runs `make lint-workflows` (needs Docker).
+3. Run `make check` before every PR. It runs formatting, lint, types, tests, duplication, docs, comment, workflow policy and Claude layer checks. CI also runs `make lint-workflows` (needs Docker).
 
 Run `make configure` to change the project answers (domains, deploy target and the rest) when they change. Run `make help` to see every target.
 
@@ -22,6 +22,10 @@ Run `make configure` to change the project answers (domains, deploy target and t
 - Keep docs in step with code. `docs/DOCS-MAP.md` lists which docs each code area affects.
 - Follow the rules in `docs/CODING-STANDARD.md` and the review steps in `docs/REVIEW-CHECKLIST.md`.
 - A decision with lasting impact gets an ADR. See `docs/adr/README.md`.
+
+## Claude layer
+
+The `CLAUDE.md`, agents, skills, rules and hooks under `.claude` are checked by `make ai-lint`, which `make check` runs. It validates frontmatter, backticked paths, hook commands, the `AGENTS.md` symlink, the hook tests and commit attribution. Set `AI_LINT_BASE` to change the base branch it compares commits against (default: the dev branch on origin).
 
 ## Workflows and hooks
 

@@ -26,3 +26,4 @@ def test_baseline_scripts_pass(render):
     output = result.stdout + result.stderr
     assert re.search(r"Tests\s+\d+ passed", output)
     assert re.search(r"check-comments: checked [1-9]\d* files", output)
+    assert "ai-lint: ok" in output
