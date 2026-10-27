@@ -5,6 +5,7 @@ import { currentContext } from "../context.js";
 import { errorCodeOf } from "../errors/mapper.js";
 import { serializeError } from "./err-serializer.js";
 import { REDACT_CENSOR, REDACT_PATHS } from "./redact.js";
+import { defaultRepoRoot } from "./repo-root.js";
 
 export type { Logger } from "pino";
 export type LogSource = "api" | "worker" | "frontend";
@@ -37,7 +38,7 @@ function lineFields(mergeObject: object): Record<string, string> {
 
 export function createLogger(opts: LoggerOptions): Logger {
   const { config, source, destination } = opts;
-  const repoRoot = opts.repoRoot ?? process.cwd();
+  const repoRoot = opts.repoRoot ?? defaultRepoRoot();
   return pino(
     {
       level: levelFor(config),

@@ -5,6 +5,7 @@ import { runWithContext } from "../context.js";
 import { AppError } from "../errors/app-error.js";
 import { serializeError } from "./err-serializer.js";
 import { createLogger, type LoggerConfig } from "./logger.js";
+import { findRepoRoot } from "./repo-root.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const CONFIG: LoggerConfig = {
@@ -141,5 +142,26 @@ describe("serializeError", () => {
       `    at handler (file://${REPO_ROOT}apps/api/src/orders/routes.ts:42:7)`,
     ].join("\n");
     expect(serializeError(err, REPO_ROOT).at).toBe("apps/api/src/orders/routes.ts:42");
+  });
+});
+
+describe("repo root", () => {
+  it("finds the workspace root from a sub-package directory", () => {
+    const exists = (path: string) => path === "/work/shop/pnpm-workspace.yaml";
+    expect(findRepoRoot("/work/shop/packages/core/src/logger", exists)).toBe("/work/shop");
+    expect(findRepoRoot("/work/shop/apps/api", exists)).toBe("/work/shop");
+    expect(findRepoRoot("/elsewhere", exists)).toBeUndefined();
+  });
+
+  it("finds this repo from the logger folder", () => {
+    const loggerDir = fileURLToPath(new URL(".", import.meta.url));
+    expect(findRepoRoot(loggerDir)).toBe(REPO_ROOT.replace(/\/$/, ""));
+  });
+
+  it("default at is repo-relative without a repoRoot option", () => {
+    const lines: Line[] = [];
+    const destination = { write: (msg: string) => void lines.push(JSON.parse(msg) as Line) };
+    createLogger({ config: CONFIG, source: "worker", destination }).error(new Error("x"));
+    expect(lines[0]?.err?.at).toMatch(/^packages\/core\/src\/logger\/logger\.test\.ts:\d+$/);
   });
 });
