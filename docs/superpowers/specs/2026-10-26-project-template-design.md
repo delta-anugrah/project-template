@@ -363,10 +363,10 @@ Targets:
 | Setup | `doctor`, `setup` |
 | Run locally | `dev`, `up` |
 | Checks | `check`, `fmt`, `lint`, `typecheck`, `ci` |
-| Tests | `test`, `test-integration`, `e2e`, `smoke` |
+| Tests | `test`, `test-integration`, `e2e`, `smoke`, `deploy-test` |
 | Build | `build`, `api-docs` |
 | Database | `db-up`, `db-migrate`, `db-new-migration NAME=`, `db-reset` (local only, guarded) |
-| Release | `promote-staging`, `release V=`, `rollback ENV= V=`, `status ENV=` |
+| Release | `promote-staging`, `release V=`, `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
 | Repo | `github-setup`, `template-update` |
 
 ## 10. Branch flow
@@ -377,8 +377,8 @@ Branches:
 
 - **`dev`:** the integration branch, with no server **(user)**. It is the GitHub default branch, so feature PRs, Renovate config and scheduled workflows all live there **(call, required by the Renovate constraint)**.
 - **Feature branches:** `<type>/<kebab>`, cut from `dev`, with a PR back into `dev`, squash merge, CI `verify` green, and review according to the plan (section 15) **(user)**.
-- **`staging`:** has a server. It moves only through `make promote-staging`, a fast-forward to a `dev` commit with green CI **(user)**.
-- **`main`:** has a server. It moves only through `make release V=x.y.z` (a fast-forward to the staging commit that passed QA) and through hotfix PRs **(user)**.
+- **`staging`:** has a room on a server. It moves only through `make promote-staging`, a fast-forward to a `dev` commit with green CI **(user)**.
+- **`main`:** has a room on a server. It moves only through `make release V=x.y.z` (a fast-forward to the staging commit that passed QA) and through hotfix PRs **(user)**.
 - **Tags:** `vX.Y.Z` on `main` is the production release **(user)**.
 
 Hotfix: cut `hotfix/*` from `main` and open a PR into `main` (merged by a maintainer). Then:
@@ -651,7 +651,7 @@ The script prints the manual steps it cannot do:
 - create the GitHub App for Renovate and promotion (once per org);
 - add the bypass actors;
 - add the environment secrets;
-- create the DO resources.
+- ask `infra` for the room (server, tunnel hostname, Access service token), and create the DO Managed PostgreSQL when prod uses it.
 
 ## 16. Monitoring
 
@@ -674,7 +674,7 @@ Monitoring is a **(call)**, required for production. Servers, uptime checks, hea
   2. runs `make ci` with Postgres;
   3. builds the images and runs a container smoke test;
   4. runs ai-lint, actionlint and zizmor on the generated workflows;
-  5. runs the deploy script tests and, for the full-stack set, the throwaway-server deploy test (section 18).
+  5. runs the compose policy check on the generated `deploy/compose.yml` and, for the full-stack set, the throwaway-server deploy test with `infra`'s scripts at a pinned tag (section 18).
 - **Releases:** semver tags plus a CHANGELOG. Generated repos run `make template-update`, and the change comes in as a PR.
 - **Mirror:** a scheduled workflow in `marcoabelz/project-template` pulls from the org repo with a read-only fine-grained token. No write credential to the org is stored outside the org **(call)**. It syncs branches and tags, so personal and other-org projects can use the mirror as their template source.
 
