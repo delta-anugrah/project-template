@@ -6,7 +6,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 
 **1. Result**
 - Plan 2 Claude layer released as `v0.2.0` on `main` (f281fd5), after PR #5.
-- Docs: `CHANGELOG.md` (v0.2.0), `docs/TODO.md` (P2 done).
+- Docs: `CHANGELOG.md` (v0.2.0), `docs/TODO.md` (P2 done, P3 now).
 
 **2. Tests**
 | Check | Result |

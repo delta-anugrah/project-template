@@ -4,11 +4,10 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [x] P2 Claude layer (`v0.2.0`): released, tag `v0.2.0`.
+- [ ] P3 Core, API, database (`v0.3.0`), including the `new-migration` and `remove-example` skills
 
 ## Next
 
-- [ ] P3 Core, API, database (`v0.3.0`), including the `new-migration` and `remove-example` skills
 - [ ] P3: `bash_guard` and `readonly_bash` do not see through shell globs or `$` expansion (`cat .e*` can reach `.env`); ask or deny reader args with `*?[$`
 - [ ] P4 Worker, web, e2e (`v0.4.0`)
 
