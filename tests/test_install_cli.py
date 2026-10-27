@@ -77,7 +77,7 @@ def test_shim_runs_new_project_flow(tmp_path):
     result = run_shim(
         tmp_path,
         [str(tmp_path / "dest")],
-        stdin="acme\nshop\ny\n",
+        stdin="2\nacme\nshop\ny\n",
         FAKE_GH_ORG_PLAN="team",
         FAKE_GH_VISIBILITY="PRIVATE",
     )

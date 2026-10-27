@@ -12,6 +12,11 @@ case "$1 $2" in
     cat "$(dirname "$0")/../../${path%%\?*}"
     exit 0
     ;;
+  "api users/"*)
+    [ "$2" = "users/${FAKE_GH_MISSING_USER:-}" ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    echo "${2#users/}"
+    exit 0
+    ;;
   "api user")
     case "$*" in
       *.login*) echo "${FAKE_GH_LOGIN:-}" ;;
