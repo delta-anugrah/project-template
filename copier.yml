@@ -122,7 +122,7 @@ default_locale:
 
 node_version:
   type: str
-  default: "24.22.1"
+  default: "26.12.1"
   when: false
 
 pnpm_version:
