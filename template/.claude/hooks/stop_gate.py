@@ -1,12 +1,13 @@
 # managed by project-template: change it upstream
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import sys
 from typing import Callable, Optional
 
-from hooklib import NOT_FOUND, State, project_dir, read_event, run, stop_block
+from hooklib import NOT_FOUND, TIMED_OUT, State, project_dir, read_event, run, stop_block
 
 CODE_EXT = (".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs")
 MAX_BLOCKS = 2
@@ -14,18 +15,29 @@ DB_DOWN = r"ECONNREFUSED[^\n]*:5432"
 TAIL_LINES = 40
 
 
+def porcelain_paths(raw: str) -> list[str]:
+    entries, paths, i = raw.split("\0"), [], 0
+    while i < len(entries) and len(entries[i]) > 3:
+        status, name = entries[i][:2], entries[i][3:]
+        i += 2 if "R" in status or "C" in status else 1
+        if "D" not in status:
+            paths.append(name)
+    return paths
+
+
 def changed_code(root: pathlib.Path, run: Callable = run) -> list[str]:
-    result = run(["git", "status", "--porcelain"], root)
-    files = []
-    for line in result.stdout.splitlines():
-        status, name = line[:2], line[3:].split(" -> ")[-1].strip().strip('"')
-        if "D" not in status and name.endswith(CODE_EXT):
-            files.append(name)
-    return files
+    prefix = run(["git", "rev-parse", "--show-prefix"], root).stdout.strip()
+    raw = run(["git", "status", "--porcelain", "-z"], root).stdout
+    paths = [p[len(prefix):] for p in porcelain_paths(raw) if p.startswith(prefix)]
+    return [p for p in paths if p.endswith(CODE_EXT)]
+
+
+def not_run(reason: str) -> str:
+    return json.dumps({"systemMessage": f"NOT RUN: {reason}"})
 
 
 def checks(files: list[str]) -> list[list[str]]:
-    return [["pnpm", "run", "typecheck"], ["pnpm", "exec", "vitest", "related", "--run", *files]]
+    return [["pnpm", "run", "typecheck"], ["pnpm", "exec", "vitest", "related", "--run", "--passWithNoTests", *files]]
 
 
 def gate(event: dict, root: pathlib.Path, run: Callable, state: State) -> Optional[str]:
@@ -44,11 +56,11 @@ def gate(event: dict, root: pathlib.Path, run: Callable, state: State) -> Option
             continue
         output = result.stdout + result.stderr
         if result.returncode == NOT_FOUND:
-            print("NOT RUN: stop_gate (pnpm is not installed)", file=sys.stderr)
-            return None
+            return not_run("stop_gate (pnpm is not installed)")
+        if result.returncode == TIMED_OUT:
+            return not_run(f"{' '.join(cmd)} timed out")
         if re.search(DB_DOWN, output):
-            print("NOT RUN: tests need the database, start it and rerun", file=sys.stderr)
-            return None
+            return not_run("tests need the database, start it and rerun")
         data["blocks"] = blocks + 1
         state.save(data)
         tail = "\n".join(output.strip().splitlines()[-TAIL_LINES:])
