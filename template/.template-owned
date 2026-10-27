@@ -24,3 +24,7 @@ CONTRIBUTING.md
 .claude/hooks/test_file_guard.py
 .claude/hooks/post_edit.py
 .claude/hooks/test_post_edit.py
+.claude/hooks/stop_gate.py
+.claude/hooks/test_stop_gate.py
+.claude/hooks/docs_guard.py
+.claude/hooks/test_docs_guard.py
