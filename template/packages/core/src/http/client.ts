@@ -1,8 +1,11 @@
 // managed by project-template: change it upstream
 import type { Clock } from "../clock.js";
 import { currentContext } from "../context.js";
-import { AppError } from "../errors/app-error.js";
+import { AppError, isAppError } from "../errors/app-error.js";
 import { type Breaker, type BreakerOptions, createBreaker } from "./breaker.js";
+import type { Dispatcher } from "undici";
+import { createPinnedDispatcher } from "./pinned.js";
+import { type Hop, nextHop } from "./redirect.js";
 import { assertPublicUrl, type Resolve } from "./ssrf.js";
 
 export type HttpRequestInit = RequestInit & { idempotent?: boolean; userSupplied?: boolean };
@@ -20,6 +23,8 @@ export type HttpClientOptions = {
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
   resolve?: Resolve;
+  /** Dispatcher for user-supplied urls; defaults to one pinned to SSRF-vetted addresses. */
+  dispatcher?: Dispatcher;
 };
 
 const BASE_DELAY_MS = 100;
@@ -28,6 +33,7 @@ const BACKOFF_FACTOR = 2;
 const STATUS_REQUEST_TIMEOUT = 408;
 const STATUS_TOO_MANY_REQUESTS = 429;
 const SERVER_ERROR_MIN = 500;
+const MAX_REDIRECTS = 5;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const NO_BREAKER: Breaker = { allow: () => true, success: () => {}, failure: () => {} };
 
@@ -60,6 +66,13 @@ function isRetryable(result: Attempt): boolean {
   );
 }
 
+function blockedCause(error: unknown): AppError | undefined {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    if (isAppError(cause)) return cause;
+  }
+  return undefined;
+}
+
 function settle(result: Attempt): Response {
   if ("error" in result) {
     throw new AppError("UNAVAILABLE", "the upstream service did not answer", {
@@ -69,7 +82,9 @@ function settle(result: Attempt): Response {
   return result.response;
 }
 
-export function createHttpClient(options: HttpClientOptions): HttpClient {
+type Send = (url: string, init: RequestInit, retries: number) => Promise<Response>;
+
+function createSender(options: HttpClientOptions): Send {
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? realSleep;
   const random = options.random ?? Math.random;
@@ -85,23 +100,53 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
       else breaker.success();
       return { response };
     } catch (error) {
+      const blocked = blockedCause(error);
+      if (blocked) throw blocked;
       if (init.signal?.aborted) throw error;
       breaker.failure();
       return { error };
     }
   }
 
+  async function send(url: string, init: RequestInit, retries: number): Promise<Response> {
+    for (let tries = 0; ; tries += 1) {
+      const result = await attempt(url, init);
+      if (!isRetryable(result) || tries >= retries) return settle(result);
+      if ("response" in result) await result.response.body?.cancel();
+      await sleep(backoff(tries, random));
+    }
+  }
+
+  return send;
+}
+
+export function createHttpClient(options: HttpClientOptions): HttpClient {
+  const send = createSender(options);
+
+  let pinned: Dispatcher | undefined;
+  async function sendUserSupplied(first: Hop, retries: number): Promise<Response> {
+    pinned ??= options.dispatcher ?? createPinnedDispatcher(options.resolve);
+    let hop = first;
+    for (let redirects = 0; ; redirects += 1) {
+      await assertPublicUrl(hop.url, options.resolve);
+      const init = { ...hop.init, redirect: "manual", dispatcher: pinned } as RequestInit;
+      const response = await send(hop.url, init, retries);
+      const next = nextHop(response, hop);
+      if (!next) return response;
+      await response.body?.cancel();
+      if (redirects >= MAX_REDIRECTS) {
+        throw new AppError("VALIDATION", "the url redirected too many times");
+      }
+      hop = next;
+    }
+  }
+
   return {
     async request(url, { idempotent, userSupplied, ...rest } = {}) {
-      if (userSupplied) await assertPublicUrl(url, options.resolve);
       const init = { ...rest, headers: withRequestId(rest.headers) };
       const retries = isIdempotent({ ...init, idempotent }) ? options.retries : 0;
-      for (let tries = 0; ; tries += 1) {
-        const result = await attempt(url, init);
-        if (!isRetryable(result) || tries >= retries) return settle(result);
-        if ("response" in result) await result.response.body?.cancel();
-        await sleep(backoff(tries, random));
-      }
+      if (userSupplied) return sendUserSupplied({ url, init }, retries);
+      return send(url, init, retries);
     },
   };
 }

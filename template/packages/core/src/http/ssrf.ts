@@ -15,13 +15,25 @@ const BLOCKED_IPV4 = [
   "169.254.0.0/16",
   "172.16.0.0/12",
   "192.0.0.0/24",
+  "192.0.2.0/24",
   "192.168.0.0/16",
   "198.18.0.0/15",
+  "198.51.100.0/24",
+  "203.0.113.0/24",
   "224.0.0.0/3",
 ];
 
 // BlockList checks IPv4-mapped IPv6 (::ffff:a.b.c.d) against the IPv4 subnets.
-const BLOCKED_IPV6 = ["::/127", "64:ff9b::/96", "fc00::/7", "fe80::/10", "ff00::/8"];
+const BLOCKED_IPV6 = [
+  "::/127",
+  "64:ff9b::/96",
+  "64:ff9b:1::/48",
+  "100::/64",
+  "2002::/16",
+  "fc00::/7",
+  "fe80::/10",
+  "ff00::/8",
+];
 
 function buildBlockList(): BlockList {
   const list = new BlockList();
@@ -36,14 +48,14 @@ function buildBlockList(): BlockList {
 
 const BLOCKED = buildBlockList();
 
-const defaultResolve: Resolve = async (host) =>
+export const defaultResolve: Resolve = async (host) =>
   (await lookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
 
-function reject(): never {
+export function reject(): never {
   throw new AppError("VALIDATION", "the url must point to a public http or https address");
 }
 
-function isBlockedAddress(address: string): boolean {
+export function isBlockedAddress(address: string): boolean {
   if (isIP(address) === 0) return true;
   return BLOCKED.check(address, isIPv4(address) ? "ipv4" : "ipv6");
 }

@@ -86,8 +86,10 @@ def test_core_exports_the_http_client(render):
     index = (core / "index.ts").read_text()
     for name in ("createHttpClient", "assertPublicUrl"):
         assert name in index
-    for module in ("client.ts", "breaker.ts", "ssrf.ts"):
+    for module in ("client.ts", "breaker.ts", "ssrf.ts", "pinned.ts", "redirect.ts"):
         assert "fastify" not in (core / "http" / module).read_text().lower()
+    package = (core.parent / "package.json").read_text()
+    assert re.search(r'"undici": "\d+\.\d+\.\d+"', package)
 
 
 def test_eslint_bans_bare_fetch_in_the_api(render):

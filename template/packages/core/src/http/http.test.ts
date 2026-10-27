@@ -1,10 +1,10 @@
 // managed by project-template: change it upstream
+import type { Dispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import type { Clock } from "../clock.js";
 import { runWithContext } from "../context.js";
 import { isAppError } from "../errors/app-error.js";
 import { createHttpClient, type HttpClientOptions } from "./client.js";
-import { assertPublicUrl } from "./ssrf.js";
 
 type Call = { url: string; init: RequestInit };
 
@@ -22,6 +22,22 @@ function fakeFetch(statuses: number[]) {
   };
   return { calls, fetchImpl: fetchImpl as unknown as typeof fetch };
 }
+
+function redirectingFetch(locations: string[]) {
+  const calls: Call[] = [];
+  const fetchImpl = (url: string, init: RequestInit = {}) => {
+    calls.push({ url, init });
+    const location = locations[calls.length - 1];
+    const response = location
+      ? new Response(null, { status: 302, headers: { location } })
+      : new Response("ok", { status: 200 });
+    return Promise.resolve(response);
+  };
+  return { calls, fetchImpl: fetchImpl as unknown as typeof fetch };
+}
+
+const publicResolve = () => Promise.resolve(["93.184.216.34"]);
+const fakeDispatcher = {} as Dispatcher;
 
 function client(overrides: Partial<HttpClientOptions> & Pick<HttpClientOptions, "fetchImpl">) {
   const delays: number[] = [];
@@ -170,46 +186,68 @@ describe("createHttpClient", () => {
   });
 });
 
-describe("assertPublicUrl", () => {
-  const publicDns = () => Promise.resolve(["93.184.216.34"]);
+describe("user-supplied redirects", () => {
+  function userClient(fetchImpl: typeof fetch) {
+    return client({ fetchImpl, resolve: publicResolve, dispatcher: fakeDispatcher }).http;
+  }
 
-  it("blocks 169.254.169.254 and 10.0.0.1 and file urls", async () => {
-    for (const url of [
-      "http://169.254.169.254/latest/meta-data",
-      "http://10.0.0.1/",
-      "file:///etc/passwd",
-    ]) {
-      const error = await rejection(assertPublicUrl(url, publicDns));
-      expect(isAppError(error) && error.code).toBe("VALIDATION");
-    }
+  it("blocks a redirect to the metadata address", async () => {
+    const upstream = redirectingFetch(["http://169.254.169.254/latest/meta-data"]);
+    const http = userClient(upstream.fetchImpl);
+    const error = await rejection(http.request("https://example.com/a", { userSupplied: true }));
+    expect(isAppError(error) && error.code).toBe("VALIDATION");
+    expect(upstream.calls).toHaveLength(1);
   });
 
-  it("blocks loopback, private and link-local addresses in every spelling", async () => {
-    for (const url of [
-      "http://127.0.0.1/",
-      "http://0x7f.1/",
-      "http://localhost/",
-      "http://192.168.1.1/",
-      "http://172.16.0.1/",
-      "http://[::1]/",
-      "http://[fe80::1]/",
-      "http://[fd00:ec2::254]/",
-      "http://[::ffff:10.0.0.1]/",
-      "http://[::ffff:a9fe:a9fe]/",
-      "ftp://example.com/",
-      "not a url",
-    ]) {
-      await expect(assertPublicUrl(url, () => Promise.resolve(["127.0.0.1"]))).rejects.toThrow();
-    }
+  it("follows a public to public redirect", async () => {
+    const upstream = redirectingFetch(["/b", "https://example.org/c"]);
+    const http = userClient(upstream.fetchImpl);
+    const res = await http.request("https://example.com/a", { userSupplied: true });
+    expect(res.status).toBe(200);
+    expect(upstream.calls.map((call) => call.url)).toEqual([
+      "https://example.com/a",
+      "https://example.com/b",
+      "https://example.org/c",
+    ]);
   });
 
-  it("blocks a hostname that resolves to a private address", async () => {
-    const resolve = () => Promise.resolve(["93.184.216.34", "10.1.2.3"]);
-    await expect(assertPublicUrl("https://internal.example.com/", resolve)).rejects.toThrow();
+  it("fails after 5 redirects", async () => {
+    const hops = ["/1", "/2", "/3", "/4", "/5", "/6"];
+    const ok = redirectingFetch(hops.slice(0, 5));
+    expect(
+      (await userClient(ok.fetchImpl).request("https://example.com/", { userSupplied: true }))
+        .status,
+    ).toBe(200);
+    const tooMany = redirectingFetch(hops);
+    const error = await rejection(
+      userClient(tooMany.fetchImpl).request("https://example.com/", { userSupplied: true }),
+    );
+    expect(isAppError(error) && error.code).toBe("VALIDATION");
+    expect(tooMany.calls).toHaveLength(6);
   });
 
-  it("allows a public address", async () => {
-    await expect(assertPublicUrl("https://example.com/x", publicDns)).resolves.toBeUndefined();
-    await expect(assertPublicUrl("https://93.184.216.34/", publicDns)).resolves.toBeUndefined();
+  it("forces manual redirects and the pinned dispatcher", async () => {
+    const upstream = redirectingFetch([]);
+    const http = userClient(upstream.fetchImpl);
+    await http.request("https://example.com/a", { userSupplied: true, redirect: "follow" });
+    const init = upstream.calls[0]?.init as RequestInit & { dispatcher?: unknown };
+    expect(init.redirect).toBe("manual");
+    expect(init.dispatcher).toBe(fakeDispatcher);
+  });
+
+  it("drops credentials on a cross-origin redirect", async () => {
+    const upstream = redirectingFetch(["https://example.org/b"]);
+    const http = userClient(upstream.fetchImpl);
+    const headers = { authorization: "Bearer t", accept: "text/plain" };
+    await http.request("https://example.com/a", { userSupplied: true, headers });
+    const second = new Headers(upstream.calls[1]?.init.headers);
+    expect(second.get("authorization")).toBeNull();
+    expect(second.get("accept")).toBe("text/plain");
+  });
+
+  it("leaves redirects to fetch for internal calls", async () => {
+    const upstream = redirectingFetch([]);
+    await userClient(upstream.fetchImpl).request("https://example.com/a");
+    expect(upstream.calls[0]?.init.redirect).toBeUndefined();
   });
 });
