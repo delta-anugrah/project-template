@@ -2,6 +2,7 @@ import json
 import os
 
 import pytest
+import yaml
 
 SECTIONS = [
     "1. What this is",
@@ -102,3 +103,56 @@ def test_settings_rm_denies_are_exact(render):
     s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
     rm = [r for r in s["permissions"]["deny"] if r.startswith("Bash(rm ")]
     assert rm == ["Bash(rm -rf /)", "Bash(rm -rf ~)", "Bash(rm -rf .)"]
+
+
+AGENTS = [
+    "rule-reviewer",
+    "security-reviewer",
+    "qa-runner",
+    "release-gate",
+    "docs-sync",
+    "db-reviewer",
+    "qa-explorer",
+    "deps-reviewer",
+]
+
+
+def _frontmatter(path):
+    return yaml.safe_load(path.read_text().split("---\n")[1])
+
+
+def test_agents_are_read_only(render):
+    agents = render(answers_set="full") / ".claude/agents"
+    assert sorted(p.stem for p in agents.glob("*.md")) == sorted(AGENTS)
+    for name in AGENTS:
+        meta = _frontmatter(agents / f"{name}.md")
+        assert meta["name"] == name
+        assert 20 <= len(meta["description"]) <= 1024
+        assert meta["model"] == (
+            "opus" if name in ("rule-reviewer", "security-reviewer") else "sonnet"
+        )
+        tools = [t.strip() for t in meta["disallowedTools"].split(",")]
+        assert {"Edit", "Write", "MultiEdit", "NotebookEdit"} <= set(tools)
+        hook = meta["hooks"]["PreToolUse"][0]
+        assert hook["matcher"] == "Bash"
+        assert (
+            hook["hooks"][0]["command"]
+            == 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/readonly_bash.py"'
+        )
+
+
+def test_agents_are_template_owned_with_header(render):
+    project = render(answers_set="full")
+    owned = (project / ".template-owned").read_text().splitlines()
+    for entry in [
+        ".claude/agents/**",
+        ".claude/hooks/readonly_bash.py",
+        ".claude/hooks/test_readonly_bash.py",
+    ]:
+        assert entry in owned
+    for name in AGENTS:
+        text = (project / f".claude/agents/{name}.md").read_text()
+        assert (
+            "<!-- managed by project-template: change it upstream -->"
+            in text.split("---\n")[2]
+        )

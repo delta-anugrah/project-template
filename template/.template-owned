@@ -33,3 +33,6 @@ CONTRIBUTING.md
 .claude/hooks/session_guard.py
 .claude/hooks/test_session_guard.py
 .claude/skills/handoff/**
+.claude/hooks/readonly_bash.py
+.claude/hooks/test_readonly_bash.py
+.claude/agents/**

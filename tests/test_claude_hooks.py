@@ -22,6 +22,8 @@ HOOK_FILES = [
     ".claude/hooks/test_session_brief.py",
     ".claude/hooks/session_guard.py",
     ".claude/hooks/test_session_guard.py",
+    ".claude/hooks/readonly_bash.py",
+    ".claude/hooks/test_readonly_bash.py",
 ]
 SUITE = [sys.executable, "-m", "unittest", "discover", "-s", ".claude/hooks"]
 
