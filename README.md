@@ -17,8 +17,10 @@ Prerequisites:
 Then install the `new-project` shortcut:
 
 ```bash
-gh api repos/delta-anugrah/project-template/contents/scripts/install-cli.sh -H "Accept: application/vnd.github.raw" | bash
+f=$(mktemp) && gh api repos/delta-anugrah/project-template/contents/scripts/install-cli.sh -H "Accept: application/vnd.github.raw" > "$f" && bash "$f"; rm -f "$f"
 ```
+
+It downloads the installer first and runs it only if the download worked, so an error page is never run.
 
 It writes `~/.local/bin/new-project` (set `NEW_PROJECT_BIN_DIR` to change the folder) and tells you if that folder is not on your `PATH`. Run it again any time; it just overwrites the shortcut.
 
@@ -30,7 +32,14 @@ new-project <name>
 
 Without the shortcut, run `scripts/new-project.sh ~/Desktop/Projects/<name>` from a checkout of this repo.
 
-The script asks for the GitHub owner and repo name (Enter keeps the folder name), detects the GitHub plan (and asks you to confirm it), then runs Copier for the remaining questions.
+The first question is the setup mode. Every question shows its default in brackets; Enter takes it.
+
+- **Quick** (Enter): asks the GitHub owner (default: your gh login), the repo name (default: the folder name) and what you are building (web, api, worker; default web and api). It detects the GitHub plan (and asks you to confirm it) and the visibility, then uses the defaults for everything else and prints what it chose.
+- **Advanced** (`2`): asks the owner and repo, detects the plan, then Copier asks every other question.
+
+The script checks that the owner exists on GitHub and that the repo name is valid, and asks again if not.
+The defaults: database postgres when you build an api or worker (else none), maintainers = you, PR approvals 0 on the free plan (else 1), Indonesian as the web language, and domains and deploy target "decide later".
+When you know the domains and the server, run `make configure` inside the project: Copier asks every question again with your current answers as defaults. `make doctor` reminds you while deploy is not configured yet.
 The shortcut always runs the latest `main`; pin another version with `PROJECT_TEMPLATE_REF`.
 Updating existing projects later with `make template-update` is planned (plan 6).
 Set `TEMPLATE_SRC` to use another template source; the default is `gh:delta-anugrah/project-template`.
