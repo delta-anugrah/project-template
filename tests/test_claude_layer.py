@@ -70,3 +70,29 @@ def test_gitignore_has_claude_entries(render):
 def test_claude_files_are_template_owned(render):
     owned = (render(answers_set="full") / ".template-owned").read_text().splitlines()
     assert ".claude/settings.json" in owned and ".claude/README.md" in owned
+
+
+def test_claude_owned_markdown_has_managed_header(render):
+    project = render(answers_set="full")
+    owned = (project / ".template-owned").read_text().splitlines()
+    mds = [p for p in owned if p.startswith(".claude/") and p.endswith(".md")]
+    assert ".claude/README.md" in mds
+    for rel in mds:
+        first = (project / rel).read_text().splitlines()[0]
+        assert first == "<!-- managed by project-template: change it upstream -->"
+
+
+def test_settings_allow_has_no_command_running_forms(render):
+    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
+    allow, deny = s["permissions"]["allow"], s["permissions"]["deny"]
+    assert not any(r.startswith("Bash(git fetch *") for r in allow)
+    assert "Bash(git branch *)" not in allow
+    for rule in [
+        "Bash(git fetch *--upload-pack*)",
+        "Bash(git diff *--ext-diff*)",
+        "Bash(git log *--output*)",
+        "Bash(git log *--ext-diff*)",
+        "Bash(git show *--output*)",
+        "Bash(git show *--ext-diff*)",
+    ]:
+        assert rule in deny

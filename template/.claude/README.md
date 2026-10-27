@@ -1,3 +1,5 @@
+<!-- managed by project-template: change it upstream -->
+
 # The Claude layer
 
 This folder sets up Claude Code for this repo. It is a guard rail, not a security boundary: it stops honest mistakes, and a determined person or a clever command can still get around it. Real protection is branch rules, CI and secrets kept out of the repo.
