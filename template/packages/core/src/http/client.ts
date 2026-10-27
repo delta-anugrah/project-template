@@ -84,11 +84,10 @@ function settle(result: Attempt): Response {
 
 type Send = (url: string, init: RequestInit, retries: number) => Promise<Response>;
 
-function createSender(options: HttpClientOptions): Send {
+function createSender(options: HttpClientOptions, breaker: Breaker): Send {
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? realSleep;
   const random = options.random ?? Math.random;
-  const breaker = options.breaker ? createBreaker(options.breaker, options.clock) : NO_BREAKER;
 
   async function attempt(url: string, init: RequestInit): Promise<Attempt> {
     if (!breaker.allow()) throw new AppError("UNAVAILABLE", "the upstream circuit is open");
@@ -120,17 +119,23 @@ function createSender(options: HttpClientOptions): Send {
   return send;
 }
 
+/**
+ * One client per upstream: its breaker protects that upstream.
+ * User-supplied urls skip the breaker, so attacker-chosen hosts cannot open it (SEC-7).
+ */
 export function createHttpClient(options: HttpClientOptions): HttpClient {
-  const send = createSender(options);
+  const breaker = options.breaker ? createBreaker(options.breaker, options.clock) : NO_BREAKER;
+  const send = createSender(options, breaker);
+  const sendUserSupplied = createSender(options, NO_BREAKER);
 
   let pinned: Dispatcher | undefined;
-  async function sendUserSupplied(first: Hop, retries: number): Promise<Response> {
+  async function followUserSupplied(first: Hop, retries: number): Promise<Response> {
     pinned ??= options.dispatcher ?? createPinnedDispatcher(options.resolve);
     let hop = first;
     for (let redirects = 0; ; redirects += 1) {
       await assertPublicUrl(hop.url, options.resolve);
       const init = { ...hop.init, redirect: "manual", dispatcher: pinned } as RequestInit;
-      const response = await send(hop.url, init, retries);
+      const response = await sendUserSupplied(hop.url, init, retries);
       const next = nextHop(response, hop);
       if (!next) return response;
       await response.body?.cancel();
@@ -145,7 +150,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
     async request(url, { idempotent, userSupplied, ...rest } = {}) {
       const init = { ...rest, headers: withRequestId(rest.headers) };
       const retries = isIdempotent({ ...init, idempotent }) ? options.retries : 0;
-      if (userSupplied) return sendUserSupplied({ url, init }, retries);
+      if (userSupplied) return followUserSupplied({ url, init }, retries);
       return send(url, init, retries);
     },
   };

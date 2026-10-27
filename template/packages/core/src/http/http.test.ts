@@ -168,6 +168,22 @@ describe("createHttpClient", () => {
     expect((await http.request("https://example.com/a")).status).toBe(200);
   });
 
+  it("user-supplied failures leave the breaker closed", async () => {
+    const upstream = fakeFetch([500, 500, 500, 200]);
+    const { http } = client({
+      fetchImpl: upstream.fetchImpl,
+      retries: 0,
+      breaker: { failures: 2, resetMs: 5000 },
+      resolve: publicResolve,
+      dispatcher: fakeDispatcher,
+    });
+    for (let i = 0; i < 3; i += 1) {
+      const res = await http.request("https://attacker.example/", { userSupplied: true });
+      expect(res.status).toBe(500);
+    }
+    expect((await http.request("https://api.example.com/")).status).toBe(200);
+  });
+
   it("propagates request id", async () => {
     const upstream = fakeFetch([200]);
     const { http } = client({ fetchImpl: upstream.fetchImpl });
