@@ -14,7 +14,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 | Check | Result |
 | --- | --- |
 | `make lint` | pass |
-| `make test` | pass: 61 |
+| `make test` | pass: 64 |
 | `make test-integration` (Node 26.12.1) | pass: 13 |
 | PR #1 CI | unit + 4 integration jobs green |
 
