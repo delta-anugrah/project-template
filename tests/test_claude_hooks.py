@@ -10,6 +10,10 @@ HOOK_FILES = [
     ".claude/hooks/bash_guard.py",
     ".claude/hooks/test_hooklib.py",
     ".claude/hooks/test_bash_guard.py",
+    ".claude/hooks/file_guard.py",
+    ".claude/hooks/test_file_guard.py",
+    ".claude/hooks/post_edit.py",
+    ".claude/hooks/test_post_edit.py",
 ]
 SUITE = [sys.executable, "-m", "unittest", "discover", "-s", ".claude/hooks"]
 
@@ -19,16 +23,23 @@ def test_rendered_hook_suite_passes(render):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_bash_guard_is_registered(render):
+def _command(name):
+    return {
+        "type": "command",
+        "command": f'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/{name}.py"',
+    }
+
+
+def test_hooks_are_registered(render):
     s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
-    [entry] = s["hooks"]["PreToolUse"]
-    assert entry["matcher"] == "Bash"
-    assert entry["hooks"] == [
-        {
-            "type": "command",
-            "command": 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/bash_guard.py"',
-        }
-    ]
+    pre = {e["matcher"]: e["hooks"] for e in s["hooks"]["PreToolUse"]}
+    assert pre == {
+        "Bash": [_command("bash_guard")],
+        "Edit|Write|MultiEdit|NotebookEdit": [_command("file_guard")],
+    }
+    [post] = s["hooks"]["PostToolUse"]
+    assert post["matcher"] == "Edit|Write|MultiEdit"
+    assert post["hooks"] == [_command("post_edit")]
 
 
 def test_hook_files_start_with_managed_header_and_future_import(render):

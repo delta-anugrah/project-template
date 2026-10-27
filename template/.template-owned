@@ -20,3 +20,7 @@ CONTRIBUTING.md
 .claude/hooks/bash_guard.py
 .claude/hooks/test_hooklib.py
 .claude/hooks/test_bash_guard.py
+.claude/hooks/file_guard.py
+.claude/hooks/test_file_guard.py
+.claude/hooks/post_edit.py
+.claude/hooks/test_post_edit.py
