@@ -40,8 +40,17 @@ function codeFromSqlState(err: unknown): ErrorCode | undefined {
   return undefined;
 }
 
+function isErrorCode(value: unknown): value is ErrorCode {
+  return typeof value === "string" && Object.hasOwn(ERROR_CODES, value);
+}
+
+export function errorCodeOf(err: unknown): ErrorCode {
+  if (isAppError(err)) return isErrorCode(err.code) ? err.code : "INTERNAL";
+  return codeFromSqlState(err) ?? "INTERNAL";
+}
+
 export function toErrorResponse(err: unknown, requestId: string): ErrorResponse {
-  const code: ErrorCode = isAppError(err) ? err.code : (codeFromSqlState(err) ?? "INTERNAL");
+  const code = errorCodeOf(err);
   const fields = isAppError(err) && code === "VALIDATION" ? err.fields : undefined;
   const error = { code, message: SAFE_MESSAGES[code], requestId };
   return {

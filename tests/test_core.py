@@ -63,3 +63,19 @@ def test_core_exports_errors_and_context(render):
     for name in ("AppError", "toErrorResponse", "runWithContext", "ERROR_CODES"):
         assert name in index
     assert "fastify" not in (core / "errors/mapper.ts").read_text().lower()
+
+
+def test_core_exports_the_logger_with_pinned_pino(render):
+    core = render(answers_set="web-only") / "packages/core"
+    index = (core / "src/index.ts").read_text()
+    for name in ("createLogger", "serializeError", "REDACT_PATHS"):
+        assert name in index
+    assert re.search(r'"pino": "\d+\.\d+\.\d+"', (core / "package.json").read_text())
+
+
+def test_prod2_names_the_grafana_log_fields(render):
+    text = (render(answers_set="full") / "docs/CODING-STANDARD.md").read_text()
+    row = next(line for line in text.splitlines() if line.startswith("| PROD-2 |"))
+    for field in ("`project`", "`env`", "`release`", "`source`", "`at`", "`errorCode`"):
+        assert field in row
+    assert "`service`" not in row and "`version`" not in row

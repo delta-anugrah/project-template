@@ -70,6 +70,17 @@ describe("errors", () => {
     expect("fields" in toErrorResponse(err, "r").body.error).toBe(false);
   });
 
+  it("an AppError with an unknown code falls back to INTERNAL", () => {
+    const fake = { [Symbol.for(`${PROJECT}.AppError`)]: true, code: "TEAPOT", message: "canary-9" };
+    const res = toErrorResponse(fake, "r1");
+    expect(res.status).toBe(500);
+    expect(res.body.error).toEqual({
+      code: "INTERNAL",
+      message: "Something went wrong.",
+      requestId: "r1",
+    });
+  });
+
   it("keeps the cause", () => {
     const cause = new Error("root");
     expect(new AppError("INTERNAL", "x", { cause }).cause).toBe(cause);
