@@ -79,3 +79,18 @@ def test_prod2_names_the_grafana_log_fields(render):
     for field in ("`project`", "`env`", "`release`", "`source`", "`at`", "`errorCode`"):
         assert field in row
     assert "`service`" not in row and "`version`" not in row
+
+
+def test_core_exports_the_http_client(render):
+    core = render(answers_set="web-only") / "packages/core/src"
+    index = (core / "index.ts").read_text()
+    for name in ("createHttpClient", "assertPublicUrl"):
+        assert name in index
+    for module in ("client.ts", "breaker.ts", "ssrf.ts"):
+        assert "fastify" not in (core / "http" / module).read_text().lower()
+
+
+def test_eslint_bans_bare_fetch_in_the_api(render):
+    eslint = (render(answers_set="full") / "packages/tooling/eslint.mjs").read_text()
+    assert 'API_FILES = ["apps/api/**/*.ts"]' in eslint
+    assert '"no-restricted-globals": ["error", { name: "fetch"' in eslint

@@ -48,3 +48,21 @@ describe("baseConfig clock and env bans", () => {
     expect(await severity("packages/core/src/config/load.ts", "no-restricted-properties")).toBe(0);
   });
 });
+
+describe("baseConfig fetch ban", () => {
+  it("bans bare fetch in apps/api except tests", async () => {
+    expect(await severity("apps/api/src/x.ts", "no-restricted-globals")).toBe(2);
+    expect(await severity("apps/api/src/x.test.ts", "no-restricted-globals")).toBeUndefined();
+    expect(
+      await severity("packages/core/src/http/client.ts", "no-restricted-globals"),
+    ).toBeUndefined();
+  });
+  it("keeps the process.env ban next to the globalThis.fetch ban in apps/api", async () => {
+    const config = await configFor("apps/api/src/x.ts");
+    expect(config.rules?.["no-restricted-properties"]).toMatchObject([
+      2,
+      { object: "process" },
+      { object: "globalThis" },
+    ]);
+  });
+});

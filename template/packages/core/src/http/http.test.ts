@@ -1,0 +1,215 @@
+// managed by project-template: change it upstream
+import { describe, expect, it } from "vitest";
+import type { Clock } from "../clock.js";
+import { runWithContext } from "../context.js";
+import { isAppError } from "../errors/app-error.js";
+import { createHttpClient, type HttpClientOptions } from "./client.js";
+import { assertPublicUrl } from "./ssrf.js";
+
+type Call = { url: string; init: RequestInit };
+
+function manualClock(start = 0): Clock & { advance(ms: number): void } {
+  let ms = start;
+  return { now: () => new Date(ms), advance: (step) => void (ms += step) };
+}
+
+function fakeFetch(statuses: number[]) {
+  const calls: Call[] = [];
+  const fetchImpl = (url: string, init: RequestInit = {}) => {
+    calls.push({ url, init });
+    const status = statuses[Math.min(calls.length, statuses.length) - 1] ?? 200;
+    return Promise.resolve(new Response(null, { status }));
+  };
+  return { calls, fetchImpl: fetchImpl as unknown as typeof fetch };
+}
+
+function client(overrides: Partial<HttpClientOptions> & Pick<HttpClientOptions, "fetchImpl">) {
+  const delays: number[] = [];
+  const http = createHttpClient({
+    timeoutMs: 1000,
+    retries: 2,
+    clock: manualClock(),
+    sleep: (ms) => {
+      delays.push(ms);
+      return Promise.resolve();
+    },
+    random: () => 0.5,
+    ...overrides,
+  });
+  return { http, delays };
+}
+
+async function rejection(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a rejection");
+}
+
+describe("createHttpClient", () => {
+  it("times out", async () => {
+    const hanging = ((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      })) as unknown as typeof fetch;
+    const { http } = client({ fetchImpl: hanging, timeoutMs: 10, retries: 0 });
+    const error = await rejection(http.request("https://example.com/slow"));
+    expect(isAppError(error) && error.code).toBe("UNAVAILABLE");
+  });
+
+  it("retries GET with jitter but never POST", async () => {
+    const get = fakeFetch([503, 503, 200]);
+    const { http, delays } = client({ fetchImpl: get.fetchImpl });
+    const res = await http.request("https://example.com/a");
+    expect(res.status).toBe(200);
+    expect(get.calls).toHaveLength(3);
+    expect(delays).toEqual([50, 100]);
+
+    const post = fakeFetch([503, 200]);
+    const { http: poster } = client({ fetchImpl: post.fetchImpl });
+    const posted = await poster.request("https://example.com/a", { method: "POST" });
+    expect(posted.status).toBe(503);
+    expect(post.calls).toHaveLength(1);
+  });
+
+  it("retries a POST marked idempotent and stops after the retry budget", async () => {
+    const post = fakeFetch([503]);
+    const { http } = client({ fetchImpl: post.fetchImpl });
+    const res = await http.request("https://example.com/a", { method: "POST", idempotent: true });
+    expect(res.status).toBe(503);
+    expect(post.calls).toHaveLength(3);
+  });
+
+  it("does not retry a 4xx", async () => {
+    const get = fakeFetch([404]);
+    const { http } = client({ fetchImpl: get.fetchImpl });
+    expect((await http.request("https://example.com/a")).status).toBe(404);
+    expect(get.calls).toHaveLength(1);
+  });
+
+  it("breaker opens after N failures and half-opens after reset", async () => {
+    const clock = manualClock();
+    const upstream = fakeFetch([500, 500, 200]);
+    const { http } = client({
+      fetchImpl: upstream.fetchImpl,
+      retries: 0,
+      clock,
+      breaker: { failures: 2, resetMs: 5000 },
+    });
+    await http.request("https://example.com/a");
+    await http.request("https://example.com/a");
+    const open = await rejection(http.request("https://example.com/a"));
+    expect(isAppError(open) && open.code).toBe("UNAVAILABLE");
+    expect(upstream.calls).toHaveLength(2);
+
+    clock.advance(5000);
+    expect((await http.request("https://example.com/a")).status).toBe(200);
+    expect((await http.request("https://example.com/a")).status).toBe(200);
+    expect(upstream.calls).toHaveLength(4);
+  });
+
+  it("a failed half-open trial opens the breaker again", async () => {
+    const clock = manualClock();
+    const upstream = fakeFetch([500]);
+    const { http } = client({
+      fetchImpl: upstream.fetchImpl,
+      retries: 0,
+      clock,
+      breaker: { failures: 1, resetMs: 1000 },
+    });
+    await http.request("https://example.com/a");
+    clock.advance(1000);
+    await http.request("https://example.com/a");
+    const open = await rejection(http.request("https://example.com/a"));
+    expect(isAppError(open) && open.code).toBe("UNAVAILABLE");
+    expect(upstream.calls).toHaveLength(2);
+  });
+
+  it("a trial aborted by the caller does not keep the breaker shut", async () => {
+    const clock = manualClock();
+    const upstream = fakeFetch([500, 200]);
+    let abortNext = false;
+    const fetchImpl = ((url: string, init: RequestInit) =>
+      abortNext
+        ? Promise.reject(new Error("aborted by caller"))
+        : upstream.fetchImpl(url, init)) as unknown as typeof fetch;
+    const { http } = client({
+      fetchImpl,
+      retries: 0,
+      clock,
+      breaker: { failures: 1, resetMs: 1000 },
+    });
+    await http.request("https://example.com/a");
+    clock.advance(1000);
+    abortNext = true;
+    const controller = new AbortController();
+    controller.abort();
+    await rejection(http.request("https://example.com/a", { signal: controller.signal }));
+    abortNext = false;
+    clock.advance(1000);
+    expect((await http.request("https://example.com/a")).status).toBe(200);
+  });
+
+  it("propagates request id", async () => {
+    const upstream = fakeFetch([200]);
+    const { http } = client({ fetchImpl: upstream.fetchImpl });
+    await runWithContext({ requestId: "req-123" }, () => http.request("https://example.com/a"));
+    expect(new Headers(upstream.calls[0]?.init.headers).get("x-request-id")).toBe("req-123");
+  });
+
+  it("checks user-supplied urls before fetching", async () => {
+    const upstream = fakeFetch([200]);
+    const { http } = client({ fetchImpl: upstream.fetchImpl });
+    const error = await rejection(
+      http.request("http://169.254.169.254/latest/meta-data", { userSupplied: true }),
+    );
+    expect(isAppError(error) && error.code).toBe("VALIDATION");
+    expect(upstream.calls).toHaveLength(0);
+  });
+});
+
+describe("assertPublicUrl", () => {
+  const publicDns = () => Promise.resolve(["93.184.216.34"]);
+
+  it("blocks 169.254.169.254 and 10.0.0.1 and file urls", async () => {
+    for (const url of [
+      "http://169.254.169.254/latest/meta-data",
+      "http://10.0.0.1/",
+      "file:///etc/passwd",
+    ]) {
+      const error = await rejection(assertPublicUrl(url, publicDns));
+      expect(isAppError(error) && error.code).toBe("VALIDATION");
+    }
+  });
+
+  it("blocks loopback, private and link-local addresses in every spelling", async () => {
+    for (const url of [
+      "http://127.0.0.1/",
+      "http://0x7f.1/",
+      "http://localhost/",
+      "http://192.168.1.1/",
+      "http://172.16.0.1/",
+      "http://[::1]/",
+      "http://[fe80::1]/",
+      "http://[fd00:ec2::254]/",
+      "http://[::ffff:10.0.0.1]/",
+      "http://[::ffff:a9fe:a9fe]/",
+      "ftp://example.com/",
+      "not a url",
+    ]) {
+      await expect(assertPublicUrl(url, () => Promise.resolve(["127.0.0.1"]))).rejects.toThrow();
+    }
+  });
+
+  it("blocks a hostname that resolves to a private address", async () => {
+    const resolve = () => Promise.resolve(["93.184.216.34", "10.1.2.3"]);
+    await expect(assertPublicUrl("https://internal.example.com/", resolve)).rejects.toThrow();
+  });
+
+  it("allows a public address", async () => {
+    await expect(assertPublicUrl("https://example.com/x", publicDns)).resolves.toBeUndefined();
+    await expect(assertPublicUrl("https://93.184.216.34/", publicDns)).resolves.toBeUndefined();
+  });
+});

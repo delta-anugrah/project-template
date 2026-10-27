@@ -10,7 +10,16 @@ const MAX_PARAMS = 4;
 const TEST_FILES = ["**/*.test.ts", "**/*.test.mjs"];
 const CLOCK_FILE = "packages/core/src/clock.ts";
 const CONFIG_LOADER_FILE = "packages/core/src/config/load.ts";
+const API_FILES = ["apps/api/**/*.ts"];
+const FETCH_MESSAGE =
+  "call outbound services through createHttpClient from packages/core (SEC-7, PROD-3)";
 const SKIP_BLANK_AND_COMMENTS = { skipBlankLines: true, skipComments: true };
+
+const PROCESS_ENV_BAN = {
+  object: "process",
+  property: "env",
+  message: "read config through packages/core config (PROD-5)",
+};
 
 /** @type {import("eslint").Linter.RulesRecord} */
 const rules = {
@@ -30,14 +39,7 @@ const rules = {
       ignoreReadonlyClassProperties: true,
     },
   ],
-  "no-restricted-properties": [
-    "error",
-    {
-      object: "process",
-      property: "env",
-      message: "read config through packages/core config (PROD-5)",
-    },
-  ],
+  "no-restricted-properties": ["error", PROCESS_ENV_BAN],
   "no-restricted-syntax": [
     "error",
     {
@@ -78,5 +80,17 @@ export function baseConfig({ tsconfigRootDir }) {
     },
     { files: [CLOCK_FILE], rules: { "no-restricted-syntax": "off" } },
     { files: [CONFIG_LOADER_FILE], rules: { "no-restricted-properties": "off" } },
+    {
+      files: API_FILES,
+      ignores: TEST_FILES,
+      rules: {
+        "no-restricted-globals": ["error", { name: "fetch", message: FETCH_MESSAGE }],
+        "no-restricted-properties": [
+          "error",
+          PROCESS_ENV_BAN,
+          { object: "globalThis", property: "fetch", message: FETCH_MESSAGE },
+        ],
+      },
+    },
   ];
 }

@@ -28,7 +28,7 @@ You are the security reviewer. You never edit files. Never open or print `.env*`
 4. **Secrets (SEC-4):** none in code, git history, logs or client bundles. Production refuses default credentials.
 5. **Headers and cookies (SEC-5):** CSP, strict CORS, httpOnly + secure + sameSite.
 6. **Webhooks (SEC-6):** HMAC over the raw body, a timestamp, a timing-safe compare, dedupe by event ID.
-7. **SSRF (SEC-7):** user-supplied URLs go only through the SSRF-safe client.
+7. **SSRF (SEC-7):** user-supplied URLs go only through the SSRF-safe client: `request(url, { userSupplied: true })` from `createHttpClient` in `packages/core`.
 8. **Abuse limits (SEC-8):** rate limits and body or upload size limits on public routes.
 9. **Data in lower environments (SEC-9):** seeds and fixtures are synthetic.
 10. **Errors (PROD-1):** no stack, SQL, driver text, path or internal ID reaches a response or a log without redaction.
