@@ -8,6 +8,8 @@ const MAX_LINES_PER_FUNCTION = 50;
 const MAX_COMPLEXITY = 10;
 const MAX_PARAMS = 4;
 const TEST_FILES = ["**/*.test.ts", "**/*.test.mjs"];
+const CLOCK_FILE = "packages/core/src/clock.ts";
+const CONFIG_LOADER_FILE = "packages/core/src/config/load.ts";
 const SKIP_BLANK_AND_COMMENTS = { skipBlankLines: true, skipComments: true };
 
 /** @type {import("eslint").Linter.RulesRecord} */
@@ -36,6 +38,17 @@ const rules = {
       message: "read config through packages/core config (PROD-5)",
     },
   ],
+  "no-restricted-syntax": [
+    "error",
+    {
+      selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+      message: "inject the Clock from packages/core (DATA-5)",
+    },
+    {
+      selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']",
+      message: "inject the Clock from packages/core (DATA-5)",
+    },
+  ],
   "@eslint-community/eslint-comments/require-description": "error",
   "max-lines": ["error", { max: MAX_LINES, ...SKIP_BLANK_AND_COMMENTS }],
   "max-lines-per-function": ["error", { max: MAX_LINES_PER_FUNCTION, ...SKIP_BLANK_AND_COMMENTS }],
@@ -57,7 +70,13 @@ export function baseConfig({ tsconfigRootDir }) {
     },
     {
       files: TEST_FILES,
-      rules: { "@typescript-eslint/no-magic-numbers": "off", "max-lines-per-function": "off" },
+      rules: {
+        "@typescript-eslint/no-magic-numbers": "off",
+        "max-lines-per-function": "off",
+        "no-restricted-syntax": "off",
+      },
     },
+    { files: [CLOCK_FILE], rules: { "no-restricted-syntax": "off" } },
+    { files: [CONFIG_LOADER_FILE], rules: { "no-restricted-properties": "off" } },
   ];
 }

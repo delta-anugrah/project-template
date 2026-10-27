@@ -12,4 +12,6 @@
 6. Run `make check` to run every check.
 7. Open Claude Code in the repo and say "kickoff" for the first session.
 
+Every env var is listed in `.env.example` with a safe placeholder. Config is read and checked only in `packages/core/src/config/load.ts`, against the schema in `packages/core/src/config/schema.ts`; `make check` fails if the two lists differ.
+
 Run `make configure` to change your answers later, for example when you know the domains and the deploy server.

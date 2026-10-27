@@ -36,6 +36,7 @@ class AllowedTest(unittest.TestCase):
             "git branch --show-current",
             "gh api -X GET /repos/o/r/pulls",
             "make check test",
+            "make check-env-example",
             "uniq -c a",
             "pnpm exec tsc --noEmit",
             "pnpm exec playwright test",

@@ -23,6 +23,11 @@ def test_worker_requires_postgres(render):
         render({"components": ["worker"], "database": "none"}, answers_set="full")
 
 
+def test_api_requires_postgres(render):
+    with pytest.raises(Exception, match="api needs postgres"):
+        render({"components": ["api"], "database": "none"}, answers_set="full")
+
+
 def test_components_cannot_be_empty(render):
     with pytest.raises(Exception, match="at least one component"):
         render({"components": []}, answers_set="full")

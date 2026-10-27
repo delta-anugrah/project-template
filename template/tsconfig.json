@@ -6,6 +6,7 @@
     "noEmit": true,
     "allowJs": true,
     "checkJs": true,
+    "allowImportingTsExtensions": true,
     "types": ["node"]
   },
   "include": ["*.ts", "*.mjs", "packages/tooling/*.mjs", "scripts/**/*"],

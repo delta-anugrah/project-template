@@ -1,0 +1,57 @@
+import re
+
+import pytest
+
+DB_KEYS = {"DATABASE_URL", "MIGRATOR_DATABASE_URL"}
+API_KEYS = {"API_PORT", "API_CORS_ORIGINS", "API_BODY_LIMIT_BYTES", "AUTH_DEV_SESSIONS"}
+BASE_KEYS = {"APP_ENV", "APP_VERSION", "GIT_SHA", "LOG_LEVEL"}
+
+
+def env_example_keys(project):
+    text = (project / ".env.example").read_text()
+    return set(re.findall(r"^([A-Z][A-Z0-9_]*)=", text, re.MULTILINE))
+
+
+def test_core_renders_without_db(render):
+    project = render(answers_set="web-only")
+    core = project / "packages/core/src"
+    assert not (core / "db").exists()
+    index = (core / "index.ts").read_text()
+    assert "./db" not in index and "Database" not in index
+
+
+@pytest.mark.parametrize(
+    ("answers_set", "expected"),
+    [
+        ("full", BASE_KEYS | DB_KEYS | API_KEYS),
+        ("api-only", BASE_KEYS | DB_KEYS | API_KEYS),
+        ("web-only", BASE_KEYS),
+    ],
+)
+def test_env_example_keys_follow_answers(render, answers_set, expected):
+    assert env_example_keys(render(answers_set=answers_set)) == expected
+
+
+def test_env_example_secrets_are_placeholders(render):
+    text = (render(answers_set="full") / ".env.example").read_text()
+    assert "DATABASE_URL=postgres://app:change-me@localhost:5432/demo-shop" in text
+
+
+def test_project_constant_uses_slug(render):
+    project = render(answers_set="full")
+    text = (project / "packages/core/src/config/project.ts").read_text()
+    assert 'export const PROJECT = "demo-shop";' in text
+
+
+def test_schema_keys_follow_answers(render):
+    web = (
+        render(answers_set="web-only") / "packages/core/src/config/schema.ts"
+    ).read_text()
+    assert "DATABASE_URL" not in web and "API_PORT" not in web
+
+
+def test_check_runs_env_example_check(render):
+    makefile = (render(answers_set="full") / "Makefile").read_text()
+    assert "node scripts/check-env-example.mjs" in makefile
+    check = re.search(r"^check:(.*)##", makefile, re.MULTILINE).group(1).split()
+    assert "check-env-example" in check

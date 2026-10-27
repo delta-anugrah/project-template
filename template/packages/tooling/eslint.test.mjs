@@ -1,4 +1,5 @@
 // managed by project-template: change it upstream
+import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 import { baseConfig } from "./eslint.mjs";
 
@@ -16,5 +17,34 @@ describe("baseConfig size and complexity limits", () => {
   it("caps file and function length", () => {
     expect(rules["max-lines"]).toMatchObject(["error", { max: 300 }]);
     expect(rules["max-lines-per-function"]).toMatchObject(["error", { max: 50 }]);
+  });
+});
+
+const eslint = new ESLint({
+  overrideConfigFile: true,
+  overrideConfig: baseConfig({ tsconfigRootDir: process.cwd() }),
+});
+
+/** @param {string} file @returns {Promise<import("eslint").Linter.Config>} */
+function configFor(file) {
+  return eslint.calculateConfigForFile(file);
+}
+
+/** @param {string} file @param {string} rule */
+async function severity(file, rule) {
+  const config = await configFor(file);
+  const entry = config.rules?.[rule];
+  return Array.isArray(entry) ? entry[0] : entry;
+}
+
+describe("baseConfig clock and env bans", () => {
+  it("bans the system clock outside clock.ts and tests", async () => {
+    expect(await severity("apps/api/src/orders.ts", "no-restricted-syntax")).toBe(2);
+    expect(await severity("packages/core/src/clock.ts", "no-restricted-syntax")).toBe(0);
+    expect(await severity("apps/api/src/orders.test.ts", "no-restricted-syntax")).toBe(0);
+  });
+  it("allows process.env only in config/load.ts", async () => {
+    expect(await severity("apps/api/src/main.ts", "no-restricted-properties")).toBe(2);
+    expect(await severity("packages/core/src/config/load.ts", "no-restricted-properties")).toBe(0);
   });
 });

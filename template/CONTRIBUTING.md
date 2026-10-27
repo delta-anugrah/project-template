@@ -6,7 +6,7 @@
 
 1. Run `make doctor` and fix what it reports.
 2. Run `make setup` to install dependencies.
-3. Run `make check` before every PR. It runs formatting, lint, types, tests, duplication, docs, comment, workflow policy and Claude layer checks. CI also runs `make lint-workflows` (needs Docker).
+3. Run `make check` before every PR. It runs formatting, lint, types, tests, duplication, docs, comment, workflow policy, `.env.example` and Claude layer checks. CI also runs `make lint-workflows` (needs Docker).
 
 Run `make configure` to change the project answers (domains, deploy target and the rest) when they change. Run `make help` to see every target.
 

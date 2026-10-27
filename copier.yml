@@ -52,6 +52,8 @@ database:
   validator: >-
     {% if 'worker' in components and database != 'postgres' %}
     The worker needs postgres, choose database postgres
+    {% elif 'api' in components and database != 'postgres' %}
+    The api needs postgres, choose database postgres
     {% endif %}
 
 github_owner:
