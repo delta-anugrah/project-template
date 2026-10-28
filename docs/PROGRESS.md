@@ -29,7 +29,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - Nothing yet; push and PR come at Task 13.
 
 **4. Next**
-- Plan 3 Task 11: OpenAPI, Postman collection and coverage thresholds.
+- Plan 3 Task 11: OpenAPI, Postman, coverage gates and CI.
 
 ## 2026-10-27 · docs · Alerts and the `infra` server split in spec and roadmap (PR #7)
 
