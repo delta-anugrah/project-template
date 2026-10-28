@@ -25,5 +25,5 @@ Run `make configure` to change your answers later, for example when you know the
 
 ## API
 
-Run `make dev` to start the local Postgres and the api in watch mode (`API_PORT`, default 3000). `GET /health` answers once it runs. `docs/api.md` covers the error shape, request IDs, logs, health and security settings.
+Run `make dev` to start the local Postgres and the api in watch mode (`API_PORT`, default 3000). `GET /health` answers once it runs. `docs/api.md` covers the error shape, request IDs, logs, health and security settings. `apps/api/src/modules/orders/` is the example module (create with `Idempotency-Key`, a tenant-scoped get, a cursor-paginated list); copy its shape for new modules, and `docs/api.md` explains it.
 {%- endif %}

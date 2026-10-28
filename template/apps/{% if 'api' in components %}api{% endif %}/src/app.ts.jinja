@@ -46,7 +46,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerSessionResolution(app, sessions);
   registerErrorHandling(app, logger);
   healthRoutes(app, { release: config.release, db });
-  ordersRoutes(app, { db, clock });
+  ordersRoutes(app, { db, clock, logger });
   if (config.APP_ENV === "test") errorLeakRoutes(app, db);
   return app;
 }

@@ -1,34 +1,11 @@
 import { errorEnvelopeSchema, orderPageSchema, orderSchema } from "@{{ project_slug }}/contracts";
-import {
-  createDatabase,
-  createLogger,
-  loadProcessConfig,
-  newId,
-  systemClock,
-} from "@{{ project_slug }}/core";
+import { newId } from "@{{ project_slug }}/core";
 import { afterAll, describe, expect, it } from "vitest";
-import { buildApp } from "../../app.js";
-import { devSessionResolver } from "../../auth/session.js";
+import { buildTestApp } from "../../testing/test-app.js";
 
-const config = loadProcessConfig();
-const logger = createLogger({ config, source: "api", destination: { write: () => undefined } });
-const db = createDatabase(config.DATABASE_URL, {
-  onPoolError: (error) => {
-    throw error;
-  },
-});
-const app = await buildApp({
-  config,
-  logger,
-  db,
-  clock: systemClock,
-  sessions: devSessionResolver(),
-});
+const { app, close } = await buildTestApp();
 
-afterAll(async () => {
-  await app.close();
-  await db.destroy();
-});
+afterAll(close);
 
 function as(tenant: string): Record<string, string> {
   return {

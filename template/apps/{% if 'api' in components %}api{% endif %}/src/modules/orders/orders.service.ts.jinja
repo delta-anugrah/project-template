@@ -12,6 +12,7 @@ import {
   type Clock,
   type DB,
   type IdempotencyStore,
+  type Logger,
   type OutboxEvent,
 } from "@{{ project_slug }}/core";
 import type { Kysely, Transaction } from "kysely";
@@ -37,8 +38,12 @@ export type CreateOrderResult = { status: typeof CREATED; body: Order; replayed:
 export type OrderListQuery = { tenantId: string; after: Cursor | null; limit: number };
 export type OrderList = { items: Order[]; next: Cursor | null };
 
+/** What the module needs from the composition root. */
+export type OrdersDeps = { db: Kysely<DB>; clock: Clock; logger: Logger };
+
 export type OrdersServiceDeps = {
   clock: Clock;
+  logger: Pick<Logger, "error">;
   repository: OrdersRepository;
   idempotency: IdempotencyStore;
   transaction: <T>(fn: (trx: Transaction<DB>) => Promise<T>) => Promise<T>;
@@ -139,8 +144,20 @@ async function create(
     return { status: CREATED, body: await insertOrder(deps, command, scope), replayed: false };
   } catch (error) {
     // Nothing was stored (the transaction rolled back), so free the key instead of locking it for 24 hours.
-    await deps.idempotency.release(command.idempotencyKey, scope);
+    await releaseKey(deps, command.idempotencyKey, scope);
     throw error;
+  }
+}
+
+/** A failed release is logged, never thrown, so the caller still gets the error that caused it. */
+async function releaseKey(deps: OrdersServiceDeps, key: string, scope: string): Promise<void> {
+  try {
+    await deps.idempotency.release(key, scope);
+  } catch (err) {
+    deps.logger.error(
+      { err, scope },
+      "idempotency key release failed; it stays locked until it expires",
+    );
   }
 }
 
@@ -167,9 +184,10 @@ export function createOrdersService(deps: OrdersServiceDeps): OrdersService {
 }
 
 /** The service wired to the real database, idempotency store, outbox and audit log. */
-export function ordersService(db: Kysely<DB>, clock: Clock): OrdersService {
+export function ordersService({ db, clock, logger }: OrdersDeps): OrdersService {
   return createOrdersService({
     clock,
+    logger,
     repository: createOrdersRepository(db),
     idempotency: createIdempotencyStore(db, clock),
     transaction: (fn) => withTransaction(db, fn),

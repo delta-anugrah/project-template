@@ -5,14 +5,12 @@ import {
   orderParamsSchema,
   orderSchema,
 } from "@{{ project_slug }}/contracts";
-import type { Clock, DB } from "@{{ project_slug }}/core";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
-import type { Kysely } from "kysely";
 import { z } from "zod";
 import { sessionOf } from "../../auth/permit.js";
 import type { RoutePolicy } from "../../auth/policy.js";
-import { ordersController } from "./orders.controller.js";
+import { ordersController, type OrdersDeps } from "./orders.controller.js";
 import {
   CREATED,
   IDEMPOTENCY_KEY_HEADER,
@@ -29,8 +27,8 @@ const createHeaders = z.object({
   [IDEMPOTENCY_KEY_HEADER]: z.string().max(IDEMPOTENCY_KEY_MAX_LENGTH).regex(NOT_BLANK),
 });
 
-export function ordersRoutes(app: FastifyInstance, deps: { db: Kysely<DB>; clock: Clock }): void {
-  const controller = ordersController(deps.db, deps.clock);
+export function ordersRoutes(app: FastifyInstance, deps: OrdersDeps): void {
+  const controller = ordersController(deps);
   const routes = app.withTypeProvider<ZodTypeProvider>();
   routes.post(
     "/orders",

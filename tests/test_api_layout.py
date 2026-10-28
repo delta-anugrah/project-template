@@ -38,6 +38,7 @@ API_PATHS = (
     "apps/api/src/plugins/shutdown.ts",
     "apps/api/src/health/health.routes.ts",
     "apps/api/src/testing/error-leak.routes.ts",
+    "apps/api/src/testing/test-app.ts",
     "apps/api/src/app.int.test.ts",
     "apps/api/src/error-leak.int.test.ts",
     "apps/api/src/pagination.ts",
@@ -254,7 +255,7 @@ def test_lockfile_is_not_scanned_for_duplicates(render):
 def test_orders_routes_declare_their_permissions(render):
     project = render(answers_set="full")
     app = (project / "apps/api/src/app.ts").read_text()
-    assert "ordersRoutes(app, { db, clock });" in app
+    assert "ordersRoutes(app, { db, clock, logger });" in app
     constants = (project / ORDERS / "orders.constants.ts").read_text()
     for permission in ('"orders:create"', '"orders:read"'):
         assert permission in constants, permission
@@ -280,7 +281,8 @@ def test_orders_create_begins_before_the_transaction_and_releases_on_failure(ren
     ):
         assert step in service, step
     catch = service[service.index("} catch (error) {") :]
-    assert catch.index("idempotency.release(") < catch.index("throw error;")
+    assert catch.index("releaseKey(deps") < catch.index("throw error;")
+    assert "await deps.idempotency.release(key, scope);" in service
     assert (
         '"IDEMPOTENCY_IN_PROGRESS"' in service and '"IDEMPOTENCY_MISMATCH"' in service
     )
@@ -327,3 +329,21 @@ def test_postgres_without_api_has_no_orders_table(render):
     assert "orders" not in schema
     assert "    ('20261027000000');" in schema
     assert "Orders" not in (worker / "packages/core/src/db/schema.gen.ts").read_text()
+
+
+def test_orders_int_tests_share_the_test_app(render):
+    project = render(answers_set="full")
+    helper = (project / "apps/api/src/testing/test-app.ts").read_text()
+    assert "export async function buildTestApp(" in helper
+    assert "devSessionResolver()" in helper
+    for name in ORDERS_FILES:
+        if name.endswith(".int.test.ts"):
+            test = (project / ORDERS / name).read_text()
+            assert "await buildTestApp(" in test, name
+            assert "createDatabase(" not in test, name
+
+
+def test_orders_release_failure_is_logged_not_thrown(render):
+    service = (render(answers_set="full") / ORDERS / "orders.service.ts").read_text()
+    release = service[service.index("async function releaseKey(") :]
+    assert "} catch (err) {" in release and "deps.logger.error(" in release

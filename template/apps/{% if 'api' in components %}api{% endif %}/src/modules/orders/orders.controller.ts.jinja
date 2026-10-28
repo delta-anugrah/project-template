@@ -1,9 +1,14 @@
 import type { CreateOrder, ListOrdersQuery, Order, OrderPage } from "@{{ project_slug }}/contracts";
-import type { Clock, DB } from "@{{ project_slug }}/core";
-import type { Kysely } from "kysely";
 import type { Session } from "../../auth/session.js";
 import { decodeCursor, encodeCursor } from "../../pagination.js";
-import { ordersService, type CreateOrderResult, type OrdersService } from "./orders.service.js";
+import {
+  ordersService,
+  type CreateOrderResult,
+  type OrdersDeps,
+  type OrdersService,
+} from "./orders.service.js";
+
+export type { OrdersDeps } from "./orders.service.js";
 
 export type OrdersController = {
   create(session: Session, idempotencyKey: string, input: CreateOrder): Promise<CreateOrderResult>;
@@ -29,6 +34,6 @@ export function createOrdersController(service: OrdersService): OrdersController
   };
 }
 
-export function ordersController(db: Kysely<DB>, clock: Clock): OrdersController {
-  return createOrdersController(ordersService(db, clock));
+export function ordersController(deps: OrdersDeps): OrdersController {
+  return createOrdersController(ordersService(deps));
 }

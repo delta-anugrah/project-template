@@ -67,8 +67,10 @@ function serviceWith(overrides: Partial<OrdersServiceDeps> = {}) {
   const idempotency = fakeIdempotency();
   const events: OutboxEvent[] = [];
   const audits: AuditEntry[] = [];
+  const logged: unknown[] = [];
   const deps: OrdersServiceDeps = {
     clock: fixedClock(NOW),
+    logger: { error: (fields: unknown) => void logged.push(fields) },
     repository: repo.repository,
     idempotency: idempotency.store,
     transaction: (fn) => fn(TRX),
@@ -82,7 +84,7 @@ function serviceWith(overrides: Partial<OrdersServiceDeps> = {}) {
     },
     ...overrides,
   };
-  return { service: createOrdersService(deps), repo, idempotency, events, audits };
+  return { service: createOrdersService(deps), repo, idempotency, events, audits, logged };
 }
 
 function record(id: string, createdAt: string): OrderRecord {
@@ -197,6 +199,18 @@ describe("orders service", () => {
     });
     await expect(service.create({ actor, idempotencyKey: "k1", input })).rejects.toBe(boom);
     expect(idempotency.calls.at(-1)).toBe(`release k1 ${createScope("tenant-1")}`);
+  });
+
+  it("a failed release is logged and the original error still reaches the caller", async () => {
+    const boom = new Error("audit down");
+    const releaseFailure = new Error("db gone");
+    const store = fakeIdempotency().store;
+    const { service, logged } = serviceWith({
+      idempotency: { ...store, release: () => Promise.reject(releaseFailure) },
+      writeAudit: () => Promise.reject(boom),
+    });
+    await expect(service.create({ actor, idempotencyKey: "k1", input })).rejects.toBe(boom);
+    expect(logged).toEqual([{ err: releaseFailure, scope: createScope("tenant-1") }]);
   });
 
   it("get is NOT_FOUND for another tenant's order", async () => {
