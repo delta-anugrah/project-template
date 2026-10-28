@@ -190,3 +190,16 @@ def test_config_refuses_dev_sessions_outside_local_and_test(render):
     assert "staging refuses dev sessions" in tests
     assert "local and test allow dev sessions" in tests
 
+
+def test_db_pool_sets_connection_and_statement_timeouts(render):
+    db = render(answers_set="full") / "packages/core/src/db"
+    source = (db / "database.ts").read_text()
+    assert "DEFAULT_CONNECTION_TIMEOUT_MS = 5_000" in source
+    assert "DEFAULT_STATEMENT_TIMEOUT_MS = 15_000" in source
+    assert "connectionTimeoutMillis: opts.connectionTimeoutMs" in source
+    assert "statement_timeout: opts.statementTimeoutMs" in source
+    assert (
+        "sets connection and statement timeouts by default"
+        in (db / "database.test.ts").read_text()
+    )
+    assert "pg_sleep" in (db / "db.int.test.ts").read_text()

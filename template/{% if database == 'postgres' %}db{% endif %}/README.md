@@ -36,7 +36,7 @@ The targets take each variable from the shell or the make command line first, th
 
 ## In code
 
-`createDatabase(url, { onPoolError })` from `packages/core` returns a Kysely instance typed by `schema.gen.ts`. `onPoolError` gets errors of idle pooled connections (a DB restart, a dropped socket); log them there, because without a handler they crash the process. `withTransaction` runs a function in one transaction and joins the caller's transaction when it is given one; `forUpdate` adds `FOR UPDATE` to a select.
+`createDatabase(url, { onPoolError })` from `packages/core` returns a Kysely instance typed by `schema.gen.ts`. `onPoolError` gets errors of idle pooled connections (a DB restart, a dropped socket); log them there, because without a handler they crash the process. The pool waits at most 5 s for a connection (`connectionTimeoutMs`) and Postgres cancels any statement after 15 s (`statementTimeoutMs`, error code `57014`), so a hung database cannot hang the app (PROD-3); pass either option to change it, or run `SET LOCAL statement_timeout` inside a transaction for one long query. `withTransaction` runs a function in one transaction and joins the caller's transaction when it is given one; `forUpdate` adds `FOR UPDATE` to a select.
 
 Three more helpers cover idempotency, the outbox and the audit log. Their writes join the caller's transaction, and outbox and audit rows take the request ID from the request context (null outside a request):
 

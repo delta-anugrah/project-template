@@ -6,7 +6,7 @@ import { createDatabase } from "./database.js";
 import type { DB } from "./schema.gen.js";
 import { withRollback } from "./testing.js";
 import { forUpdate, withTransaction } from "./transaction.js";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 
 const PARALLEL = 2;
 const INCREMENTS = 50;
@@ -18,6 +18,8 @@ const db = createDatabase(config.DATABASE_URL, {
   },
 });
 const AT = new Date("2026-01-01T00:00:00Z");
+const SHORT_STATEMENT_TIMEOUT_MS = 100;
+const QUERY_CANCELED = "57014";
 
 afterAll(() => db.destroy());
 
@@ -80,6 +82,23 @@ describe("db", () => {
     );
     expect(seen).toEqual([{ id }]);
     expect(await outboxRows(id)).toEqual([]);
+  });
+
+  it("the statement timeout cancels a query that runs too long", async () => {
+    const short = createDatabase(config.DATABASE_URL, {
+      max: 1,
+      statementTimeoutMs: SHORT_STATEMENT_TIMEOUT_MS,
+      onPoolError: (error) => {
+        throw error;
+      },
+    });
+    try {
+      await expect(sql`select pg_sleep(2)`.execute(short)).rejects.toMatchObject({
+        code: QUERY_CANCELED,
+      });
+    } finally {
+      await short.destroy();
+    }
   });
 
   it("runs with APP_ENV=test", () => {
