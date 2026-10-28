@@ -2,7 +2,27 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
-## 2026-10-28 · template · Plan 3 Tasks 1-12 and final-review fixes: core, database, api skeleton, route policies, orders example, api docs and coverage, db skills and guard hardening (in progress, no PR yet)
+## 2026-10-28 · release · v0.3.0 tagged (tag v0.3.0)
+
+**1. Result**
+- Plan 3 core, database and api released as `v0.3.0` on `main` (062cf29), after PR #8; `main` and the tag mirrored to the personal repo.
+- Docs: `CHANGELOG.md` (v0.3.0), `docs/TODO.md` (P3 done, P4 now).
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| Template CI on PR #8 (unit + 4 integration jobs) | pass |
+| `make test` | pass: 218 |
+| `make test-integration` | pass: 16 |
+| Merged tree vs. CI-tested PR head | identical |
+
+**3. Needed from dev**
+- [ ] Decide the two open plan 3 owner items in `docs/TODO.md` (template-owned edit guard, env keys and error codes outside `packages/core`).
+
+**4. Next**
+- Plan 4: Worker, web, e2e (`v0.4.0`).
+
+## 2026-10-28 · template · Plan 3 Tasks 1-12 and final-review fixes: core, database, api skeleton, route policies, orders example, api docs and coverage, db skills and guard hardening (PR #8)
 
 **1. Result**
 - `packages/core`: config + `.env.example` check, ids, money, errors and request context, logger with the Grafana error fields, HTTP client with SSRF guard (redirect re-check, pinned DNS), Kysely, transactions, integration test project; idempotency store (`begin`/`complete`/`release`, 24h), transactional outbox, append-only audit log.
@@ -33,12 +53,11 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 | `make check` in `.render/full` / web-only / worker+postgres | pass (full 205 unit tests); `make db-check` no drift (Task 11) |
 
 **3. Needed from dev**
-- [ ] Go-ahead to push `feat/plan-3-core-api-db` and open the PR (Task 13 step 4).
 - [ ] Decide on the unmet spec item: `file_guard` asking before template-owned edits (see `docs/TODO.md`).
 - [ ] Decide how projects add env keys and error codes outside template-owned `packages/core` (spec section 4 line 88; see `docs/TODO.md`).
 
 **4. Next**
-- Plan 3 Task 13 step 4: PR, then tag `v0.3.0` after merge (owner go-ahead).
+- Plan 4: Worker, web, e2e (`v0.4.0`).
 
 ## 2026-10-27 · docs · Alerts and the `infra` server split in spec and roadmap (PR #7)
 
