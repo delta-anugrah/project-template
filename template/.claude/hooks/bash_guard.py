@@ -221,8 +221,7 @@ def _substitutions(text: str, depth: int, mask: bool = False) -> str:
     return "".join(out)
 
 
-# Rewrites text so that only what a shell would run (not quoted data or heredoc text) can start a command.
-# With mask, quoted words become "_" (plus "$" when they expand) and a substitution leaves "$", so only expansions stay visible.
+# Keeps only what a shell would run; with mask, quoted words become "_" (or "_$" if they expand) and substitutions "$".
 def expose(text: str, depth: int = 0, mask: bool = False) -> str:
     if depth > 8:
         return text
