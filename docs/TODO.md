@@ -5,7 +5,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 ## Now
 
 - [ ] P3 Core, API, database (`v0.3.0`), including the `new-migration` and `remove-example` skills and the error log fields the `infra` Grafana alert reads
-  - In progress on `feat/plan-3-core-api-db`: Tasks 1-9 done and reviewed (up to 0e4c2fd); next Task 10. Ledger: `.superpowers/sdd/2026-10-27-plan-3-core-api-db/progress.md` (git-ignored, local only).
+  - In progress on `feat/plan-3-core-api-db`: Tasks 1-10 done and reviewed (up to 5130bcd); next Task 11. Ledger: `.superpowers/sdd/2026-10-27-plan-3-core-api-db/progress.md` (git-ignored, local only).
   - Task 12 also takes the security-review guard findings: Grep/Glob in the `file_guard` matcher (`tool_input.path`), secret-name check for paths outside the project, wildcard reader args.
 
 ## Next
