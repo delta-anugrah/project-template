@@ -13,15 +13,18 @@ export type IdempotencyBegin =
   | { kind: "in_progress" }
   | { kind: "mismatch" };
 
+export type IdempotencyResponse = { status: number; body: unknown };
+
 export type IdempotencyStore = {
   begin(key: string, scope: string, requestHash: string): Promise<IdempotencyBegin>;
   complete(
     key: string,
     scope: string,
-    status: number,
-    body: unknown,
+    response: IdempotencyResponse,
     trx: Transaction<DB>,
   ): Promise<void>;
+  /** Frees a key whose request failed, so a retry can begin again; a completed key stays. */
+  release(key: string, scope: string): Promise<void>;
 };
 
 type Claim = { key: string; scope: string; requestHash: string; now: Date };
@@ -57,38 +60,52 @@ function liveRow(db: Kysely<DB>, { key, scope, now }: Claim) {
     .executeTakeFirst();
 }
 
-async function begin(db: Kysely<DB>, attempt: Claim): Promise<IdempotencyBegin> {
+async function begin(db: Kysely<DB>, attempt: Claim, retried = false): Promise<IdempotencyBegin> {
   if (await claim(db, attempt)) return { kind: "new" };
   const row = await liveRow(db, attempt);
-  // Deleted or expired between the claim and the read: claim again.
-  if (row === undefined) return begin(db, attempt);
+  if (row === undefined) {
+    // Released or deleted between the claim and the read: claim once more.
+    if (retried) throw new Error(`idempotency key ${attempt.scope}/${attempt.key} keeps vanishing`);
+    return begin(db, attempt, true);
+  }
   if (row.request_hash !== attempt.requestHash) return { kind: "mismatch" };
   if (row.response_status === null) return { kind: "in_progress" };
   return { kind: "replay", status: row.response_status, body: row.response_body };
 }
 
-// eslint-disable-next-line max-params -- the plan fixes this signature: key, scope, status, body, trx
+type Completion = { key: string; scope: string; response: IdempotencyResponse; now: Date };
+
 async function complete(
-  key: string,
-  scope: string,
-  status: number,
-  body: unknown,
   trx: Transaction<DB>,
+  { key, scope, response, now }: Completion,
 ): Promise<void> {
   const result = await trx
     .updateTable("idempotency_keys")
-    .set({ response_status: status, response_body: toJson(body) })
+    .set({ response_status: response.status, response_body: toJson(response.body) })
     .where("scope", "=", scope)
     .where("key", "=", key)
+    .where("response_status", "is", null)
+    .where("expires_at", ">", now)
     .executeTakeFirst();
   if (Number(result.numUpdatedRows) === 0) {
-    throw new Error(`idempotency key ${scope}/${key} was never begun`);
+    throw new Error(`idempotency key ${scope}/${key} is not open`);
   }
+}
+
+async function release(db: Kysely<DB>, key: string, scope: string): Promise<void> {
+  await db
+    .deleteFrom("idempotency_keys")
+    .where("scope", "=", scope)
+    .where("key", "=", key)
+    .where("response_status", "is", null)
+    .execute();
 }
 
 export function createIdempotencyStore(db: Kysely<DB>, clock: Clock): IdempotencyStore {
   return {
     begin: (key, scope, requestHash) => begin(db, { key, scope, requestHash, now: clock.now() }),
-    complete,
+    complete: (key, scope, response, trx) =>
+      complete(trx, { key, scope, response, now: clock.now() }),
+    release: (key, scope) => release(db, key, scope),
   };
 }

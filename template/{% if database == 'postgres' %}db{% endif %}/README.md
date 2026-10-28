@@ -39,7 +39,7 @@ The targets take each variable from the shell or the make command line first, th
 
 Three more helpers cover idempotency, the outbox and the audit log. Their writes join the caller's transaction, and outbox and audit rows take the request ID from the request context (null outside a request):
 
-- `createIdempotencyStore(db, clock)` backs `Idempotency-Key` (DATA-3). `begin(key, scope, requestHash)` returns `new`, `in_progress`, `replay` (stored status and body) or `mismatch` (same key, other request); only one of many parallel callers gets `new`. `complete(key, scope, status, body, trx)` stores the response in the business transaction. Keys live `IDEMPOTENCY_TTL_MS` (24 hours); an expired key starts fresh.
+- `createIdempotencyStore(db, clock)` backs `Idempotency-Key` (DATA-3). `begin(key, scope, requestHash)` returns `new`, `in_progress`, `replay` (stored status and body) or `mismatch` (same key, other request); only one of many parallel callers gets `new`. `complete(key, scope, { status, body }, trx)` stores the response in the business transaction and fails on a key that is not open (unknown, completed or expired). `release(key, scope)` frees a key whose request failed, so a retry can begin again; a completed key stays. Keys live `IDEMPOTENCY_TTL_MS` (24 hours); an expired key starts fresh.
 - `enqueueOutbox(trx, { type, payload })` stores an event that ships only if the transaction commits (DATA-1); the relay that publishes it comes later.
 - `writeAudit(trx, { action, actorId, tenantId, targetType, targetId, data })` appends to `audit_log` (DATA-8).
 

@@ -122,7 +122,7 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 │  └─ worker/                # jobs + outbox relay (if chosen)
 ├─ packages/
 │  ├─ contracts/             # zod schemas -> OpenAPI -> typed client
-│  ├─ core/                  # config, logger, errors, ids, money, clock, db, idempotency, outbox, http client
+│  ├─ core/                  # config, logger, errors, ids, money, clock, db, idempotency, outbox, audit, http client
 │  └─ tooling/               # shared eslint, tsconfig, prettier, vitest presets
 ├─ db/migrations/            # SQL, forward-only
 ├─ tests/load/               # k6 scripts

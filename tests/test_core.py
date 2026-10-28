@@ -53,7 +53,9 @@ CORE_DB_MODULES = {
 CORE_DB_EXPORTS = (
     "createIdempotencyStore",
     "IDEMPOTENCY_TTL_MS",
-    "type { IdempotencyBegin, IdempotencyStore }",
+    "IdempotencyBegin,",
+    "IdempotencyResponse,",
+    "IdempotencyStore,",
     "enqueueOutbox",
     "type { OutboxEvent }",
     "writeAudit",
@@ -69,7 +71,8 @@ def test_core_exports_idempotency_outbox_and_audit_with_postgres(render):
             assert source.startswith(
                 "// managed by project-template: change it upstream"
             ), path
-    assert "onConflict" in (core / "idempotency/store.ts").read_text()
+    store = (core / "idempotency/store.ts").read_text()
+    assert "onConflict" in store and "release" in store
     index = (core / "index.ts").read_text()
     for name in CORE_DB_EXPORTS:
         assert name in index, name

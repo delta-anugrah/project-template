@@ -174,7 +174,7 @@ Added by this plan:
 **Interfaces:**
 
 - Consumes: `withTransaction`, `Clock`, `currentContext()`, `newId()`.
-- Produces `createIdempotencyStore(db, clock)` with `begin(key: string, scope: string, requestHash: string): Promise<{ kind: "new" } | { kind: "replay"; status: number; body: unknown } | { kind: "in_progress" } | { kind: "mismatch" }>`, `complete(key, scope, status, body, trx)`, and expiry 24h (`IDEMPOTENCY_TTL_MS`). `begin` uses `INSERT … ON CONFLICT DO NOTHING` so two racers cannot both get `new`.
+- Produces `createIdempotencyStore(db, clock)` with `begin(key: string, scope: string, requestHash: string): Promise<{ kind: "new" } | { kind: "replay"; status: number; body: unknown } | { kind: "in_progress" } | { kind: "mismatch" }>`, `complete(key, scope, response: { status: number; body: unknown }, trx)` (one response object to satisfy the max-params lint: controller ruling) that only updates an open key, `release(key, scope): Promise<void>` that deletes a key while `response_status IS NULL` so the API can free it when the handler fails (controller ruling), and expiry 24h (`IDEMPOTENCY_TTL_MS`). `begin` uses `INSERT … ON CONFLICT (scope, key) DO UPDATE … WHERE idempotency_keys.expires_at <= now` (controller ruling): a live row is left alone like `DO NOTHING`, so two racers cannot both get `new`, and an expired row is taken over atomically.
 - Produces `enqueueOutbox(trx, event: { type: string; payload: unknown }): Promise<void>` that stores `request_id` from context; the relay ships in plan 4.
 - Produces `writeAudit(trx, entry: { action: string; actorId: string; tenantId: string; targetType: string; targetId: string; data?: unknown }): Promise<void>`.
 

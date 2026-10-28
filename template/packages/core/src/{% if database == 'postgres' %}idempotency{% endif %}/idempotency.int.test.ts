@@ -42,7 +42,7 @@ describe("idempotency store", () => {
     expect(await store.begin("k", scope, "hash-a")).toEqual({ kind: "new" });
     expect(await store.begin("k", scope, "hash-a")).toEqual({ kind: "in_progress" });
     await withTransaction(db, (trx) =>
-      store.complete("k", scope, 201, { id: "order-1", items: [1, 2] }, trx),
+      store.complete("k", scope, { status: 201, body: { id: "order-1", items: [1, 2] } }, trx),
     );
     expect(await store.begin("k", scope, "hash-a")).toEqual({
       kind: "replay",
@@ -56,7 +56,9 @@ describe("idempotency store", () => {
     const scope = newScope();
     await store.begin("k", scope, "hash-a");
     expect(await store.begin("k", scope, "hash-b")).toEqual({ kind: "mismatch" });
-    await withTransaction(db, (trx) => store.complete("k", scope, 200, "done", trx));
+    await withTransaction(db, (trx) =>
+      store.complete("k", scope, { status: 200, body: "done" }, trx),
+    );
     expect(await store.begin("k", scope, "hash-b")).toEqual({ kind: "mismatch" });
   });
 
@@ -75,7 +77,9 @@ describe("idempotency store", () => {
     const store = createIdempotencyStore(db, clock);
     const scope = newScope();
     await store.begin("k", scope, "hash-a");
-    await withTransaction(db, (trx) => store.complete("k", scope, 200, { ok: true }, trx));
+    await withTransaction(db, (trx) =>
+      store.complete("k", scope, { status: 200, body: { ok: true } }, trx),
+    );
 
     clock.set(new Date(Date.parse(START) + IDEMPOTENCY_TTL_MS - 1).toISOString());
     expect(await store.begin("k", scope, "hash-b")).toEqual({ kind: "mismatch" });
@@ -94,14 +98,47 @@ describe("idempotency store", () => {
     await store.begin("k", scope, "hash-a");
     await expect(
       withTransaction(db, async (trx) => {
-        await store.complete("k", scope, 201, { id: "order-1" }, trx);
+        await store.complete("k", scope, { status: 201, body: { id: "order-1" } }, trx);
         throw new Error("boom");
       }),
     ).rejects.toThrow("boom");
     expect(await store.begin("k", scope, "hash-a")).toEqual({ kind: "in_progress" });
+    await store.release("k", scope);
+    expect(await store.begin("k", scope, "hash-a")).toEqual({ kind: "new" });
+  });
+
+  it("released key can be begun again", async () => {
+    const store = createIdempotencyStore(db, fixedClock(START));
+    const scope = newScope();
+    await store.begin("k", scope, "hash-a");
+    await store.release("k", scope);
+    expect(await store.begin("k", scope, "hash-b")).toEqual({ kind: "new" });
+    await withTransaction(db, (trx) => store.complete("k", scope, { status: 201, body: 1 }, trx));
+    await store.release("k", scope);
+    expect(await store.begin("k", scope, "hash-b")).toEqual({
+      kind: "replay",
+      status: 201,
+      body: 1,
+    });
+  });
+
+  it("complete only updates an open key", async () => {
+    const store = createIdempotencyStore(db, fixedClock(START));
+    const scope = newScope();
+    const response = { status: 201, body: null };
     await expect(
-      withTransaction(db, (trx) => store.complete("other", scope, 201, null, trx)),
-    ).rejects.toThrow("never begun");
+      withTransaction(db, (trx) => store.complete("never", scope, response, trx)),
+    ).rejects.toThrow("not open");
+    await store.begin("k", scope, "hash-a");
+    await withTransaction(db, (trx) => store.complete("k", scope, response, trx));
+    await expect(
+      withTransaction(db, (trx) => store.complete("k", scope, { status: 500, body: null }, trx)),
+    ).rejects.toThrow("not open");
+    expect(await store.begin("k", scope, "hash-a")).toEqual({
+      kind: "replay",
+      status: 201,
+      body: null,
+    });
   });
 
   it("keeps keys for 24 hours", () => {
