@@ -5,11 +5,12 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 ## Now
 
 - [ ] P3 Core, API, database (`v0.3.0`), including the `new-migration` and `remove-example` skills and the error log fields the `infra` Grafana alert reads
-  - In progress on `feat/plan-3-core-api-db`: Tasks 1-6 done and reviewed (up to 0e4ed6d); next Task 7. Ledger: `.superpowers/sdd/2026-10-27-plan-3-core-api-db/progress.md` (git-ignored, local only).
+  - In progress on `feat/plan-3-core-api-db`: Tasks 1-8 done and reviewed (up to 6d1790a); next Task 9. Ledger: `.superpowers/sdd/2026-10-27-plan-3-core-api-db/progress.md` (git-ignored, local only).
   - Task 12 also takes the security-review guard findings: Grep/Glob in the `file_guard` matcher (`tool_input.path`), secret-name check for paths outside the project, wildcard reader args.
 
 ## Next
 
+- [ ] P3/P5: rate limit counts per client IP with Fastify `trustProxy` off; behind a reverse proxy all clients share one bucket (needs a `TRUST_PROXY` config key)
 - [ ] P3: `bash_guard` and `readonly_bash` do not see through shell globs or `$` expansion (`cat .e*` can reach `.env`); ask or deny reader args with `*?[$`
 - [ ] P4 Worker, web, e2e (`v0.4.0`), including the frontend error reporter with server-side source maps
 

@@ -2,28 +2,30 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
-## 2026-10-28 · template · Plan 3 Tasks 1-6: core, database, integration tests (in progress, no PR yet)
+## 2026-10-28 · template · Plan 3 Tasks 1-8: core, database, api skeleton (in progress, no PR yet)
 
 **1. Result**
-- `packages/core`: config + `.env.example` check, ids, money, errors and request context, logger with the Grafana error fields, HTTP client with SSRF guard (redirect re-check, pinned DNS), Kysely, transactions, integration test project.
+- `packages/core`: config + `.env.example` check, ids, money, errors and request context, logger with the Grafana error fields, HTTP client with SSRF guard (redirect re-check, pinned DNS), Kysely, transactions, integration test project; idempotency store (`begin`/`complete`/`release`, 24h), transactional outbox, append-only audit log.
+- `apps/api` (Fastify 5.12.7) and `packages/contracts`: `buildApp` composition root, request ids, error envelope, helmet/CORS/rate limit/body limit, `/health` and `/health/ready`, graceful shutdown, `make dev`; session lookup runs after the rate limit and skips probes.
 - Database: compose Postgres 18.6 (digest-pinned), `migrator`/`app` roles, dbmate migrations, `make db-*` targets, DB safety script; `make ci` runs `db-check` and `test-integration` for postgres renders.
-- Docs: spec PROD-2 (owner decision 1), generated CODING-STANDARD, README, CONTRIBUTING, DOCS-MAP, `db/README.md`.
+- Docs: spec PROD-2 (owner decision 1), generated CODING-STANDARD, README, CONTRIBUTING, DOCS-MAP, `db/README.md`, `docs/api.md`; CODING-STANDARD is now `.jinja` so web-only renders cite no postgres-only paths.
 
 **Decisions**
+- Controller rulings (Task 7-8): idempotency `complete` takes `{ status, body }` and only closes an open key; `release` frees a failed key; shutdown exits 1 when requests outlast the 10 s grace; rate limit behind a proxy (`trustProxy`) deferred.
 - Owner (2026-10-27): the 5 plan 3 decisions as written (log fields `release`/`source`; api needs postgres; example `orders`; no Postman CLI in CI; `make ci` runs integration tests).
 
 **2. Tests**
 | Check | Result |
 | --- | --- |
-| `make test` | pass: 170 (at 0e4ed6d, implementer run) |
-| `make test-integration` in `.render/full` | pass: 5 |
-| `make check` in `.render/full` / `.render/web-only` | pass: 169 / 153 |
+| `make test` | pass: 186 (at 6d1790a, implementer run; one copier-clone flake in `test_update.py`, rerun 2 passed) |
+| `make test-integration` in `.render/full` | pass: 28 |
+| `make check` in `.render/full` / api-only / free / web-only | pass (full 175 unit tests) |
 
 **3. Needed from dev**
 - Nothing yet; push and PR come at Task 13.
 
 **4. Next**
-- Plan 3 Task 7: idempotency, outbox, audit.
+- Plan 3 Task 9: authorization framework and layering lint.
 
 ## 2026-10-27 · docs · Alerts and the `infra` server split in spec and roadmap (PR #7)
 
