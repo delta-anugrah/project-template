@@ -6,7 +6,8 @@
 
 1. Run `make doctor` and fix what it reports.
 2. Run `make setup` to install dependencies.
-3. Run `make check` before every PR. It runs formatting, lint, types, tests, duplication, docs, comment, workflow policy, `.env.example` and Claude layer checks. CI also runs `make lint-workflows` (needs Docker).
+3. Run `make check` before every PR. It runs formatting, lint, types, tests, duplication, docs, comment, workflow policy, `.env.example` and Claude layer checks, and with an api the OpenAPI and Postman drift check (`make check-api-docs`). CI runs `make ci`: `make check`, `make lint-workflows` and, with a database, `make db-check` and `make coverage`. Those need Docker, because the integration tests run against the compose Postgres.
+4. Coverage: 80% lines and 75% branches for `packages/core/src` and every `apps/*/src/modules/**/*.service.ts`. With a database, `make coverage` measures it over unit and integration tests together, because DB-backed code is only reached by integration tests; without one, `make test` measures it.
 
 Run `make configure` to change the project answers (domains, deploy target and the rest) when they change. Run `make help` to see every target.
 

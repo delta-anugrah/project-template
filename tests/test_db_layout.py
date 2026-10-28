@@ -29,6 +29,7 @@ DB_TARGETS = (
     "db-reset",
     "db-check",
     "test-integration",
+    "coverage",
 )
 
 
@@ -221,7 +222,7 @@ def test_ci_runs_db_check_and_integration_with_postgres(render):
     full = make(render(answers_set="full"), "-n", "ci").stdout
     assert "--database-suffix=_scratch" in full
     assert "--database-suffix=_test" in full
-    assert 'vitest run --project "*-int"' in full
+    assert "APP_ENV=test pnpm exec vitest run --coverage" in full
 
 
 def test_web_only_ci_has_no_db_steps(render):
@@ -231,7 +232,7 @@ def test_web_only_ci_has_no_db_steps(render):
 
 def test_suffixed_targets_check_the_unsuffixed_url_first(render):
     mk = (render(answers_set="full") / "make/db.mk").read_text()
-    for target in ("db-check:", "test-integration:"):
+    for target in ("db-check:", "test-integration:", "coverage:"):
         recipe = mk.split(target)[1].split("\n\t")[1]
         assert recipe.startswith(
             "@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix="

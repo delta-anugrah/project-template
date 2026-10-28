@@ -11,13 +11,18 @@
     "typecheck": "tsc -b",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+{%- if database == 'postgres' %}
     "test": "vitest run --project '!*-int'",
+{%- else %}
+    "test": "vitest run --coverage",
+{%- endif %}
     "prepare": "husky"
   },
   "devDependencies": {
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
     "@types/node": "26.6.5",
+    "@vitest/coverage-v8": "5.0.5",
 {%- if database == 'postgres' %}
     "@types/pg": "8.23.1",
     "dbmate": "2.37.0",

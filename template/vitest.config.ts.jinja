@@ -4,9 +4,19 @@ import { integrationProject } from "./packages/tooling/vitest-integration.mjs";
 {%- endif %}
 import { unitProject } from "./packages/tooling/vitest.mjs";
 
+// Spec 8: thresholds per logic area, tuned during the pilot and never lowered after v1.
+const COVERAGE_GATE = { lines: 80, branches: 75 };
+const COVERED_AREAS = ["packages/core/src/**", "apps/*/src/modules/**/*.service.ts"];
+
 export default defineConfig({
   test: {
     passWithNoTests: false,
+    coverage: {
+      provider: "v8",
+      include: COVERED_AREAS,
+      reporter: ["text-summary"],
+      thresholds: Object.fromEntries(COVERED_AREAS.map((area) => [area, COVERAGE_GATE])),
+    },
     projects: [
       unitProject("core", "packages/core"),
 {%- if 'api' in components %}

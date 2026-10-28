@@ -1,0 +1,140 @@
+{
+  "info": {
+    "name": "{{ project_slug }}{% raw %}",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": ["{{baseUrl}}"],
+              "path": ["health"],
+              "query": [],
+              "raw": "{{baseUrl}}/health",
+              "variable": []
+            }
+          }
+        },
+        {
+          "name": "GET /health/ready",
+          "request": {
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": ["{{baseUrl}}"],
+              "path": ["health", "ready"],
+              "query": [],
+              "raw": "{{baseUrl}}/health/ready",
+              "variable": []
+            }
+          }
+        }
+      ],
+      "name": "health"
+    },
+    {
+      "item": [
+        {
+          "name": "GET /orders",
+          "request": {
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": ["{{baseUrl}}"],
+              "path": ["orders"],
+              "query": [
+                {
+                  "disabled": true,
+                  "key": "cursor",
+                  "value": "<string>"
+                },
+                {
+                  "disabled": true,
+                  "key": "limit",
+                  "value": "20"
+                }
+              ],
+              "raw": "{{baseUrl}}/orders",
+              "variable": []
+            }
+          }
+        },
+        {
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.variables.set(\"idempotencyKey\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "name": "POST /orders",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"amountMinor\": \"<integer>\",\n  \"currency\": \"<string>\",\n  \"customerRef\": \"<string>\"\n}"
+            },
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "method": "POST",
+            "url": {
+              "host": ["{{baseUrl}}"],
+              "path": ["orders"],
+              "query": [],
+              "raw": "{{baseUrl}}/orders",
+              "variable": []
+            }
+          }
+        },
+        {
+          "name": "GET /orders/{id}",
+          "request": {
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": ["{{baseUrl}}"],
+              "path": ["orders", ":id"],
+              "query": [],
+              "raw": "{{baseUrl}}/orders/:id",
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "<uuid>"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "name": "orders"
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    }
+  ]
+}
+{% endraw %}

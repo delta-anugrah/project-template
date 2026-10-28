@@ -9,7 +9,7 @@
 3. Install Docker, gh, gitleaks and Python 3.9 or newer (the Claude hooks need it).
 4. Run `make doctor` to check your setup.
 5. Run `make setup` to install dependencies.
-6. Run `make check` to run every check.
+6. Run `make check` to run every check.{% if database != 'postgres' %} `make test` (part of it) enforces the coverage gate: 80% lines and 75% branches for `packages/core/src`.{% endif %}
 7. Open Claude Code in the repo and say "kickoff" for the first session.
 
 Every env var is listed in `.env.example` with a safe placeholder. Config is read and checked only in `packages/core/src/config/load.ts`, against the schema in `packages/core/src/config/schema.ts`; `make check` fails if the two lists differ.
@@ -19,11 +19,11 @@ Run `make configure` to change your answers later, for example when you know the
 
 ## Database
 
-`compose.yml` runs a local Postgres that listens on localhost only (Docker needed). Run `make db-up` to start it, `make db-migrate` to apply the migrations and `make test-integration` to run the integration tests. `db/README.md` covers the roles, the migration rules and every `db-*` target.
+`compose.yml` runs a local Postgres that listens on localhost only (Docker needed). Run `make db-up` to start it, `make db-migrate` to apply the migrations and `make test-integration` to run the integration tests. `make coverage` runs unit and integration tests in one run with the coverage gate (80% lines and 75% branches for `packages/core/src` and every `*.service.ts` in `apps/*/src/modules`); `make ci` runs it. `db/README.md` covers the roles, the migration rules and every `db-*` target.
 {%- endif %}
 {%- if 'api' in components %}
 
 ## API
 
-Run `make dev` to start the local Postgres and the api in watch mode (`API_PORT`, default 3000). `GET /health` answers once it runs. `docs/api.md` covers the error shape, request IDs, logs, health and security settings. `apps/api/src/modules/orders/` is the example module (create with `Idempotency-Key`, a tenant-scoped get, a cursor-paginated list); copy its shape for new modules, and `docs/api.md` explains it.
+Run `make dev` to start the local Postgres and the api in watch mode (`API_PORT`, default 3000). `GET /health` answers once it runs. `docs/api.md` covers the error shape, request IDs, logs, health and security settings. `apps/api/src/modules/orders/` is the example module (create with `Idempotency-Key`, a tenant-scoped get, a cursor-paginated list); copy its shape for new modules, and `docs/api.md` explains it. Run `make api-docs` after a route or schema change: it regenerates `packages/contracts/openapi.json` and the Postman collection in `postman/collections/` (import it into Postman; `baseUrl` defaults to `http://localhost:3000`). `make check` fails when they are stale.
 {%- endif %}

@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: db-up db-migrate db-types db-new-migration db-reset db-check test-integration
+.PHONY: db-up db-migrate db-types db-new-migration db-reset db-check test-integration coverage
 
 # Env precedence: shell and make command line, then .env, then .env.example. URLs stay in variables, never in echoed recipes.
 DB_ENV = node scripts/db-env.mjs
@@ -38,4 +38,9 @@ test-integration: db-up ## Migrate the local test DB (<db>_test) and run the *.i
 	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_test bash -c '$(DBMATE) up && \
 	APP_ENV=test pnpm exec vitest run --project "*-int"'
 
-ci: db-check test-integration
+# One run of unit and integration tests, so DB-backed code counts as covered by the tests that reach it.
+coverage: db-up ## Run unit and integration tests together with the coverage gate on the local test DB (needs Docker)
+	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_test bash -c '$(DBMATE) up && \
+	APP_ENV=test pnpm exec vitest run --coverage'
+
+ci: db-check coverage

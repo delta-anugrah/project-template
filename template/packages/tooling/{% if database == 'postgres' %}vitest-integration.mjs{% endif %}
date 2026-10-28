@@ -4,6 +4,8 @@ import { defineProject } from "vitest/config";
 import { SOURCE_RESOLVE } from "./vitest.mjs";
 
 const GLOBAL_SETUP = fileURLToPath(new URL("./int-global-setup.mjs", import.meta.url));
+// Real DB round trips share the CPU with unit tests and coverage in make coverage, so 5 s is too tight.
+const DB_TEST_TIMEOUT_MS = 20_000;
 
 /** @param {string} name gets the "-int" suffix that make test-integration selects @param {string} root */
 export function integrationProject(name, root) {
@@ -16,6 +18,7 @@ export function integrationProject(name, root) {
       environment: "node",
       allowOnly: false,
       globalSetup: [GLOBAL_SETUP],
+      testTimeout: DB_TEST_TIMEOUT_MS,
     },
   });
 }

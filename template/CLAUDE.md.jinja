@@ -20,10 +20,12 @@
 - `make test-hooks`: run the hook tests.
 {%- if database == 'postgres' %}
 - `make db-up`, `make db-migrate`, `make db-check`, `make db-types`: local Postgres, migrations, the schema drift check and the Kysely types (see `db/README.md`).
-- `make test-integration`: the `*.int.test.ts` files against the local test database; `make ci` runs it.
+- `make test-integration`: the `*.int.test.ts` files against the local test database.
+- `make coverage`: unit and integration tests in one run with the coverage gate; `make ci` runs it.
 {%- endif %}
 {%- if 'api' in components %}
 - `make dev`: the local Postgres plus the api in watch mode (see `docs/api.md`).
+- `make api-docs`: regenerate `packages/contracts/openapi.json` and the Postman collection after a route or schema change; `make check` fails when they are stale.
 {%- endif %}
 - `make help`: list every target.
 

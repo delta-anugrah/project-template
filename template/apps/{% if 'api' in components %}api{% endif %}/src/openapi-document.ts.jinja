@@ -1,0 +1,48 @@
+// managed by project-template: change it upstream
+import { createLogger, loadConfig, systemClock, type DB } from "@{{ project_slug }}/core";
+import type { FastifyInstance } from "fastify";
+import {
+  DummyDriver,
+  Kysely,
+  PostgresAdapter,
+  PostgresIntrospector,
+  PostgresQueryCompiler,
+} from "kysely";
+import { buildApp } from "./app.js";
+
+export type OpenApiDocument = Exclude<ReturnType<FastifyInstance["swagger"]>, string>;
+
+const UNUSED_DATABASE_URL = "postgres://openapi@localhost/openapi";
+
+/** Compiles queries but never connects, so the document builds without a database. */
+function offlineDatabase(): Kysely<DB> {
+  return new Kysely<DB>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => new DummyDriver(),
+      createIntrospector: (db) => new PostgresIntrospector(db),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
+}
+
+/** The routes of a non-test app as OpenAPI, built from fixed config: no env, network or database. */
+export async function buildOpenApiDocument(): Promise<OpenApiDocument> {
+  const config = loadConfig({
+    APP_ENV: "local",
+    DATABASE_URL: UNUSED_DATABASE_URL,
+    MIGRATOR_DATABASE_URL: UNUSED_DATABASE_URL,
+  });
+  const logger = createLogger({ config, source: "api", destination: { write: () => undefined } });
+  const app = await buildApp({
+    config,
+    logger,
+    db: offlineDatabase(),
+    clock: systemClock,
+    sessions: { resolve: () => Promise.resolve(null) },
+  });
+  await app.ready();
+  const document = app.swagger();
+  await app.close();
+  return document;
+}

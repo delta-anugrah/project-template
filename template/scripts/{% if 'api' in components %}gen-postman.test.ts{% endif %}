@@ -1,0 +1,97 @@
+import { expect, it } from "vitest";
+import { exampleOf, toPostmanCollection } from "./gen-postman.mjs";
+
+const DOCUMENT = {
+  info: { title: "shop" },
+  paths: {
+    "/items": {
+      post: {
+        parameters: [
+          { in: "header", name: "idempotency-key", required: true, schema: { type: "string" } },
+        ],
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  amount: { type: "integer" },
+                  kind: { type: "string", enum: ["a", "b"] },
+                },
+              },
+            },
+          },
+        },
+      },
+      get: {
+        parameters: [
+          { in: "query", name: "limit", schema: { type: "integer", default: 20 } },
+          { in: "query", name: "cursor", required: true, schema: { type: "string" } },
+        ],
+      },
+    },
+    "/items/{id}": {
+      get: {
+        parameters: [
+          { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+      },
+    },
+  },
+};
+
+function requestNamed(name: string) {
+  const items = toPostmanCollection(DOCUMENT).item.flatMap((folder) => folder.item);
+  const found = items.find((item) => item.name === name);
+  if (found === undefined) throw new Error(`no request ${name}`);
+  return found;
+}
+
+it("names the collection after the API and groups requests by first path segment", () => {
+  const collection = toPostmanCollection(DOCUMENT);
+  expect(collection.info.name).toBe("shop");
+  expect(collection.variable).toEqual([{ key: "baseUrl", value: "http://localhost:3000" }]);
+  expect(collection.item.map((folder) => folder.name)).toEqual(["items"]);
+  expect(collection.item[0]?.item.map((item) => item.name)).toEqual([
+    "GET /items",
+    "POST /items",
+    "GET /items/{id}",
+  ]);
+});
+
+it("gives an idempotent request a fresh key before each send", () => {
+  const create = requestNamed("POST /items");
+  expect(create.request.header).toContainEqual({
+    key: "Idempotency-Key",
+    value: "{{idempotencyKey}}",
+  });
+  const [event] = create.event ?? [];
+  expect(event?.listen).toBe("prerequest");
+  expect(event?.script.exec.join("\n")).toContain("{{$guid}}");
+  expect(create.request.body?.raw).toBe(
+    JSON.stringify({ amount: "<integer>", kind: "a" }, null, 2),
+  );
+});
+
+it("puts required query parameters in the URL and keeps optional ones disabled", () => {
+  const list = requestNamed("GET /items");
+  expect(list.request.url.raw).toBe("{{baseUrl}}/items?cursor=<string>");
+  expect(list.request.url.query).toEqual([
+    { key: "limit", value: "20", disabled: true },
+    { key: "cursor", value: "<string>", disabled: false },
+  ]);
+  expect(list.event).toBeUndefined();
+});
+
+it("turns path parameters into Postman variables", () => {
+  const get = requestNamed("GET /items/{id}");
+  expect(get.request.url.raw).toBe("{{baseUrl}}/items/:id");
+  expect(get.request.url.variable).toEqual([{ key: "id", value: "<uuid>" }]);
+});
+
+it("builds placeholders from the schema, never random values", () => {
+  expect(exampleOf({ type: ["string", "null"] })).toBe("<string|null>");
+  expect(exampleOf({ type: "array", items: { type: "boolean" } })).toEqual(["<boolean>"]);
+  expect(exampleOf({ type: "string", example: "x" })).toBe("x");
+  expect(exampleOf(undefined)).toBe("<value>");
+});

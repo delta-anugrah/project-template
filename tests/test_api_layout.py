@@ -59,6 +59,7 @@ TEMPLATE_OWNED_API = (
     "apps/api/src/health/**",
     "apps/api/src/testing/**",
     "apps/api/src/pagination.ts",
+    "apps/api/src/openapi-document.ts",
     "apps/api/src/auth/policy.ts",
     "apps/api/src/auth/permit.ts",
     "apps/api/src/auth/tenant.ts",
@@ -195,7 +196,7 @@ def test_dev_target_starts_db_then_api_in_watch_mode(render):
     project = render(answers_set="full")
     mk = (project / "make/api.mk").read_text()
     assert mk.startswith("# managed by project-template: change it upstream")
-    assert re.search(r"^\.PHONY: dev$", mk, re.MULTILINE)
+    assert re.search(r"^\.PHONY: dev api-docs check-api-docs$", mk, re.MULTILINE)
     assert re.search(r"^dev: db-up ## ", mk, re.MULTILINE)
     assert "dev\t" in make(project, "help").stdout
     api = json.loads((project / "apps/api/package.json").read_text())

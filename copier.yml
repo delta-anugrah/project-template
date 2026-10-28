@@ -8,6 +8,8 @@ _skip_if_exists:
   - project.mk
   - .claude/hooks/guard_local.py
   - packages/core/src/db/schema.gen.ts
+  - packages/contracts/openapi.json
+  - postman/collections/*.postman_collection.json
 
 project_name:
   type: str

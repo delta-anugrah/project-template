@@ -7,6 +7,8 @@
     "**/*.test.ts",
     "**/*.test.mjs",
     "**/generated/**",
+    "**/openapi.json",
+    "postman/collections/**",
     "**/node_modules/**",
     "**/dist/**",
     "**/coverage/**"
