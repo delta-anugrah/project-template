@@ -45,6 +45,45 @@ def test_core_exports_db_with_postgres(render):
     assert root["devDependencies"]["kysely"] == package["dependencies"]["kysely"]
 
 
+CORE_DB_MODULES = {
+    "idempotency/store.ts": "idempotency/idempotency.int.test.ts",
+    "outbox/outbox.ts": "outbox/outbox.int.test.ts",
+    "audit/audit.ts": "audit/audit.int.test.ts",
+}
+CORE_DB_EXPORTS = (
+    "createIdempotencyStore",
+    "IDEMPOTENCY_TTL_MS",
+    "type { IdempotencyBegin, IdempotencyStore }",
+    "enqueueOutbox",
+    "type { OutboxEvent }",
+    "writeAudit",
+    "type { AuditEntry }",
+)
+
+
+def test_core_exports_idempotency_outbox_and_audit_with_postgres(render):
+    core = render(answers_set="full") / "packages/core/src"
+    for module, test in CORE_DB_MODULES.items():
+        for path in (module, test):
+            source = (core / path).read_text()
+            assert source.startswith(
+                "// managed by project-template: change it upstream"
+            ), path
+    assert "onConflict" in (core / "idempotency/store.ts").read_text()
+    index = (core / "index.ts").read_text()
+    for name in CORE_DB_EXPORTS:
+        assert name in index, name
+
+
+def test_core_has_no_idempotency_outbox_or_audit_without_db(render):
+    core = render(answers_set="web-only") / "packages/core/src"
+    for folder in ("idempotency", "outbox", "audit"):
+        assert not (core / folder).exists(), folder
+    index = (core / "index.ts").read_text()
+    for name in ("createIdempotencyStore", "enqueueOutbox", "writeAudit"):
+        assert name not in index, name
+
+
 def test_integration_project_is_separate_from_unit_tests(render):
     project = render(answers_set="full")
     config = (project / "vitest.config.ts").read_text()

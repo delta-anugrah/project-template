@@ -12,6 +12,12 @@ export type { DatabaseOptions } from "./db/database.js";
 export { createDatabase } from "./db/database.js";
 export type { DB } from "./db/schema.gen.js";
 export { forUpdate, withTransaction } from "./db/transaction.js";
+export type { AuditEntry } from "./audit/audit.js";
+export { writeAudit } from "./audit/audit.js";
+export type { IdempotencyBegin, IdempotencyStore } from "./idempotency/store.js";
+export { createIdempotencyStore, IDEMPOTENCY_TTL_MS } from "./idempotency/store.js";
+export type { OutboxEvent } from "./outbox/outbox.js";
+export { enqueueOutbox } from "./outbox/outbox.js";
 {%- endif %}
 export type { FieldError } from "./errors/app-error.js";
 export { AppError, isAppError } from "./errors/app-error.js";

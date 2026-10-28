@@ -37,6 +37,12 @@ The targets take each variable from the shell or the make command line first, th
 
 `createDatabase(url, { onPoolError })` from `packages/core` returns a Kysely instance typed by `schema.gen.ts`. `onPoolError` gets errors of idle pooled connections (a DB restart, a dropped socket); log them there, because without a handler they crash the process. `withTransaction` runs a function in one transaction and joins the caller's transaction when it is given one; `forUpdate` adds `FOR UPDATE` to a select.
 
+Three more helpers cover idempotency, the outbox and the audit log. Their writes join the caller's transaction, and outbox and audit rows take the request ID from the request context (null outside a request):
+
+- `createIdempotencyStore(db, clock)` backs `Idempotency-Key` (DATA-3). `begin(key, scope, requestHash)` returns `new`, `in_progress`, `replay` (stored status and body) or `mismatch` (same key, other request); only one of many parallel callers gets `new`. `complete(key, scope, status, body, trx)` stores the response in the business transaction. Keys live `IDEMPOTENCY_TTL_MS` (24 hours); an expired key starts fresh.
+- `enqueueOutbox(trx, { type, payload })` stores an event that ships only if the transaction commits (DATA-1); the relay that publishes it comes later.
+- `writeAudit(trx, { action, actorId, tenantId, targetType, targetId, data })` appends to `audit_log` (DATA-8).
+
 ## Safety
 
 Every target that writes runs `scripts/db-safety.mjs` first. It refuses a URL whose host is not `localhost`, `127.0.0.1` or `::1`, and a server whose `cluster_name` is not the compose one (`<project>-local`). It never prints the URL.
