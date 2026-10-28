@@ -290,6 +290,25 @@ def test_remove_example_skill_lists_the_orders_files(render):
             assert (project / path).exists(), path
 
 
+def test_remove_example_skill_names_the_matches_that_stay(render):
+    project = render(answers_set="full")
+    text = (project / ".claude/skills/remove-example/SKILL.md").read_text()
+    grep_step = text[text.index("`git grep -n -i orders`") :]
+    assert text.index(".claude/README.md") < text.index("`git grep -n -i orders`")
+    for path in (
+        "apps/api/src/auth/auth.test.ts",
+        "apps/api/src/auth/policy.ts",
+        "packages/core/src/logger/logger.test.ts",
+        "packages/tooling/eslint.test.mjs",
+        "scripts/check-pr.test.ts",
+        "scripts/gen-postman.mjs",
+        "scripts/gen-postman.test.ts",
+        "make/db.mk",
+    ):
+        assert path in grep_step, path
+        assert "orders" in (project / path).read_text().lower(), path
+
+
 def test_new_module_templates(render):
     folder = render(answers_set="full") / ".claude/skills/new-module/templates"
     assert {p.name for p in folder.iterdir()} == MODULE_TEMPLATES

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `packages/core`: config parsed once from a zod schema with the `.env.example` check, UUIDv7 ids, integer money, the error taxonomy and safe-message mapper, per-request context, and the pino logger with the Grafana error fields (`project`, `env`, `release`, `source`, `err.at`).
+- Outbound HTTP client: timeouts, retries with jitter for idempotent calls, a circuit breaker, and an SSRF guard for user-supplied URLs that re-checks every redirect and pins the vetted IP; bare `fetch` is a lint error in the api.
+- Postgres (with `database: postgres`): compose Postgres 18.6, dbmate migrations with `migrator` and `app` roles, `make db-*` targets with a local-only safety check, Kysely, transactions, the idempotency store, the transactional outbox and the audit log; `make ci` runs `db-check`, the integration tests and coverage.
+- `apps/api` (Fastify) and `packages/contracts` (with `api`, which needs postgres): request ids, one error envelope, health and readiness probes, route policies checked at startup (deny by default), dev sessions, helmet, CORS, rate and body limits, graceful shutdown, `make dev`, and a layering lint for modules.
+- Example module `orders`: idempotent create with outbox event and audit entry in one transaction, tenant-scoped get, cursor-paginated list, with unit, integration, concurrency and cross-tenant tests.
+- `make api-docs` writes the OpenAPI file and a Postman v3 collection, `make check-api-docs` fails on drift; `make coverage` gates 80% lines and 75% branches.
+- Skills `new-migration` and `remove-example`; the Claude guards deny secret files in any letter case and through wildcards, braces and backslashes, `file_guard` covers `Grep`, `Glob`, outside paths and symlinks, and the read-only agents must name their files.
+
 ## v0.2.0 (2026-10-27)
 
 - Claude layer in generated repos: `CLAUDE.md`, `AGENTS.md` symlink, `.claude/settings.json` (bypass mode off, no attribution) and `.claude/README.md`.

@@ -53,3 +53,4 @@ Every target that writes runs `scripts/db-safety.mjs` first. It refuses a URL wh
 - Migrations are forward-only and follow expand/contract (DATA-7). Leave `-- migrate:down` empty.
 - Never edit a committed migration: write a new one. The Claude file guard blocks edits to committed files under `db/migrations/`.
 - Commit `db/schema.sql` with the migration that changed it, and run `make db-check` before a PR.
+- The `new-migration` Claude skill walks through these steps.

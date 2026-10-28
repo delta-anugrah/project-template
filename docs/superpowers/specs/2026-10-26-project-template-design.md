@@ -523,7 +523,7 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - ask: `git push`, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the promote/release/rollback targets, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `package.json`, `db/migrations/**` and `.claude/**`;
   - deny: reading or editing `**/.env`, `**/.env.*` (except `.env.example`), `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**` (reads of env files, `*.pem`, `*.key`, `~/.ssh` and `~/.aws` are enforced by `file_guard` on the `Read`, `Grep` and `Glob` tools, plus `Read(**/.env)` in settings, because a broad `.env.*` deny would beat the `.env.example` allow); every force-push form, including the `rtk` forms; `git reset --hard`; `git diff --output`/`--no-index`; `docker compose down -v`; destructive `rm`.
 - **Hooks:** each one is called through its interpreter with `"$CLAUDE_PROJECT_DIR"`, so a lost exec bit cannot disable it. Python hooks must run on 3.9.
-  - `bash_guard.py`: built on the sawit `guard.py` core, plus per-repo rules and a BLOCK/ALLOW table test that runs in CI. It returns deny for hard blocks and ask for release and deploy. If the guard itself crashes, it blocks only when the raw command contains a risky word.
+  - `bash_guard.py`: built on the sawit `guard.py` core, plus per-repo rules and a BLOCK/ALLOW table test that runs in CI. It returns deny for hard blocks and ask for release and deploy. It denies reading or searching secret files in any letter case or through a wildcard, brace or backslash aimed at them, and asks when a reader's or searcher's file argument holds any other wildcard, brace, `$` or backslash. If the guard itself crashes, it blocks only when the raw command contains a risky word.
   - `file_guard` (Read, Edit, Write, Grep, Glob): protects `.env*` (edits and reads), `*.pem`, `*.key`, `~/.ssh` and `~/.aws` reads, searches and globs, also outside the project and behind symlinks, and hand edits to lockfiles, generated files and applied migrations (inside the project only).
   - `post_edit`: formats and lints the edited file. Errors come back to Claude through exit code 2.
   - `stop_gate`: when code changed, runs typecheck plus the affected tests. It honors `stop_hook_active` (a retry with it set is not re-verified), caps retries, and says NOT RUN when the DB is down.
@@ -543,7 +543,7 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - `db-reviewer` **(user)**: reviews migrations, queries, transactions, race conditions and idempotency against the DATA rules. It is triggered by changes under `db/` or in repositories.
   - `qa-explorer` **(user)**: black-box QA through the browser (Playwright) on local or staging, never on prod. It reports findings as P0 to P3 and writes NOT EXECUTED for anything it couldn't run. It never passes something only from reading code.
   - `deps-reviewer` **(user)**: handles Renovate PRs. It reads the changelogs of the updated packages, flags breaking changes, finds where the package is used, runs the checks, and recommends approve or hold.
-  - The read-only agents get `disallowedTools` plus a PreToolUse allowlist.
+  - The read-only agents get `disallowedTools` plus a PreToolUse allowlist, which also refuses file arguments holding a wildcard, brace, `$` or backslash.
   - Every agent must be referenced by a skill, a hook or CLAUDE.md (checked by ai-lint), so none of them is decoration.
 - **Skills:**
   - `kickoff`: user-invoked, for the first session.

@@ -19,6 +19,20 @@ def test_coding_standard_lists_all_rule_ids(render):
         assert f"| {rule_id} |" in text
 
 
+def test_coding_standard_has_no_plan_three_markers(render):
+    text = (render(answers_set="full") / "docs/CODING-STANDARD.md").read_text()
+    assert "planned: plan 3" not in text
+    assert "`make db-check` in CI" in text
+    assert "packages/core/src/outbox/outbox.int.test.ts" in text
+
+
+def test_web_only_coding_standard_has_no_plan_three_markers(render):
+    text = (render(answers_set="web-only") / "docs/CODING-STANDARD.md").read_text()
+    assert "planned: plan 3" not in text
+    assert "jobs (planned: plan 4)" in text
+    assert "outbox.int.test.ts" not in text
+
+
 def test_codeowners_lists_maintainers(render):
     path = render(answers_set="full") / ".github/CODEOWNERS"
     assert path.read_text().splitlines()[0] == "* @alice @bob"
@@ -61,7 +75,9 @@ def test_web_only_docs_have_no_broken_links(render):
 
 def test_generated_scripts_obey_comment_rule(render):
     project = render(answers_set="full")
-    result = run(["node", "scripts/check-comments.mjs", "scripts"], cwd=project)
+    result = run(
+        ["node", "scripts/check-comments.mjs", "scripts", ".claude/hooks"], cwd=project
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "checked" in result.stdout and "checked 0 " not in result.stdout
 

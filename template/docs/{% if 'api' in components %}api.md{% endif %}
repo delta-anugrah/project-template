@@ -119,7 +119,7 @@ Feature code lives in `apps/api/src/modules/<name>/` (the lint covers `apps/*/sr
 
 ## Example module: orders
 
-`apps/api/src/modules/orders/` is the reference module: copy its shape for a new one. It shows validation, authz, tenant scoping, idempotency, the outbox, the audit log and cursor pagination on one table (`orders`, migration `db/migrations/20261028000000_orders.sql`).
+`apps/api/src/modules/orders/` is the reference module: copy its shape for a new one. Once your own modules cover the same ground, the `remove-example` Claude skill removes it. It shows validation, authz, tenant scoping, idempotency, the outbox, the audit log and cursor pagination on one table (`orders`, migration `db/migrations/20261028000000_orders.sql`).
 
 | File                 | Layer                                                                                 |
 | -------------------- | ------------------------------------------------------------------------------------- |

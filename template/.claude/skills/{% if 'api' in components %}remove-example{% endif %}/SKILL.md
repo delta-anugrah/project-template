@@ -26,6 +26,6 @@ The orders module shows every API pattern on one table. Remove it once a real mo
    - `README.md` and `db/README.md`: the sentences about the example module and the orders table.
    - `docs/DOCS-MAP.md`: remove any row you added for the orders module (the api rows stay).
    - `docs/CODING-STANDARD.md` and `.claude/rules/api.md` cite orders files as evidence and as the module to copy. They are template-owned: point the citations at your own module and note the change in `docs/TODO.md` so the next template update does not bring them back unnoticed.
-7. `git grep -n -i orders` must show only the two migrations, `db/schema.sql` and lines you chose to keep.
-8. Delete this skill (`.claude/skills/remove-example/`) and its line in `CLAUDE.md` section 7, since it cites files that no longer exist.
+7. Delete this skill (`.claude/skills/remove-example/`), its line in `CLAUDE.md` section 7 and its line in `.claude/README.md`, since it cites files that no longer exist. All three are template-owned, so the next template update brings them back: note that in `docs/TODO.md`.
+8. `git grep -n -i orders` must show only the two migrations, `db/schema.sql`, the sample names in template-owned tests and comments (`apps/api/src/auth/auth.test.ts`, `apps/api/src/auth/policy.ts`, `packages/core/src/logger/logger.test.ts`, `packages/tooling/eslint.test.mjs`, `scripts/check-pr.test.ts`, `scripts/gen-postman.mjs`, `scripts/gen-postman.test.ts`, `make/db.mk`) and lines you chose to keep.
 9. Commit, then run `make check` and `make test-integration` (needs Docker) and fix what breaks. Run `make db-check` after the commit too.
