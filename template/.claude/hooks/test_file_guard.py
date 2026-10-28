@@ -198,6 +198,21 @@ class MainTest(unittest.TestCase):
             event = {"tool_name": "Read", "tool_input": {"file_path": os.path.join(other, "notes.md")}}
             self.assertIn("deny", self.run_hook(event, root).stdout)
 
+    def test_inside_symlink_to_an_outside_secret_is_denied(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other:
+            (pathlib.Path(other) / ".ssh").mkdir()
+            key = pathlib.Path(other) / ".ssh" / "id_rsa"
+            key.write_text("k")
+            env = pathlib.Path(other) / ".env"
+            env.write_text("X=1")
+            os.symlink(key, pathlib.Path(root) / "notes.md")
+            os.symlink(env, pathlib.Path(root) / "cfg.txt")
+            for name in ("notes.md", "cfg.txt"):
+                with self.subTest(name=name):
+                    event = {"tool_name": "Read", "tool_input": {"file_path": os.path.join(root, name)}}
+                    self.assertIn("deny", self.run_hook(event, root).stdout)
+                    self.assertIsNotNone(file_guard.check_file(name, pathlib.Path(root), read=True))
+
     def test_grep_and_glob(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             for tool, tool_input, denied in (
@@ -215,6 +230,10 @@ class MainTest(unittest.TestCase):
                 ("Glob", {"pattern": "*", "path": "/home/u/.ssh"}, True),
                 ("Glob", {"pattern": "**/*.ts", "path": root}, False),
                 ("Glob", {"pattern": ".env.example"}, False),
+                ("Glob", {"pattern": "**/{.env,a}"}, True),
+                ("Glob", {"pattern": "**/.ENV"}, True),
+                ("Grep", {"pattern": "x", "glob": "*.{pem,key}"}, True),
+                ("Grep", {"pattern": "x", "glob": "*.{ts,tsx}"}, False),
             ):
                 with self.subTest(tool=tool, tool_input=tool_input):
                     result = self.run_hook({"tool_name": tool, "tool_input": tool_input}, root)

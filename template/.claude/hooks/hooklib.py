@@ -18,7 +18,9 @@ SECRET_DIRS = (".ssh", ".aws")
 # A glob part that matches one of these names but none of the plain ones aims at a secret.
 SECRET_SAMPLES = (".env", ".env.local", ".env.production", "id.pem", "id.key") + SECRET_DIRS
 PLAIN_SAMPLES = ("a.ts", "readme.md")
-WILDCARD = re.compile(r"[*?[]")
+WILDCARD = re.compile(r"[*?[{]")
+BRACE = re.compile(r"\{([^{}]*,[^{}]*)\}")
+MAX_BRACE_WORDS = 64
 
 
 def read_event(stream=sys.stdin) -> dict:
@@ -50,11 +52,28 @@ def _glob_hits(part: str, names: tuple) -> bool:
     return any(fnmatch.fnmatchcase(n, part) for n in names if part.startswith(".") or not n.startswith("."))
 
 
-def glob_targets_secret(pattern: str) -> bool:
+# Expands {a,b} alternatives the way a shell or a glob tool does, innermost first, up to a bounded number of words.
+def expand_braces(pattern: str) -> list[str]:
+    words, done = [pattern], []
+    while words and len(words) + len(done) <= MAX_BRACE_WORDS:
+        word = words.pop()
+        m = BRACE.search(word)
+        if not m:
+            done.append(word)
+            continue
+        words.extend(word[: m.start()] + alt + word[m.end() :] for alt in m.group(1).split(","))
+    return list(dict.fromkeys(done + words))
+
+
+def _glob_aims_at_secret(pattern: str) -> bool:
     if is_secret_path(pattern):
         return True
     wild = [p for p in _parts(pattern) if WILDCARD.search(p)]
     return any(_glob_hits(p, SECRET_SAMPLES) and not _glob_hits(p, PLAIN_SAMPLES) for p in wild)
+
+
+def glob_targets_secret(pattern: str) -> bool:
+    return any(_glob_aims_at_secret(word) for word in expand_braces(pattern))
 
 
 def project_dir(event: dict) -> pathlib.Path:

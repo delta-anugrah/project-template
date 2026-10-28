@@ -79,10 +79,12 @@ def git_tracked(root: pathlib.Path) -> Callable[[str], bool]:
 
 
 def check_file(file_path: str, root: pathlib.Path, read: bool) -> tuple[str, str] | None:
+    target = os.path.normpath(os.path.join(str(root), file_path))
+    # The resolved path gets the secret check even inside the project, where a symlink can lead outside.
+    verdict = next((v for v in map(secret_verdict, (target, os.path.realpath(target))) if v), None)
     inside = relative_paths(file_path, root)
-    if not inside:
-        outside = os.path.normpath(os.path.join(str(root), file_path))
-        return next((v for v in map(secret_verdict, (outside, os.path.realpath(outside))) if v), None)
+    if verdict or not inside:
+        return verdict
     tracked = git_tracked(root)
     return next((v for v in (check_path(p, tracked, read) for p in inside) if v), None)
 

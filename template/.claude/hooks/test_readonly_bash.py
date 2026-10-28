@@ -118,6 +118,11 @@ class AllowedTest(unittest.TestCase):
             "head -n 1 ${F}",
             "jq . src/*.json",
             "grep -rn x ~/.ssh",
+            "cat .{env,x}",
+            "cat .e{n,}v",
+            "cat .ENV",
+            "head .Env.local",
+            "cat .e\\nv",
         ]:
             self.assertFalse(readonly_bash.allowed(command), command)
 

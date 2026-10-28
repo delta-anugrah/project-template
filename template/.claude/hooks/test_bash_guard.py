@@ -88,6 +88,15 @@ DENY = [
     "cp .e* /tmp/x",
     "bash -c 'cat .e*'",
     "cat ~/.ss*/id_ed25519",
+    "cat .{env,x}",
+    "cat .e{n,}v",
+    "head *.{pem,txt}",
+    "cat .ENV",
+    "cat .Env.local",
+    "grep x .ENV",
+    "cat ~/.SSH/id_ed25519",
+    "cat .e\\nv",
+    "grep x .e\\nv",
 ]
 ASK = [
     "git push origin feat/x",
@@ -111,6 +120,8 @@ ASK = [
     "grep TOKEN $(ls)",
     "cat `ls`",
     "jq . $F",
+    "cat {a,b}.ts",
+    "cat a\\ b.txt",
 ]
 ALLOW = [
     "git status",

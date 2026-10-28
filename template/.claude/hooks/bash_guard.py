@@ -47,9 +47,10 @@ _FEEDS = re.compile(r"(?:^|[\s;&|(])(?:(?:\S*/)?(?:ba|z|da)?sh|ssh)\b")
 _HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([\w.-]+)\2")
 _SEPARATORS = re.compile(r"[;&|()<>\n`]")
 
+# Case-insensitive: macOS file systems open .ENV as .env.
 SECRET = (
-    r"(?<![^\s/=])(?:\.env(?!\.(?:example|sample|template)(?![\w.-]))(?:\.[\w-]+)*(?![\w.-])"
-    r"|\.(?:ssh|aws)(?:/|(?![\w.-]))|[\w.-]*\.(?:pem|key)(?![\w.-]))"
+    r"(?i:(?<![^\s/=])(?:\.env(?!\.(?:example|sample|template)(?![\w.-]))(?:\.[\w-]+)*(?![\w.-])"
+    r"|\.(?:ssh|aws)(?:/|(?![\w.-]))|[\w.-]*\.(?:pem|key)(?![\w.-])))"
 )
 READER = r"(?:cat|less|more|head|tail|bat|batcat|nl|tac|xxd|od|strings|base64|jq|sort|uniq|cp|source|\.)\s"
 # Any secret name after a search tool counts, even where it could be the pattern: -e, -f and "" make that unknowable.
@@ -106,9 +107,9 @@ RULES: list[tuple[str, str, str]] = [
 
 # A reader or searcher whose file arguments the shell expands (globs, $VAR, $(...)) could reach any file.
 READS = re.compile(START + r"(?:" + READER + r"|" + SEARCHER + r")(" + SEG + r")")
-EXPANDS = re.compile(r"[*?[$]")
+EXPANDS = re.compile(r"[*?[{$\\]")
 WILDCARD_SECRET = "this wildcard can match secret files (.env, keys, ~/.ssh, ~/.aws); name the files you need."
-WILDCARD_ASK = "a wildcard or variable in a file argument can expand to a secret file; confirm the files it reads."
+WILDCARD_ASK = "a wildcard, variable or escape in a file argument can expand to a secret file; confirm the files it reads."
 
 RISKY = r"push|reset|rm\s|force|--volumes|down\s+-v|\.env|ssh|scp|tag|release|deploy"
 
@@ -287,17 +288,21 @@ def expose(text: str, depth: int = 0, mask: bool = False) -> str:
     return "".join(out)
 
 
-# Words the shell expands in the file arguments of readers and searchers.
+# Words the shell expands or unescapes in the file arguments of readers and searchers.
 def expanded_args(command: str) -> list[str]:
     masked = expose(command, mask=True)
     words = (w for m in READS.finditer(masked) for w in m.group(1).split())
-    return [w for w in words if EXPANDS.search(re.sub(r"\\.", "", w))]
+    return [w for w in words if EXPANDS.search(w)]
+
+
+def unescape(word: str) -> str:
+    return re.sub(r"\\(.)", r"\1", word)
 
 
 def classify(command: str, rules: list[tuple[str, str, str]] = RULES + LOCAL_RULES) -> tuple[str, str]:
     code = expose(command)
     expanded = expanded_args(command)
-    if any(glob_targets_secret(w) for w in expanded):
+    if any(glob_targets_secret(unescape(w)) for w in expanded):
         return "deny", WILDCARD_SECRET
     for wanted in ("deny", "ask"):
         for decision, pattern, reason in rules:

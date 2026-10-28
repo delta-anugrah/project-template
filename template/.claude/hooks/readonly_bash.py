@@ -65,7 +65,7 @@ def segment_allowed(segment: str) -> bool:
 def first_blocked(command: str) -> str | None:
     blocked = next((s for s in segments(command) if not segment_allowed(s)), None)
     if blocked is None:
-        blocked = next((f"{w} (a wildcard or variable in a file argument)" for w in expanded_args(command)), None)
+        blocked = next((f"{w} (a wildcard, variable or escape in a file argument)" for w in expanded_args(command)), None)
     return blocked
 
 
