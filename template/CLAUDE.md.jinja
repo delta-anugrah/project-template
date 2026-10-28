@@ -15,6 +15,7 @@
 - `make setup`: install dependencies.
 - `make check`: the gate. Run it before saying a task is done.
 - `make ci`: what CI runs (needs Docker).
+- `make test`: unit tests{% if database != 'postgres' %}, with the coverage gate (80% lines, 75% branches for `packages/core/src`){% endif %}.
 - `make ai-lint`: check the Claude files (agents, skills, hooks, settings).
 - `make check-env-example`: check `.env.example` lists exactly the config keys.
 - `make test-hooks`: run the hook tests.
@@ -25,7 +26,7 @@
 {%- endif %}
 {%- if 'api' in components %}
 - `make dev`: the local Postgres plus the api in watch mode (see `docs/api.md`).
-- `make api-docs`: regenerate `packages/contracts/openapi.json` and the Postman collection after a route or schema change; `make check` fails when they are stale.
+- `make api-docs`: regenerate `packages/contracts/openapi.json` and the Postman collection after a route or schema change; `make check-api-docs` (part of `make check`) fails when they are stale.
 {%- endif %}
 - `make help`: list every target.
 

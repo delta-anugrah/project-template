@@ -78,5 +78,6 @@ Rules for the report:
 - Spec: `docs/superpowers/specs/2026-10-26-project-template-design.md`
 - Roadmap: `docs/superpowers/plans/2026-10-26-roadmap.md`
 - Plans: `docs/superpowers/plans/` (plan 3, core, API, database: `docs/superpowers/plans/2026-10-27-plan-3-core-api-db.md`)
+- Skills: `.claude/skills/` (`regen-api-docs` rebuilds the template's committed OpenAPI and Postman files)
 - Open work: `docs/TODO.md`
 - History: `docs/PROGRESS.md` (newest first; entry format in spec section 14)

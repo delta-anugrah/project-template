@@ -1,6 +1,7 @@
 ---
 name: regen-api-docs
 description: Regenerates the template's committed packages/contracts/openapi.json.jinja and the Postman v3 collection folder from a fresh render. Use after changing any api route, contract schema, swagger option or the gen-openapi / gen-postman scripts under template/, or when test_openapi_committed_and_current or make check-api-docs fails in a render.
+disable-model-invocation: true
 ---
 
 # Regenerate the template's API docs

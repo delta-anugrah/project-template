@@ -22,14 +22,16 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 | `apps/api/src/plugins/request-id.ts`        | Request ID, request context, the one log line per request                                                       |
 | `apps/api/src/plugins/errors.ts`            | The global error and not-found handlers                                                                         |
 | `apps/api/src/plugins/security.ts`          | helmet headers, CORS, the rate limit                                                                            |
+| `apps/api/src/plugins/openapi.ts`           | Registers `@fastify/swagger` so every route's zod schemas form the OpenAPI document                             |
 | `apps/api/src/plugins/shutdown.ts`          | Graceful shutdown on `SIGTERM` and `SIGINT`                                                                     |
 | `apps/api/src/plugins/timeout.ts`           | `withTimeout`, used by the readiness probe and the shutdown grace period                                        |
 | `apps/api/src/health/health.routes.ts`      | The liveness and readiness probes                                                                               |
 | `apps/api/src/testing/error-leak.routes.ts` | Test-only routes, registered only when `APP_ENV=test`                                                           |
+| `apps/api/src/openapi-document.ts`          | `buildOpenApiDocument()`: the app's OpenAPI document, built without env or a database (used by `make api-docs`) |
 | `apps/api/src/pagination.ts`                | `encodeCursor` and `decodeCursor`: the opaque cursor of every list route                                        |
 | `apps/api/src/modules/orders/`              | The example module (orders): the pattern every new module copies                                                |
 
-Files under the plugins, health and testing folders of `apps/api/src`, plus `apps/api/src/pagination.ts`, `apps/api/src/auth/policy.ts`, `apps/api/src/auth/permit.ts`, `apps/api/src/auth/tenant.ts` and `apps/api/src/route-coverage.int.test.ts`, are template-owned: change them upstream. `apps/api/src/auth/session.ts`, `apps/api/src/route-allowlist.ts` and the orders module are yours to edit.
+Files under the plugins, health and testing folders of `apps/api/src`, plus `apps/api/src/pagination.ts`, `apps/api/src/openapi-document.ts`, `apps/api/src/auth/policy.ts`, `apps/api/src/auth/permit.ts`, `apps/api/src/auth/tenant.ts` and `apps/api/src/route-coverage.int.test.ts`, are template-owned: change them upstream. `apps/api/src/auth/session.ts`, `apps/api/src/route-allowlist.ts` and the orders module are yours to edit.
 
 ## Request ID
 
