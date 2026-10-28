@@ -1,0 +1,10 @@
+// managed by project-template: change it upstream
+import { fileURLToPath } from "node:url";
+import { buildOpenApiDocument } from "../apps/api/src/openapi-document.ts";
+import { writeJsonFile } from "./write-formatted.mjs";
+
+// Runs under tsx (see make api-docs): the api sources import each other with .js specifiers.
+const OUTPUT = fileURLToPath(new URL("../packages/contracts/openapi.json", import.meta.url));
+
+await writeJsonFile(OUTPUT, await buildOpenApiDocument());
+process.stdout.write("gen-openapi: wrote packages/contracts/openapi.json\n");

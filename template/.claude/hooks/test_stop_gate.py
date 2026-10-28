@@ -74,7 +74,7 @@ class GateTest(unittest.TestCase):
     def test_vitest_gets_the_changed_files(self) -> None:
         fake = FakeRun()
         stop_gate.gate({}, self.root, fake, self.state)
-        self.assertEqual(fake.calls[-1], ["pnpm", "exec", "vitest", "related", "--run", "--passWithNoTests", "src/a.ts", "src/b.tsx", "src/new name.ts", "other/x.ts"])
+        self.assertEqual(fake.calls[-1], ["pnpm", "exec", "vitest", "related", "--run", "--passWithNoTests", "--project", "!*-int", "src/a.ts", "src/b.tsx", "src/new name.ts", "other/x.ts"])
 
     def test_caps_blocks_per_session(self) -> None:
         fake = FakeRun(fail_on="typecheck")

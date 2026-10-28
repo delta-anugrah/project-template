@@ -1,0 +1,46 @@
+// managed by project-template: change it upstream
+import { z } from "zod";
+{% if 'api' in components %}
+const DEFAULT_API_PORT = 3000;
+const MAX_PORT = 65_535;
+const DEFAULT_BODY_LIMIT_BYTES = 1_048_576;
+{% endif %}
+const baseSchema = z.object({
+  APP_ENV: z.enum(["local", "test", "staging", "prod"]),
+  APP_VERSION: z.string().min(1).default("0.0.0"),
+  GIT_SHA: z.string().min(1).default("unknown"),
+  LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+});
+{% if database == 'postgres' %}
+const postgresUrl = z.url({ protocol: /^postgres(ql)?$/ });
+
+const postgresSchema = z.object({
+  DATABASE_URL: postgresUrl,
+  MIGRATOR_DATABASE_URL: postgresUrl,
+});
+{% endif %}{% if 'api' in components %}
+const originList = z
+  .string()
+  .transform((value) =>
+    value
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter((origin) => origin !== ""),
+  )
+  .pipe(z.array(z.url({ protocol: /^https?$/ })));
+
+const apiSchema = z.object({
+  API_PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_API_PORT),
+  API_CORS_ORIGINS: originList.default([]),
+  API_BODY_LIMIT_BYTES: z.coerce.number().int().min(1).default(DEFAULT_BODY_LIMIT_BYTES),
+  AUTH_DEV_SESSIONS: z.stringbool({ truthy: ["true"], falsy: ["false"] }).default(false),
+});
+{% endif %}
+export const envSchema = z.object({
+  ...baseSchema.shape,
+{%- if database == 'postgres' %}
+  ...postgresSchema.shape,
+{%- endif %}{% if 'api' in components %}
+  ...apiSchema.shape,
+{%- endif %}
+});

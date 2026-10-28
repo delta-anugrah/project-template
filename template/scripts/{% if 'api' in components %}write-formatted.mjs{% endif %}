@@ -1,0 +1,32 @@
+// managed by project-template: change it upstream
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { format, resolveConfig } from "prettier";
+import { stringify } from "yaml";
+
+export const JSON_INDENT = 2;
+
+/** @param {unknown} value @returns {unknown} a copy with every object's keys in sorted order */
+export function sortKeys(value) {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value === null || typeof value !== "object") return value;
+  const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return Object.fromEntries(entries.map(([key, item]) => [key, sortKeys(item)]));
+}
+
+/** Prettier-formats text with the repo config, so the same input always gives the same bytes. @param {string} file @param {string} text */
+async function writeFormatted(file, text) {
+  const options = await resolveConfig(file);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, await format(text, { ...options, filepath: file }));
+}
+
+/** @param {string} file @param {unknown} value written with sorted keys */
+export async function writeJsonFile(file, value) {
+  await writeFormatted(file, JSON.stringify(sortKeys(value), null, JSON_INDENT));
+}
+
+/** @param {string} file @param {unknown} value written in its own key order */
+export async function writeYamlFile(file, value) {
+  await writeFormatted(file, stringify(value, { lineWidth: 0, singleQuote: true }));
+}

@@ -15,8 +15,19 @@
 - `make setup`: install dependencies.
 - `make check`: the gate. Run it before saying a task is done.
 - `make ci`: what CI runs (needs Docker).
+- `make test`: unit tests{% if database != 'postgres' %}, with the coverage gate (80% lines, 75% branches for `packages/core/src`){% endif %}.
 - `make ai-lint`: check the Claude files (agents, skills, hooks, settings).
+- `make check-env-example`: check `.env.example` lists exactly the config keys.
 - `make test-hooks`: run the hook tests.
+{%- if database == 'postgres' %}
+- `make db-up`, `make db-migrate`, `make db-check`, `make db-types`: local Postgres, migrations, the schema drift check and the Kysely types (see `db/README.md`).
+- `make test-integration`: the `*.int.test.ts` files against the local test database.
+- `make coverage`: unit and integration tests in one run with the coverage gate; `make ci` runs it.
+{%- endif %}
+{%- if 'api' in components %}
+- `make dev`: the local Postgres plus the api in watch mode (see `docs/api.md`).
+- `make api-docs`: regenerate `packages/contracts/openapi.json` and the Postman collection after a route or schema change; `make check-api-docs` (part of `make check`) fails when they are stale.
+{%- endif %}
 - `make help`: list every target.
 
 ## 4. Rules
@@ -53,6 +64,12 @@
 - `new-module`: scaffold a new module.
 - `template-update`: pull a new template version into this repo.
 - `write-skill`: capture a repeated procedure as a skill.
+{%- if database == 'postgres' %}
+- `new-migration`: add a database migration (expand-only, then types and the drift check).
+{%- endif %}
+{%- if 'api' in components %}
+- `remove-example`: remove the orders example module once you have your own.
+{%- endif %}
 - `rule-reviewer`: review a diff against the coding standard.
 - `security-reviewer`: review a diff or audit the repo for security problems.
 - `qa-runner`: run the checks and report RAN, NOT RUN and VERDICT.
@@ -106,4 +123,7 @@ Rules for the report:
 - History (newest first): `docs/PROGRESS.md`
 - Code area to docs map: `docs/DOCS-MAP.md`
 - Rules: `docs/CODING-STANDARD.md`
+{%- if 'api' in components %}
+- API: `docs/api.md`; `apps/api` (Fastify), `packages/contracts` (zod schemas)
+{%- endif %}
 - The Claude layer, explained for humans: `.claude/README.md`

@@ -1,0 +1,15 @@
+// managed by project-template: change it upstream
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const SAFETY_SCRIPT = fileURLToPath(new URL("../../scripts/db-safety.mjs", import.meta.url));
+
+export default function setup() {
+  const { status } = spawnSync(process.execPath, [SAFETY_SCRIPT, "DATABASE_URL"], {
+    stdio: "inherit",
+  });
+  if (status === 0) return;
+  process.stderr.write("integration tests need the local test database, see the line above\n");
+  // An error thrown from a vitest globalSetup crashes vitest's stack printer, so exit instead.
+  process.exit(1);
+}

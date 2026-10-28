@@ -1,0 +1,82 @@
+// managed by project-template: change it upstream
+import {
+  AppError,
+  isAppError,
+  toErrorResponse,
+  type ErrorCode,
+  type ErrorResponse,
+  type FieldError,
+  type Logger,
+} from "@{{ project_slug }}/core";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { hasZodFastifySchemaValidationErrors } from "fastify-type-provider-zod";
+import { inRequestContext } from "./request-id.js";
+
+const FIRST_SERVER_ERROR = 500;
+const CLIENT_ERROR = { min: 400, max: 499 };
+const CODE_BY_STATUS: Record<number, ErrorCode> = {
+  404: "NOT_FOUND",
+  413: "PAYLOAD_TOO_LARGE",
+  429: "RATE_LIMITED",
+};
+
+type ValidationIssue = { keyword: string; instancePath: string; params: { keys?: unknown } };
+
+function fieldsOf(issues: readonly ValidationIssue[]): FieldError[] {
+  return issues.flatMap(({ keyword, instancePath, params }) => {
+    const path = instancePath.split("/").filter(Boolean).join(".");
+    if (keyword !== "unrecognized_keys" || !Array.isArray(params.keys))
+      return [{ path, code: keyword }];
+    return params.keys.map((key) => ({
+      path: [path, String(key)].filter(Boolean).join("."),
+      code: keyword,
+    }));
+  });
+}
+
+function statusOf(err: unknown): number | undefined {
+  if (typeof err !== "object" || err === null) return undefined;
+  const { statusCode } = err as { statusCode?: unknown };
+  return typeof statusCode === "number" ? statusCode : undefined;
+}
+
+/** Turns Fastify's own errors (validation, body limit, rate limit) into AppErrors; anything else passes through. */
+export function toAppError(err: unknown): unknown {
+  if (isAppError(err)) return err;
+  if (hasZodFastifySchemaValidationErrors(err)) {
+    const fields = fieldsOf(err.validation);
+    return new AppError("VALIDATION", "request failed schema validation", { fields, cause: err });
+  }
+  const status = statusOf(err);
+  if (status === undefined || status < CLIENT_ERROR.min || status > CLIENT_ERROR.max) return err;
+  return new AppError(CODE_BY_STATUS[status] ?? "VALIDATION", "request rejected", { cause: err });
+}
+
+function logOutcome(
+  logger: Logger,
+  request: FastifyRequest,
+  response: ErrorResponse,
+  err: unknown,
+) {
+  inRequestContext(request, () => {
+    const { status } = response;
+    if (status >= FIRST_SERVER_ERROR) logger.error({ err, status }, "request failed");
+    else logger.info({ status, errorCode: response.body.error.code }, "request rejected");
+  });
+}
+
+/** Call after registerSecurity: the not-found handler uses its rate limit. */
+export function registerErrorHandling(app: FastifyInstance, logger: Logger): void {
+  app.setErrorHandler((err, request, reply) => {
+    const response = toErrorResponse(toAppError(err), request.id);
+    logOutcome(logger, request, response, err);
+    return reply.code(response.status).send(response.body);
+  });
+  // Rate-limited too, or unknown paths would be a free way around the limit.
+  app.setNotFoundHandler({ preHandler: app.rateLimit() }, (request, reply) => {
+    const err = new AppError("NOT_FOUND", "no such route");
+    const response = toErrorResponse(err, request.id);
+    logOutcome(logger, request, response, err);
+    return reply.code(response.status).send(response.body);
+  });
+}

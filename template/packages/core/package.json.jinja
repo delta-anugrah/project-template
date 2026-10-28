@@ -5,8 +5,28 @@
   "type": "module",
   "exports": {
     ".": {
+      "workspace-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    }{% if database == 'postgres' %},
+    "./testing": {
+      "workspace-source": "./src/db/testing.ts",
+      "types": "./dist/db/testing.d.ts",
+      "default": "./dist/db/testing.js"
+    }{% endif %}
+  },
+  "dependencies": {
+{%- if database == 'postgres' %}
+    "kysely": "0.29.7",
+    "pg": "8.23.1",
+{%- endif %}
+    "pino": "10.4.0",
+    "undici": "8.12.3",
+    "uuid": "14.0.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5"{% if database == 'postgres' %},
+    "@types/pg": "8.23.1"{% endif %}
   }
 }

@@ -1,0 +1,19 @@
+#!/bin/bash
+# managed by project-template: change it upstream
+set -eu
+
+# Dumps the database named in MIGRATOR_DATABASE_URL to <output> in dbmate's format, with the server's own pg_dump.
+out="${1:?usage: scripts/db-dump-schema.sh <output>}"
+db="${MIGRATOR_DATABASE_URL##*/}"
+db="${db%%\?*}"
+
+dump="$(docker compose exec -T postgres pg_dump --username=postgres --schema-only --no-owner --no-privileges --dbname="$db")"
+versions="$(docker compose exec -T postgres psql --username=postgres --dbname="$db" -Atc \
+  "SELECT string_agg(format('    (%L)', version), E',\n' ORDER BY version) FROM public.schema_migrations")"
+
+{
+  printf '%s\n' "$dump" | grep -v -e '^-- Dumped ' -e '^\\restrict ' -e '^\\unrestrict ' | cat -s | sed '/./,$!d'
+  if [ -n "$versions" ]; then
+    printf '\n--\n-- Dbmate schema migrations\n--\n\nINSERT INTO public.schema_migrations (version) VALUES\n%s;\n' "$versions"
+  fi
+} >"$out"

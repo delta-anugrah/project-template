@@ -1,0 +1,85 @@
+import { errorEnvelopeSchema, orderSchema } from "@{{ project_slug }}/contracts";
+import { newId } from "@{{ project_slug }}/core";
+import { sql } from "kysely";
+import { afterAll, describe, expect, it } from "vitest";
+import { buildTestApp } from "../../testing/test-app.js";
+
+const PARALLEL = 10;
+const { app, db, close } = await buildTestApp({ poolMax: PARALLEL * 2 });
+
+afterAll(close);
+
+const body = { customerRef: "cust-42", amountMinor: 1999, currency: "EUR" };
+
+function create(tenant: string, key: string, payload: object = body) {
+  return app.inject({
+    method: "POST",
+    url: "/orders",
+    headers: {
+      "x-dev-user": "user-1",
+      "x-dev-tenant": tenant,
+      "x-dev-permissions": "orders:create",
+      "idempotency-key": key,
+    },
+    payload,
+  });
+}
+
+async function rowsOf(tenant: string) {
+  const orders = await db
+    .selectFrom("orders")
+    .select("id")
+    .where("tenant_id", "=", tenant)
+    .execute();
+  const outbox = await db
+    .selectFrom("outbox")
+    .select("id")
+    .where(sql<string>`payload->>${"tenantId"}`, "=", tenant)
+    .execute();
+  return { orders: orders.length, outbox: outbox.length };
+}
+
+describe("orders idempotency", () => {
+  it("parallel same key creates one order", async () => {
+    const tenant = `tenant-${newId()}`;
+    const key = newId();
+    const results = await Promise.all(Array.from({ length: PARALLEL }, () => create(tenant, key)));
+    const first = results.filter((r) => r.statusCode === 201 && !r.headers["idempotent-replayed"]);
+    const replays = results.filter((r) => r.statusCode === 201 && r.headers["idempotent-replayed"]);
+    const busy = results.filter((r) => r.statusCode === 409);
+    expect(first).toHaveLength(1);
+    expect(replays.length + busy.length).toBe(PARALLEL - 1);
+    for (const res of busy) {
+      expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("IDEMPOTENCY_IN_PROGRESS");
+    }
+    const order = orderSchema.parse(first[0]?.json());
+    for (const res of replays) expect(orderSchema.parse(res.json())).toEqual(order);
+    expect(await rowsOf(tenant)).toEqual({ orders: 1, outbox: 1 });
+
+    const retry = await create(tenant, key);
+    expect(retry.statusCode).toBe(201);
+    expect(retry.headers["idempotent-replayed"]).toBe("true");
+    expect(orderSchema.parse(retry.json())).toEqual(order);
+  });
+
+  it("same key other body is 422", async () => {
+    const tenant = `tenant-${newId()}`;
+    const key = newId();
+    expect((await create(tenant, key)).statusCode).toBe(201);
+    const other = await create(tenant, key, { ...body, amountMinor: 2000 });
+    expect(other.statusCode).toBe(422);
+    expect(errorEnvelopeSchema.parse(other.json()).error.code).toBe("IDEMPOTENCY_MISMATCH");
+    expect(await rowsOf(tenant)).toEqual({ orders: 1, outbox: 1 });
+  });
+
+  it("two tenants can use the same key", async () => {
+    const key = newId();
+    const tenants = [`tenant-${newId()}`, `tenant-${newId()}`];
+    for (const tenant of tenants) {
+      const res = await create(tenant, key);
+      expect(res.statusCode).toBe(201);
+      expect(res.headers["idempotent-replayed"]).toBeUndefined();
+      expect(await rowsOf(tenant)).toEqual({ orders: 1, outbox: 1 });
+    }
+  });
+});

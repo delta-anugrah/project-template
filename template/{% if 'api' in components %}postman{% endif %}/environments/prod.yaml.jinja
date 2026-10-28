@@ -1,0 +1,18 @@
+name: prod
+values:
+  - key: baseUrl
+    value: https://{{ domain_production or 'app.example.com' }}
+    enabled: true
+    type: default
+  - key: devUser
+    value: ""
+    enabled: true
+    type: default
+  - key: devTenant
+    value: ""
+    enabled: true
+    type: default
+  - key: devPermissions
+    value: ""
+    enabled: true
+    type: default

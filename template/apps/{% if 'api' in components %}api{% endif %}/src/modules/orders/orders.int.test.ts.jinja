@@ -1,0 +1,194 @@
+import { errorEnvelopeSchema, orderPageSchema, orderSchema } from "@{{ project_slug }}/contracts";
+import {
+  enqueueOutbox,
+  newId,
+  systemClock,
+  withTransaction,
+  writeAudit,
+  createIdempotencyStore,
+} from "@{{ project_slug }}/core";
+import type { LightMyRequestResponse } from "fastify";
+import { sql } from "kysely";
+import { afterAll, describe, expect, it } from "vitest";
+import { buildTestApp } from "../../testing/test-app.js";
+import { createOrdersRepository } from "./orders.repository.js";
+import { createOrdersService } from "./orders.service.js";
+
+const { app, db, logger, close } = await buildTestApp();
+
+afterAll(close);
+
+const ALL = "orders:create,orders:read";
+const body = { customerRef: "cust-42", amountMinor: 1999, currency: "EUR" };
+
+function as(tenant: string, permissions = ALL): Record<string, string> {
+  return { "x-dev-user": "user-1", "x-dev-tenant": tenant, "x-dev-permissions": permissions };
+}
+
+function create(tenant: string, key: string | null = newId(), payload: object = body) {
+  const headers = key === null ? as(tenant) : { ...as(tenant), "idempotency-key": key };
+  return app.inject({ method: "POST", url: "/orders", headers, payload });
+}
+
+function list(tenant: string, query: Record<string, string> = {}) {
+  return app.inject({ method: "GET", url: "/orders", headers: as(tenant), query });
+}
+
+function expectError(res: LightMyRequestResponse, status: number, code: string) {
+  expect(res.statusCode).toBe(status);
+  expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe(code);
+}
+
+describe("orders", () => {
+  it("create returns 201 and matches the contract schema", async () => {
+    const tenant = `tenant-${newId()}`;
+    const res = await create(tenant);
+    expect(res.statusCode).toBe(201);
+    const order = orderSchema.parse(res.json());
+    expect(order).toMatchObject({ ...body, status: "pending" });
+    const get = await app.inject({
+      method: "GET",
+      url: `/orders/${order.id}`,
+      headers: as(tenant),
+    });
+    expect(orderSchema.parse(get.json())).toEqual(order);
+
+    const outbox = await db
+      .selectFrom("outbox")
+      .select(["type", "payload", "request_id"])
+      .where(sql<string>`payload->>${"orderId"}`, "=", order.id)
+      .execute();
+    expect(outbox).toEqual([
+      {
+        type: "order.created",
+        payload: { orderId: order.id, tenantId: tenant, amountMinor: 1999, currency: "EUR" },
+        request_id: res.headers["x-request-id"],
+      },
+    ]);
+    const audit = await db
+      .selectFrom("audit_log")
+      .select(["action", "actor_id", "tenant_id", "target_type"])
+      .where("target_id", "=", order.id)
+      .execute();
+    expect(audit).toEqual([
+      { action: "order.create", actor_id: "user-1", tenant_id: tenant, target_type: "order" },
+    ]);
+  });
+
+  it("create needs an idempotency key, a valid body and the permission", async () => {
+    const tenant = `tenant-${newId()}`;
+    expectError(await create(tenant, null), 400, "VALIDATION");
+    expectError(await create(tenant, "   "), 400, "VALIDATION");
+    expectError(await create(tenant, "x".repeat(256)), 400, "VALIDATION");
+    for (const bad of [
+      { ...body, amountMinor: 0 },
+      { ...body, amountMinor: 19.99 },
+      { ...body, currency: "eur" },
+      { ...body, tenantId: "tenant-other" },
+    ]) {
+      expectError(await create(tenant, newId(), bad), 400, "VALIDATION");
+    }
+    const anonymous = await app.inject({
+      method: "POST",
+      url: "/orders",
+      headers: { "idempotency-key": newId() },
+      payload: body,
+    });
+    expectError(anonymous, 401, "UNAUTHENTICATED");
+    const readOnly = await app.inject({
+      method: "POST",
+      url: "/orders",
+      headers: { ...as(tenant, "orders:read"), "idempotency-key": newId() },
+      payload: body,
+    });
+    expectError(readOnly, 403, "FORBIDDEN");
+    expect(orderPageSchema.parse((await list(tenant)).json()).items).toEqual([]);
+  });
+
+  it("list pages with a stable cursor", async () => {
+    const tenant = `tenant-${newId()}`;
+    const created: string[] = [];
+    for (let i = 0; i < 5; i += 1)
+      created.push(orderSchema.parse((await create(tenant)).json()).id);
+    const newestFirst = [...created].reverse();
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const query: Record<string, string> =
+        cursor === null ? { limit: "2" } : { limit: "2", cursor };
+      const page = orderPageSchema.parse((await list(tenant, query)).json());
+      seen.push(...page.items.map((order) => order.id));
+      cursor = page.nextCursor;
+      pages += 1;
+      // A newer order must not shift the pages already handed out.
+      if (pages === 1) await create(tenant);
+    } while (cursor !== null);
+    expect(pages).toBe(3);
+    expect(seen).toEqual(newestFirst);
+    expect(orderPageSchema.parse((await list(tenant)).json()).items).toHaveLength(6);
+  });
+
+  it("tampered cursor is a validation error", async () => {
+    const tenant = `tenant-${newId()}`;
+    const junk = Buffer.from("not json").toString("base64url");
+    const wrongShape = Buffer.from(JSON.stringify({ createdAt: "x", id: "y" })).toString(
+      "base64url",
+    );
+    for (const cursor of ["%%%", "!!", junk, wrongShape]) {
+      const res = await list(tenant, { cursor });
+      expectError(res, 400, "VALIDATION");
+    }
+  });
+
+  it("limit above 100 is rejected", async () => {
+    const tenant = `tenant-${newId()}`;
+    expectError(await list(tenant, { limit: "101" }), 400, "VALIDATION");
+    expectError(await list(tenant, { limit: "0" }), 400, "VALIDATION");
+    expect((await list(tenant, { limit: "100" })).statusCode).toBe(200);
+  });
+
+  it("unknown or malformed order id is 404 or 400", async () => {
+    const tenant = `tenant-${newId()}`;
+    const unknown = await app.inject({
+      method: "GET",
+      url: `/orders/${newId()}`,
+      headers: as(tenant),
+    });
+    expectError(unknown, 404, "NOT_FOUND");
+    const malformed = await app.inject({ method: "GET", url: "/orders/1", headers: as(tenant) });
+    expectError(malformed, 400, "VALIDATION");
+  });
+
+  it("a create that fails inside the transaction frees the key for the retry", async () => {
+    const tenant = `tenant-${newId()}`;
+    let failures = 1;
+    const service = createOrdersService({
+      clock: systemClock,
+      logger,
+      repository: createOrdersRepository(db),
+      idempotency: createIdempotencyStore(db, systemClock),
+      transaction: (fn) => withTransaction(db, fn),
+      enqueueOutbox,
+      writeAudit: async (trx, entry) => {
+        await writeAudit(trx, entry);
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error("audit failed after the insert");
+        }
+      },
+    });
+    const command = {
+      actor: { userId: "user-1", tenantId: tenant },
+      idempotencyKey: "k1",
+      input: body,
+    };
+    await expect(service.create(command)).rejects.toThrow("audit failed after the insert");
+    expect(orderPageSchema.parse((await list(tenant)).json()).items).toEqual([]);
+    const retry = await service.create(command);
+    expect(retry.replayed).toBe(false);
+    const items = orderPageSchema.parse((await list(tenant)).json()).items;
+    expect(items.map((order) => order.id)).toEqual([retry.body.id]);
+  });
+});

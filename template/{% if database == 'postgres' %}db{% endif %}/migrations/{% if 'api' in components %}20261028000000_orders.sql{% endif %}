@@ -1,0 +1,17 @@
+-- migrate:up
+
+CREATE TABLE orders (
+  id uuid PRIMARY KEY,
+  tenant_id text NOT NULL,
+  customer_ref text NOT NULL CHECK (char_length(customer_ref) BETWEEN 1 AND 100),
+  amount_minor bigint NOT NULL CHECK (amount_minor > 0),
+  currency char(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+  status text NOT NULL,
+  created_at timestamptz NOT NULL
+);
+CREATE INDEX orders_tenant_created_idx ON orders (tenant_id, created_at DESC, id DESC);
+
+-- The app creates and reads orders; nothing changes or deletes one yet.
+REVOKE UPDATE, DELETE ON orders FROM app;
+
+-- migrate:down

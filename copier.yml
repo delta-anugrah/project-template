@@ -7,6 +7,10 @@ _skip_if_exists:
   - docs/PROGRESS.md
   - project.mk
   - .claude/hooks/guard_local.py
+  - packages/core/src/db/schema.gen.ts
+  - packages/contracts/openapi.json
+  - postman/collections/**
+  - postman/environments/*.yaml
 
 project_name:
   type: str
@@ -52,6 +56,8 @@ database:
   validator: >-
     {% if 'worker' in components and database != 'postgres' %}
     The worker needs postgres, choose database postgres
+    {% elif 'api' in components and database != 'postgres' %}
+    The api needs postgres, choose database postgres
     {% endif %}
 
 github_owner:

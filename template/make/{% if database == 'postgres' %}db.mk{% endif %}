@@ -1,0 +1,46 @@
+# managed by project-template: change it upstream
+
+.PHONY: db-up db-migrate db-types db-new-migration db-reset db-check test-integration coverage
+
+# Env precedence: shell and make command line, then .env, then .env.example. URLs stay in variables, never in echoed recipes.
+DB_ENV = node scripts/db-env.mjs
+DB_SAFETY = node scripts/db-safety.mjs MIGRATOR_DATABASE_URL
+DBMATE = pnpm exec dbmate --env MIGRATOR_DATABASE_URL --no-dump-schema
+DB_DUMP = bash scripts/db-dump-schema.sh
+DB_TYPES_FILE = packages/core/src/db/schema.gen.ts
+KYSELY_CODEGEN = pnpm exec kysely-codegen --dialect postgres --url "env(MIGRATOR_DATABASE_URL)" --exclude-pattern schema_migrations --out-file $(DB_TYPES_FILE)
+MIGRATION_NAME_CHARS = abcdefghijklmnopqrstuvwxyz0123456789_
+
+db-up: ## Start the local Postgres and wait until it is healthy (needs Docker)
+	docker compose up --detach --wait postgres
+
+db-migrate: db-up ## Apply new migrations to the local DB, then dump db/schema.sql
+	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(DBMATE) up && $(DB_DUMP) db/schema.sql'
+
+db-types: db-migrate ## Regenerate the Kysely types in packages/core/src/db/schema.gen.ts from the local DB
+	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(KYSELY_CODEGEN) && pnpm exec prettier --write $(DB_TYPES_FILE)'
+
+db-new-migration: ## Create a migration file: make db-new-migration NAME=add_orders
+	@case "$$NAME" in ''|*[!$(MIGRATION_NAME_CHARS)]*) echo "NAME must match ^[a-z0-9_]+$$ (for example NAME=add_orders)" >&2; exit 1;; esac; \
+	pnpm exec dbmate new "$$NAME"
+
+db-reset: db-up ## Drop and rebuild the local DB from migrations (refuses a non-local DB)
+	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(DBMATE) drop && $(DBMATE) up && $(DB_DUMP) db/schema.sql'
+
+# _scratch and _test live on the server of the unsuffixed URL, so the safety check runs on that URL.
+db-check: db-up ## Migrate a scratch DB from empty and fail if its schema differs from db/schema.sql in HEAD
+	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_scratch bash -c ' \
+	dump="$$(mktemp)" && trap "rm -f \"$$dump\"" EXIT && \
+	$(DBMATE) drop && $(DBMATE) up && $(DB_DUMP) "$$dump" && $(DBMATE) drop && \
+	git show HEAD:db/schema.sql | diff -u - "$$dump"'
+
+test-integration: db-up ## Migrate the local test DB (<db>_test) and run the *.int.test.ts files (needs Docker)
+	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_test bash -c '$(DBMATE) up && \
+	APP_ENV=test pnpm exec vitest run --project "*-int"'
+
+# One run of unit and integration tests, so DB-backed code counts as covered by the tests that reach it.
+coverage: db-up ## Run unit and integration tests together with the coverage gate on the local test DB (needs Docker)
+	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_test bash -c '$(DBMATE) up && \
+	APP_ENV=test pnpm exec vitest run --coverage'
+
+ci: db-check coverage

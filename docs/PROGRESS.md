@@ -2,6 +2,44 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-10-28 · template · Plan 3 Tasks 1-12 and final-review fixes: core, database, api skeleton, route policies, orders example, api docs and coverage, db skills and guard hardening (in progress, no PR yet)
+
+**1. Result**
+- `packages/core`: config + `.env.example` check, ids, money, errors and request context, logger with the Grafana error fields, HTTP client with SSRF guard (redirect re-check, pinned DNS), Kysely, transactions, integration test project; idempotency store (`begin`/`complete`/`release`, 24h), transactional outbox, append-only audit log.
+- `apps/api` (Fastify 5.12.7) and `packages/contracts`: `buildApp` composition root, request ids, error envelope, helmet/CORS/rate limit/body limit, `/health` and `/health/ready`, graceful shutdown, `make dev`; session lookup runs after the rate limit and skips probes.
+- Authorization (Task 9): every route declares `config.policy` (`public` with its own rate limit, or `auth` with a permission) or a `ROUTE_ALLOWLIST` reason, else startup fails; `permit`/`sessionOf`, `TenantScoped<T>`, dev session resolver only when `AUTH_DEV_SESSIONS`; ESLint layering for `apps/*/src/modules/*` (routes → controller → service → repository); `permit` runs before a route's own preHandlers, a non-object policy fails startup, and the coverage test reads routes from Fastify's router.
+- Example module `orders` (Task 10): `POST /orders` (Idempotency-Key, one transaction with outbox `order.created`, audit `order.create` and idempotency `complete`; `release` on failure), `GET /orders` (base64url cursor, limit 20/max 100), `GET /orders/:id` (another tenant's order is 404); zod contracts in `packages/contracts`; migration with least-privilege grants; shared `buildTestApp()` for int tests.
+- Database: compose Postgres 18.6 (digest-pinned), `migrator`/`app` roles, dbmate migrations, `make db-*` targets, DB safety script; `make ci` runs `db-check` and `test-integration` for postgres renders.
+- API docs and coverage (Task 11): `make api-docs` writes `packages/contracts/openapi.json` (@fastify/swagger 9.9.2) and a Postman v3 YAML collection (own deterministic converter, dev-session headers from env vars) plus user-owned `postman/environments/`; `make check-api-docs` fails on drift; `make coverage` gates 80% lines / 75% branches over unit + integration (@vitest/coverage-v8 5.0.5), run by `make ci` when postgres; repo skill `regen-api-docs`.
+- Skills and guards (Task 12): `new-migration` (postgres) and `remove-example` (api) skills; `bash_guard` denies secret files in any letter case and through wildcards, braces and backslashes, asks on other wildcard, `$` or backslash file args, covers `jq`/`sort`/`uniq`/`fgrep`, and denies a secret name anywhere after a searcher; `file_guard` also judges `Grep` and `Glob`, paths outside the project and symlinks; `readonly_bash` refuses expandable file args; a brace pattern past the expansion cap now fails closed.
+- Final-review fixes: core config refuses `AUTH_DEV_SESSIONS` unless `APP_ENV` is `local` or `test` (staging was accepted before); the DB pool gets a 5 s connection timeout and a 15 s server-side `statement_timeout` (PROD-3) with unit and `pg_sleep` integration tests; the remaining deferred minors, the env-key and error-code ownership conflict (owner) and the bash_guard interpreter gaps are in `docs/TODO.md`; plan Execution notes and the DATA-7 wording fixed.
+- Release prep (Task 13 steps 1-3): docs sweep fixes (CODING-STANDARD markers retagged, `remove-example` grep step, spec guard lines, roadmap note), CHANGELOG `Unreleased`, plan execution notes.
+- Docs: spec PROD-2 (owner decision 1) and guard lines, generated CODING-STANDARD, README, CONTRIBUTING, DOCS-MAP, `db/README.md`, `docs/api.md`; CODING-STANDARD is now `.jinja` so web-only renders cite no postgres-only paths.
+
+**Decisions**
+- Controller rulings (Task 12-13): Glob/Grep reach of dotfiles via a bare `*` stays a known limit; spec line "`file_guard` asks before editing a template-owned file" is unmet and goes to the owner, not reworded.
+- Controller rulings (Task 11): Postman follows spec sec 15 (v3 YAML, one file per request, environments), not the plan's v2.1 JSON; own converter instead of `openapi-to-postmanv2` (random ids, faker bodies, 71 packages); coverage measured in `make coverage` (unit + integration) because unit-only gives 0% on DB code; openapi and collection are project-owned (`_skip_if_exists`).
+- Controller rulings (Task 10): orders table, `schema.sql` and `schema.gen.ts` include orders only with the api; idempotency scope `POST /orders <tenantId>` (tenant-wide); 409 in progress, 422 other body, replay with `idempotent-replayed: true`.
+- Controller rulings (Task 9): `Permission` is `${string}:${string}` and modules declare their own; health routes are `public` at 600/min per IP; `auth/policy.ts`, `permit.ts`, `tenant.ts` and the route-coverage test are template-owned, `session.ts` and `route-allowlist.ts` project-owned.
+- Controller rulings (Task 7-8): idempotency `complete` takes `{ status, body }` and only closes an open key; `release` frees a failed key; shutdown exits 1 when requests outlast the 10 s grace; rate limit behind a proxy (`trustProxy`) deferred.
+- Owner (2026-10-27): the 5 plan 3 decisions as written (log fields `release`/`source`; api needs postgres; example `orders`; no Postman CLI in CI; `make ci` runs integration tests).
+
+**2. Tests**
+| Check | Result |
+| --- | --- |
+| `make lint` | pass (after the final-review fixes) |
+| `make test` | pass: 218, 16 deselected (after the final-review fixes, at ce969aa plus the docs commit) |
+| `make test-integration` (template repo, all 4 answer sets incl. `make ci`) | pass: 16 (after the final-review fixes; Task 13's first run failed 5 on a two-line comment in `bash_guard.py`, fixed) |
+| `make check` in `.render/full` / web-only / worker+postgres | pass (full 205 unit tests); `make db-check` no drift (Task 11) |
+
+**3. Needed from dev**
+- [ ] Go-ahead to push `feat/plan-3-core-api-db` and open the PR (Task 13 step 4).
+- [ ] Decide on the unmet spec item: `file_guard` asking before template-owned edits (see `docs/TODO.md`).
+- [ ] Decide how projects add env keys and error codes outside template-owned `packages/core` (spec section 4 line 88; see `docs/TODO.md`).
+
+**4. Next**
+- Plan 3 Task 13 step 4: PR, then tag `v0.3.0` after merge (owner go-ahead).
+
 ## 2026-10-27 · docs · Alerts and the `infra` server split in spec and roadmap (PR #7)
 
 **1. Result**

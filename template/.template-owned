@@ -4,7 +4,20 @@
 scripts/**
 packages/tooling/**
 packages/core/**
+!packages/core/src/db/schema.gen.ts
+apps/api/src/plugins/**
+apps/api/src/health/**
+apps/api/src/testing/**
+apps/api/src/pagination.ts
+apps/api/src/openapi-document.ts
+apps/api/src/auth/policy.ts
+apps/api/src/auth/permit.ts
+apps/api/src/auth/tenant.ts
+apps/api/src/route-coverage.int.test.ts
 Makefile
+make/**
+db/init/**
+compose.yml
 .husky/**
 lint-staged.config.mjs
 commitlint.config.mjs
@@ -43,4 +56,6 @@ CONTRIBUTING.md
 .claude/skills/new-module/**
 .claude/skills/template-update/**
 .claude/skills/write-skill/**
+.claude/skills/new-migration/**
+.claude/skills/remove-example/**
 .claude/rules/**

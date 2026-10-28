@@ -1,0 +1,57 @@
+import { errorEnvelopeSchema, orderPageSchema, orderSchema } from "@{{ project_slug }}/contracts";
+import { newId } from "@{{ project_slug }}/core";
+import { afterAll, describe, expect, it } from "vitest";
+import { buildTestApp } from "../../testing/test-app.js";
+
+const { app, close } = await buildTestApp();
+
+afterAll(close);
+
+function as(tenant: string): Record<string, string> {
+  return {
+    "x-dev-user": "user-1",
+    "x-dev-tenant": tenant,
+    "x-dev-permissions": "orders:create,orders:read",
+  };
+}
+
+async function createIn(tenant: string): Promise<string> {
+  const res = await app.inject({
+    method: "POST",
+    url: "/orders",
+    headers: { ...as(tenant), "idempotency-key": newId() },
+    payload: { customerRef: "cust-42", amountMinor: 1999, currency: "EUR" },
+  });
+  return orderSchema.parse(res.json()).id;
+}
+
+async function pageOf(tenant: string, query: Record<string, string>) {
+  const res = await app.inject({ method: "GET", url: "/orders", headers: as(tenant), query });
+  expect(res.statusCode).toBe(200);
+  return orderPageSchema.parse(res.json());
+}
+
+describe("orders tenant isolation", () => {
+  it("other tenant's order is 404", async () => {
+    const [owner, other] = [`tenant-${newId()}`, `tenant-${newId()}`];
+    const id = await createIn(owner);
+    const res = await app.inject({ method: "GET", url: `/orders/${id}`, headers: as(other) });
+    expect(res.statusCode).toBe(404);
+    expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("NOT_FOUND");
+    const own = await app.inject({ method: "GET", url: `/orders/${id}`, headers: as(owner) });
+    expect(own.statusCode).toBe(200);
+  });
+
+  it("other tenant's cursor yields only own rows", async () => {
+    const [owner, other] = [`tenant-${newId()}`, `tenant-${newId()}`];
+    const otherIds = [await createIn(other)];
+    const ownerIds = [await createIn(owner), await createIn(owner), await createIn(owner)];
+    const ownerPage = await pageOf(owner, { limit: "1" });
+    expect(ownerPage.nextCursor).not.toBeNull();
+    const cursor = ownerPage.nextCursor ?? "";
+    const page = await pageOf(other, { cursor });
+    for (const order of page.items) expect(ownerIds).not.toContain(order.id);
+    expect(page.items.map((order) => order.id)).toEqual(otherIds);
+    expect((await pageOf(other, {})).items.map((order) => order.id)).toEqual(otherIds);
+  });
+});

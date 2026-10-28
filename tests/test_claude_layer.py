@@ -201,8 +201,10 @@ SKILLS = {
     "new-module",
     "template-update",
     "write-skill",
+    "new-migration",
+    "remove-example",
 }
-SIDE_EFFECTS = {"kickoff", "template-update"}
+SIDE_EFFECTS = {"kickoff", "template-update", "remove-example"}
 MODULE_TEMPLATES = {
     "package.json.tpl",
     "tsconfig.json.tpl",
@@ -231,6 +233,80 @@ def test_skills_are_template_owned_with_header(render):
             "<!-- managed by project-template: change it upstream -->"
             in text.split("---\n")[2]
         )
+
+
+@pytest.mark.parametrize(
+    "answers,expected",
+    [
+        ({"components": ["worker"], "database": "postgres"}, {"new-migration"}),
+        ({"components": ["web"], "database": "none"}, set()),
+    ],
+)
+def test_db_skills_follow_answers(render, answers, expected):
+    root = render(answers_set="full", answers=answers) / ".claude/skills"
+    names = {p.name for p in root.iterdir()}
+    assert names & {"new-migration", "remove-example"} == expected
+    claude = (root.parent.parent / "CLAUDE.md").read_text()
+    for name in ("new-migration", "remove-example"):
+        assert (f"`{name}`" in claude) == (name in expected)
+
+
+def test_new_migration_skill_steps(render):
+    text = (
+        render(answers_set="full") / ".claude/skills/new-migration/SKILL.md"
+    ).read_text()
+    for step in (
+        "make db-new-migration NAME=",
+        "make db-migrate",
+        "make db-types",
+        "make db-check",
+        "DATA-7",
+    ):
+        assert step in text
+    assert text.index("make db-migrate") < text.index("make db-check")
+
+
+def test_remove_example_skill_lists_the_orders_files(render):
+    project = render(answers_set="full")
+    text = (project / ".claude/skills/remove-example/SKILL.md").read_text()
+    for path in (
+        "apps/api/src/modules/orders/",
+        "packages/contracts/src/orders.ts",
+        "packages/contracts/src/index.ts",
+        "apps/api/src/app.ts",
+        "apps/api/src/openapi-document.test.ts",
+        "db/migrations/20261028000000_orders.sql",
+        "postman/environments/local.yaml",
+        "docs/DOCS-MAP.md",
+        "docs/api.md",
+        "make check",
+        "make test-integration",
+        "make api-docs",
+        "make db-types",
+        "DROP TABLE orders",
+    ):
+        assert path in text
+        if "/" in path and not path.startswith("make"):
+            assert (project / path).exists(), path
+
+
+def test_remove_example_skill_names_the_matches_that_stay(render):
+    project = render(answers_set="full")
+    text = (project / ".claude/skills/remove-example/SKILL.md").read_text()
+    grep_step = text[text.index("`git grep -n -i orders`") :]
+    assert text.index(".claude/README.md") < text.index("`git grep -n -i orders`")
+    for path in (
+        "apps/api/src/auth/auth.test.ts",
+        "apps/api/src/auth/policy.ts",
+        "packages/core/src/logger/logger.test.ts",
+        "packages/tooling/eslint.test.mjs",
+        "scripts/check-pr.test.ts",
+        "scripts/gen-postman.mjs",
+        "scripts/gen-postman.test.ts",
+        "make/db.mk",
+    ):
+        assert path in grep_step, path
+        assert "orders" in (project / path).read_text().lower(), path
 
 
 def test_new_module_templates(render):
@@ -279,7 +355,8 @@ def test_new_module_scaffold_typechecks_and_tests_full(setup_project):
         result = run(cmd, cwd=setup_project)
         assert result.returncode == 0, result.stdout + result.stderr
     verbose = run(
-        ["pnpm", "exec", "vitest", "run", "--reporter=verbose"], cwd=setup_project
+        ["pnpm", "exec", "vitest", "run", "--project", "!*-int", "--reporter=verbose"],
+        cwd=setup_project,
     )
     assert "demo.test.ts" in verbose.stdout + verbose.stderr
     assert (pkg / "dist/index.d.ts").exists()

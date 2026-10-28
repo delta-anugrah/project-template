@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { checkComments } from "./check-comments.mjs";
+import { checkComments, isChecked } from "./check-comments.mjs";
 
 const TOO_LONG = "comment longer than one line";
 const CODE = "commented-out code";
@@ -43,4 +43,9 @@ it("names the file and line", () => {
 it("does not read quotes inside regex literals", () => {
   const text = "const a = /`[^`]+`/g;\n/**\n * Two lines.\n */\n";
   expect(messages(text)).toContain(TOO_LONG);
+});
+it("skips generated files and folders", () => {
+  expect(isChecked("packages/core/src/db/schema.gen.ts")).toBe(false);
+  expect(isChecked("src/generated/api.ts")).toBe(false);
+  expect(isChecked("packages/core/src/db/database.ts")).toBe(true);
 });

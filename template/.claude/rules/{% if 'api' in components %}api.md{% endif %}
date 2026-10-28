@@ -8,9 +8,11 @@ paths:
 # API rules
 
 Full rules: `docs/CODING-STANDARD.md`. Cite the ID in reviews.
+Details: `docs/api.md` (error shape, request ID, route policies, sessions, health, security, layering).
 
 - SEC-1: validate every input with a schema at the edge.
-- SEC-2: authz on the server, deny by default.
+- SEC-2: authz on the server, deny by default. Every route sets `policy` in its route config (`public` with a rate limit, or `auth` with a `resource:action` permission) or has a reasoned `ROUTE_ALLOWLIST` entry; startup fails otherwise.
+- SEC-2: user and tenant come from the request's `session`, never the body; tenant data is `TenantScoped<T>`.
 - SEC-3: SQL only through Kysely with parameters.
 - SEC-8: rate limits and size limits on public routes.
 - PROD-1: one error shape, no raw errors to users.
@@ -18,4 +20,4 @@ Full rules: `docs/CODING-STANDARD.md`. Cite the ID in reviews.
 - PROD-3: timeout on every outbound call.
 - DATA-3: idempotency key on side-effect POSTs.
 - SCALE-3: cursor pagination on every list.
-- MAINT-2: route, controller, service, repository.
+- MAINT-2: `modules/<name>/`: routes -> controller -> service -> repository, no skipping; another module only through its service (lint-enforced). Copy `apps/api/src/modules/orders/`, the reference module.

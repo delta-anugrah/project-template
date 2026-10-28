@@ -4,17 +4,18 @@ from __future__ import annotations
 import fnmatch
 import os
 import pathlib
-import re
 import sys
 from typing import Callable
 
-from hooklib import pre_tool, project_dir, read_event, run
+from hooklib import glob_targets_secret, is_secret_path, pre_tool, project_dir, read_event, run
 
 GENERATED = ("postman/collections/**", "**/openapi.json", "**/*.gen.ts")
 LOCKFILES = ("pnpm-lock.yaml", "package-lock.json", "uv.lock")
 MIGRATIONS = "db/migrations/"
-ENV_FILE = re.compile(r"^\.env(\..+)?$")
-SECRET_EXT = (".pem", ".key")
+READ_TOOLS = ("Read", "Grep", "Glob")
+PATH_KEYS = ("file_path", "notebook_path", "path")
+# Grep's file filter and Glob's pattern name files by wildcard.
+GLOB_KEYS = {"Grep": "glob", "Glob": "pattern"}
 
 
 def _is_generated(rel: str) -> bool:
@@ -22,20 +23,21 @@ def _is_generated(rel: str) -> bool:
     return any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(rel, g.replace("**/", "", 1)) for g in GENERATED)
 
 
-def is_secret_name(name: str) -> bool:
-    name = name.lower()
-    return (bool(ENV_FILE.match(name)) and name != ".env.example") or name.endswith(SECRET_EXT)
+def secret_verdict(path: str) -> tuple[str, str] | None:
+    if is_secret_path(path):
+        return "deny", f"{path} holds secrets; ask the owner to change it by hand."
+    return None
 
 
+# Outside the project (a path starting with ..) only the secret check applies.
 def check_path(rel: str, is_tracked: Callable[[str], bool], read: bool = False) -> tuple[str, str] | None:
-    if not rel or rel == ".." or rel.startswith("../"):
+    if not rel:
         return None
+    verdict = secret_verdict(rel)
+    if verdict or read or rel == ".." or rel.startswith("../"):
+        return verdict
     shown, rel = rel, rel.lower()
     name = pathlib.PurePosixPath(rel).name
-    if is_secret_name(name):
-        return "deny", f"{shown} holds secrets; ask the owner to change it by hand."
-    if read:
-        return None
     if name in LOCKFILES:
         return "deny", f"{name} is written by the package manager; run pnpm install instead."
     if _is_generated(rel):
@@ -76,23 +78,44 @@ def git_tracked(root: pathlib.Path) -> Callable[[str], bool]:
     return is_tracked
 
 
+def check_file(file_path: str, root: pathlib.Path, read: bool) -> tuple[str, str] | None:
+    target = os.path.normpath(os.path.join(str(root), file_path))
+    # The resolved path gets the secret check even inside the project, where a symlink can lead outside.
+    verdict = next((v for v in map(secret_verdict, (target, os.path.realpath(target))) if v), None)
+    inside = relative_paths(file_path, root)
+    if verdict or not inside:
+        return verdict
+    tracked = git_tracked(root)
+    return next((v for v in (check_path(p, tracked, read) for p in inside) if v), None)
+
+
+def check_glob(pattern: str) -> tuple[str, str] | None:
+    if glob_targets_secret(pattern):
+        return "deny", f"{pattern} can match secret files (.env, keys, ~/.ssh, ~/.aws); name the files you need."
+    return None
+
+
 def main() -> int:
     try:
         event = read_event()
+        tool = event.get("tool_name", "")
         tool_input = event.get("tool_input", {})
-        file_path = tool_input.get("file_path") or tool_input.get("notebook_path")
-        if not file_path:
+        paths = [tool_input[k] for k in PATH_KEYS if isinstance(tool_input.get(k), str) and tool_input[k]]
+        pattern = tool_input.get(GLOB_KEYS.get(tool, ""))
+        globs = [pattern] if isinstance(pattern, str) and pattern else []
+        if not paths and not globs:
             return 0
     except Exception:
         return 0
     try:
         root = project_dir(event)
-        read = event.get("tool_name") == "Read"
-        tracked = git_tracked(root)
-        verdict = next((v for v in (check_path(p, tracked, read) for p in relative_paths(file_path, root)) if v), None)
+        read = tool in READ_TOOLS
+        verdicts = [check_file(p, root, read) for p in paths] + [check_glob(g) for g in globs]
+        verdict = next((v for v in verdicts if v), None)
     except Exception:
-        # Fail closed for secrets: judge the raw path when the real check crashes.
-        verdict = check_path(str(file_path).replace("\\", "/"), lambda rel: False, True)
+        # Fail closed for secrets: judge the raw paths when the real check crashes.
+        raw = [str(p).replace("\\", "/") for p in paths + globs]
+        verdict = next((v for v in (secret_verdict(p) or check_glob(p) for p in raw) if v), None)
     if verdict:
         print(pre_tool(*verdict))
     return 0

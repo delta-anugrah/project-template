@@ -1,0 +1,227 @@
+// managed by project-template: change it upstream
+import { readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { STATUS_CODES } from "node:http";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { JSON_INDENT, writeYamlFile } from "./write-formatted.mjs";
+
+/** @typedef {{ type?: string | string[], format?: string, example?: unknown, default?: unknown, enum?: unknown[], properties?: Record<string, Schema>, items?: Schema }} Schema */
+
+/** @typedef {{ in: string, name: string, required?: boolean, schema?: Schema }} Parameter */
+
+/** @typedef {{ content?: Record<string, { schema?: Schema }> }} Content */
+
+/** @typedef {{ parameters?: Parameter[], requestBody?: Content, responses?: Record<string, Content> }} Operation */
+
+/** @typedef {{ info: { title: string }, paths?: Record<string, Partial<Record<string, Operation>>> }} OpenApiDocument */
+
+const BASE_URL = "http://localhost:3000";
+const METHODS = ["get", "post", "put", "patch", "delete"];
+const JSON_TYPE = "application/json";
+const IDEMPOTENCY_KEY = "idempotency-key";
+const FRESH_IDEMPOTENCY_KEY =
+  'pm.variables.set("idempotencyKey", pm.variables.replaceIn("{{$guid}}"));';
+// Postman v3 spaces order values; make api-docs rebuilds the folder, so hand-added requests do not survive it.
+const ORDER_STEP = 1000;
+const RESOURCES = ".resources";
+const PROJECT_SLUG = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
+// Characters the v3 naming rules forbid in a file name, plus the braces of path parameters.
+const UNSAFE_NAME = /[\\/:*?"<>|{}]+/g;
+const DEV_SESSION_HEADERS = [
+  ["x-dev-user", "devUser"],
+  ["x-dev-tenant", "devTenant"],
+  ["x-dev-permissions", "devPermissions"],
+];
+const DEV_SESSION_SCRIPT = [
+  "// Sends the dev session headers (AUTH_DEV_SESSIONS=true) when the environment sets them.",
+  `for (const [header, variable] of ${JSON.stringify(DEV_SESSION_HEADERS)}) {`,
+  "  const value = pm.variables.get(variable);",
+  "  if (value) pm.request.headers.upsert({ key: header, value });",
+  "}",
+].join("\n");
+
+/** @param {Schema | undefined} schema @returns {unknown} a placeholder that shows the shape, never random data */
+export function exampleOf(schema) {
+  if (schema === undefined) return "<value>";
+  if (schema.example !== undefined) return schema.example;
+  if (schema.default !== undefined) return schema.default;
+  if (schema.enum !== undefined) return schema.enum[0];
+  if (schema.type === "object") {
+    const properties = Object.entries(schema.properties ?? {});
+    return Object.fromEntries(properties.map(([key, item]) => [key, exampleOf(item)]));
+  }
+  if (schema.type === "array") return [exampleOf(schema.items)];
+  return `<${schema.format ?? [schema.type ?? "value"].flat().join("|")}>`;
+}
+
+/** @param {Schema} schema */
+const jsonBody = (schema) => ({
+  type: "json",
+  content: JSON.stringify(exampleOf(schema), null, JSON_INDENT),
+});
+
+/** @param {Parameter} parameter */
+const valueOf = (parameter) => String(exampleOf(parameter.schema));
+
+/** @param {string} name idempotency-key becomes Idempotency-Key */
+const headerName = (name) => name.replace(/(^|-)([a-z])/g, (match) => match.toUpperCase());
+
+/** @param {string} path @returns {string} /orders/{id} becomes {{baseUrl}}/orders/:id */
+const urlOf = (path) => `{{baseUrl}}${path.replace(/\{([^}]+)\}/g, ":$1")}`;
+
+/** @param {string} name @returns {string} the name with characters a file system or Postman rejects turned into - */
+const safeName = (name) => name.replace(UNSAFE_NAME, "-");
+
+/** @param {string} method @param {string} path @returns {string} a file name stem: GET /orders/{id} becomes GET orders id */
+export const fileStem = (method, path) =>
+  [
+    method.toUpperCase(),
+    ...path.split("/").map((segment) => safeName(segment.replace(/^\{(.+)\}$/, "$1"))),
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** @param {Map<string, unknown>} files @param {string} file @param {unknown} content */
+function addFile(files, file, content) {
+  if (files.has(file))
+    throw new Error(`gen-postman: two operations map to the file ${file}; rename a route`);
+  files.set(file, content);
+}
+
+/** @param {string} title @returns {string} the title, once it is a project slug, so it is safe as a folder name to rebuild */
+export function collectionName(title) {
+  if (!PROJECT_SLUG.test(title))
+    throw new Error(`gen-postman: OpenAPI title ${JSON.stringify(title)} is not a project slug`);
+  return title;
+}
+
+/** @param {Record<string, unknown[]>} lists @returns {Record<string, unknown[]>} the lists that are not empty */
+const nonEmpty = (lists) =>
+  Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length > 0));
+
+/** @param {Parameter[]} parameters */
+function headersOf(parameters) {
+  return parameters
+    .filter((p) => p.in === "header")
+    .map((p) => ({
+      key: headerName(p.name),
+      value: p.name === IDEMPOTENCY_KEY ? "{{idempotencyKey}}" : valueOf(p),
+    }));
+}
+
+/** @param {string} path @param {string} method @param {Operation} operation @param {number} order */
+function requestFile(path, method, operation, order) {
+  const parameters = operation.parameters ?? [];
+  const of = (/** @type {string} */ place) => parameters.filter((p) => p.in === place);
+  const bodySchema = operation.requestBody?.content?.[JSON_TYPE]?.schema;
+  const headers = headersOf(parameters);
+  if (bodySchema !== undefined) headers.push({ key: "Content-Type", value: JSON_TYPE });
+  const query = of("query").map((p) => ({ key: p.name, value: valueOf(p), disabled: !p.required }));
+  const variables = of("path").map((p) => ({ key: p.name, value: valueOf(p) }));
+  const idempotent = parameters.some((p) => p.in === "header" && p.name === IDEMPOTENCY_KEY);
+  const script = {
+    type: "beforeRequest",
+    code: FRESH_IDEMPOTENCY_KEY,
+    language: "text/javascript",
+  };
+  return {
+    $kind: "http-request",
+    name: `${method.toUpperCase()} ${path}`,
+    method: method.toUpperCase(),
+    url: urlOf(path),
+    order,
+    ...nonEmpty({ headers, queryParams: query, pathVariables: variables }),
+    ...(bodySchema !== undefined && { body: jsonBody(bodySchema) }),
+    ...nonEmpty({ scripts: idempotent ? [script] : [] }),
+    examples: `./${RESOURCES}/${fileStem(method, path)}.resources/examples`,
+  };
+}
+
+/** @param {string} path @param {string} method @param {Operation} operation */
+function exampleFiles(path, method, operation) {
+  return Object.entries(operation.responses ?? {}).map(([code, response], index) => {
+    const statusText = STATUS_CODES[Number(code)] ?? "Response";
+    const schema = response.content?.[JSON_TYPE]?.schema;
+    return {
+      name: `${code} ${statusText}`,
+      file: {
+        $kind: "http-example",
+        request: { url: urlOf(path), method: method.toUpperCase() },
+        response: {
+          statusCode: Number(code),
+          statusText,
+          headers: schema === undefined ? [] : [{ key: "Content-Type", value: JSON_TYPE }],
+          body: schema === undefined ? { type: "none" } : jsonBody(schema),
+        },
+        order: (index + 1) * ORDER_STEP,
+      },
+    };
+  });
+}
+
+/** @param {[string, Partial<Record<string, Operation>>][]} paths */
+function folderFiles(paths) {
+  /** @type {Map<string, unknown>} */
+  const files = new Map();
+  let order = 0;
+  for (const [path, operations] of paths) {
+    for (const method of METHODS) {
+      const operation = operations[method];
+      if (operation === undefined) continue;
+      order += ORDER_STEP;
+      const stem = fileStem(method, path);
+      addFile(files, `${stem}.request.yaml`, requestFile(path, method, operation, order));
+      for (const { name, file } of exampleFiles(path, method, operation))
+        addFile(files, `${RESOURCES}/${stem}.resources/examples/${name}.example.yaml`, file);
+    }
+  }
+  return files;
+}
+
+/** Postman v3 collection files keyed by their path inside the collection folder: one folder per first path segment. @param {OpenApiDocument} document */
+export function toPostmanCollection(document) {
+  /** @type {Map<string, [string, Partial<Record<string, Operation>>][]>} */
+  const folders = new Map();
+  for (const entry of Object.entries(document.paths ?? {})) {
+    const folder = safeName(entry[0].split("/")[1] ?? "") || "root";
+    folders.set(folder, [...(folders.get(folder) ?? []), entry]);
+  }
+  /** @type {Map<string, unknown>} */
+  const files = new Map([
+    [
+      `${RESOURCES}/definition.yaml`,
+      {
+        $kind: "collection",
+        variables: [{ key: "baseUrl", value: BASE_URL }],
+        scripts: [
+          { type: "http:beforeRequest", code: DEV_SESSION_SCRIPT, language: "text/javascript" },
+        ],
+      },
+    ],
+  ]);
+  [...folders].forEach(([folder, paths], index) => {
+    files.set(`${folder}/${RESOURCES}/definition.yaml`, {
+      $kind: "collection",
+      order: (index + 1) * ORDER_STEP,
+    });
+    for (const [file, content] of folderFiles(paths)) addFile(files, `${folder}/${file}`, content);
+  });
+  return files;
+}
+
+async function main() {
+  const openapi = fileURLToPath(new URL("../packages/contracts/openapi.json", import.meta.url));
+  /** @type {unknown} */
+  const parsed = JSON.parse(readFileSync(openapi, "utf8"));
+  const document = /** @type {OpenApiDocument} */ (parsed);
+  const name = collectionName(document.info.title);
+  const root = fileURLToPath(new URL(`../postman/collections/${name}`, import.meta.url));
+  await rm(root, { recursive: true, force: true });
+  for (const [file, content] of toPostmanCollection(document))
+    await writeYamlFile(join(root, file), content);
+  process.stdout.write(`gen-postman: wrote postman/collections/${name}/\n`);
+}
+
+const [, entry = ""] = process.argv;
+if (import.meta.url === pathToFileURL(entry).href) await main();

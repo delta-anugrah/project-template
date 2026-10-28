@@ -1,0 +1,13 @@
+$kind: collection
+variables:
+  - key: baseUrl
+    value: http://localhost:3000
+scripts:
+  - type: http:beforeRequest
+    code: |-
+      // Sends the dev session headers (AUTH_DEV_SESSIONS=true) when the environment sets them.
+      for (const [header, variable] of [["x-dev-user","devUser"],["x-dev-tenant","devTenant"],["x-dev-permissions","devPermissions"]]) {
+        const value = pm.variables.get(variable);
+        if (value) pm.request.headers.upsert({ key: header, value });
+      }
+    language: text/javascript

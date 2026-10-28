@@ -6,12 +6,12 @@ import re
 import sys
 from typing import Callable
 
-from bash_guard import SECRET, expose, long_option
+from bash_guard import SECRET, expanded_args, expose, long_option
 from hooklib import pre_tool, read_event
 
 END = r"(?=\s|$)"
 LAST = r"\s*$"
-TARGETS = "check|test|lint|typecheck|ai-lint|test-hooks|check-docs|check-comments|check-workflows|doctor"
+TARGETS = "check|test|lint|typecheck|ai-lint|test-hooks|check-docs|check-comments|check-workflows|check-env-example|doctor"
 BRANCH_FLAGS = r"(?:-[arv]+|--(?:all|remotes|verbose|show-current)|--(?:list|contains|merged|no-merged)(?:\s+[^-\s]\S*)?)"
 TAG_FLAGS = r"(?:-n\d*|--sort(?:=\S+)?|--(?:contains|merged|no-merged|points-at)(?:\s+[^-\s]\S*)?)"
 TAG_LIST = r"(?:-l|--list)(?:\s+(?:" + TAG_FLAGS + r"|[^-\s]\S*))*"
@@ -63,7 +63,10 @@ def segment_allowed(segment: str) -> bool:
 
 
 def first_blocked(command: str) -> str | None:
-    return next((s for s in segments(command) if not segment_allowed(s)), None)
+    blocked = next((s for s in segments(command) if not segment_allowed(s)), None)
+    if blocked is None:
+        blocked = next((f"{w} (a wildcard, variable or escape in a file argument)" for w in expanded_args(command)), None)
+    return blocked
 
 
 def allowed(command: str) -> bool:

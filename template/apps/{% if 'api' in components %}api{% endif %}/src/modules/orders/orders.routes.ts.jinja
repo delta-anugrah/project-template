@@ -1,0 +1,66 @@
+import {
+  createOrderSchema,
+  listOrdersQuerySchema,
+  orderPageSchema,
+  orderParamsSchema,
+  orderSchema,
+} from "@{{ project_slug }}/contracts";
+import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { z } from "zod";
+import { sessionOf } from "../../auth/permit.js";
+import type { RoutePolicy } from "../../auth/policy.js";
+import { ordersController, type OrdersDeps } from "./orders.controller.js";
+import {
+  CREATED,
+  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENCY_KEY_MAX_LENGTH,
+  IDEMPOTENT_REPLAYED_HEADER,
+  ORDER_PERMISSIONS,
+} from "./orders.constants.js";
+
+const CREATE: RoutePolicy = { kind: "auth", permission: ORDER_PERMISSIONS.create };
+const READ: RoutePolicy = { kind: "auth", permission: ORDER_PERMISSIONS.read };
+const NOT_BLANK = /\S/;
+// No trim: the key is used exactly as sent, so " k" and "k" stay two keys.
+const createHeaders = z.object({
+  [IDEMPOTENCY_KEY_HEADER]: z.string().max(IDEMPOTENCY_KEY_MAX_LENGTH).regex(NOT_BLANK),
+});
+
+export function ordersRoutes(app: FastifyInstance, deps: OrdersDeps): void {
+  const controller = ordersController(deps);
+  const routes = app.withTypeProvider<ZodTypeProvider>();
+  routes.post(
+    "/orders",
+    {
+      config: { policy: CREATE },
+      schema: {
+        headers: createHeaders,
+        body: createOrderSchema,
+        response: { [CREATED]: orderSchema },
+      },
+    },
+    async (request, reply) => {
+      const key = request.headers[IDEMPOTENCY_KEY_HEADER];
+      const result = await controller.create(sessionOf(request), key, request.body);
+      if (result.replayed) void reply.header(IDEMPOTENT_REPLAYED_HEADER, "true");
+      return reply.code(result.status).send(result.body);
+    },
+  );
+  routes.get(
+    "/orders",
+    {
+      config: { policy: READ },
+      schema: { querystring: listOrdersQuerySchema, response: { 200: orderPageSchema } },
+    },
+    (request) => controller.list(sessionOf(request), request.query),
+  );
+  routes.get(
+    "/orders/:id",
+    {
+      config: { policy: READ },
+      schema: { params: orderParamsSchema, response: { 200: orderSchema } },
+    },
+    (request) => controller.get(sessionOf(request), request.params.id),
+  );
+}

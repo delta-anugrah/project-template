@@ -3,5 +3,7 @@ packages:
   - packages/*
 minimumReleaseAge: 4320
 # Packages allowed to run install scripts; anything not listed here cannot.
-allowBuilds: {}
+allowBuilds:
+  # tsx works without esbuild's postinstall, which only re-checks its platform binary.
+  esbuild: false
 saveExact: true

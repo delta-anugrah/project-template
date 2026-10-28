@@ -1,9 +1,23 @@
 // managed by project-template: change it upstream
-import { defineProject } from "vitest/config";
+import { defaultServerConditions } from "vite";
+import { configDefaults, defineProject } from "vitest/config";
+
+const INTEGRATION_TESTS = "**/*.int.test.ts";
+// Workspace packages export their TypeScript source under this condition, so tests never run a stale dist.
+export const SOURCE_CONDITION = "workspace-source";
+export const SOURCE_RESOLVE = { conditions: [SOURCE_CONDITION, ...defaultServerConditions] };
 
 /** @param {string} name @param {string} root @param {string[]} [include] */
 export function unitProject(name, root, include = ["src/**/*.test.ts"]) {
   return defineProject({
-    test: { name, root, include, environment: "node", allowOnly: false },
+    ssr: { resolve: SOURCE_RESOLVE },
+    test: {
+      name,
+      root,
+      include,
+      exclude: [...configDefaults.exclude, INTEGRATION_TESTS],
+      environment: "node",
+      allowOnly: false,
+    },
   });
 }

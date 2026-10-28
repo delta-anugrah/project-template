@@ -1,0 +1,67 @@
+// managed by project-template: change it upstream
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
+
+const ENV_FILES = [".env.example", ".env"];
+const DB_URL_KEYS = ["DATABASE_URL", "MIGRATOR_DATABASE_URL"];
+const SUFFIX_FLAG = "--database-suffix=";
+
+/** @param {string[]} fileTexts later files win @param {NodeJS.ProcessEnv} env wins over every file @returns {NodeJS.ProcessEnv} */
+export function mergeEnv(fileTexts, env) {
+  /** @type {NodeJS.ProcessEnv} */
+  const merged = {};
+  for (const text of fileTexts) Object.assign(merged, parseEnv(text));
+  return Object.assign(merged, env);
+}
+
+/** @param {NodeJS.ProcessEnv} env @param {string} suffix appended to the database name of every DB URL; throws, naming only the key, on an invalid URL @returns {NodeJS.ProcessEnv} */
+export function withDatabaseSuffix(env, suffix) {
+  if (!suffix) return env;
+  const result = { ...env };
+  for (const key of DB_URL_KEYS) {
+    const value = result[key];
+    if (!value) continue;
+    if (!URL.canParse(value)) throw new Error(`${key} is not a valid URL`);
+    const url = new URL(value);
+    url.pathname += suffix;
+    result[key] = url.href;
+  }
+  return result;
+}
+
+/** @param {string[]} argv @returns {{ suffix: string; command: string; args: string[] }} */
+function parseArgs(argv) {
+  const [first = "", ...rest] = argv;
+  if (!first.startsWith(SUFFIX_FLAG)) return { suffix: "", command: first, args: rest };
+  const [command = "", ...args] = rest;
+  return { suffix: first.slice(SUFFIX_FLAG.length), command, args };
+}
+
+/** @param {string[]} argv @returns {number} */
+function main(argv) {
+  const { suffix, command, args } = parseArgs(argv);
+  if (!command) {
+    process.stderr.write(
+      "usage: node scripts/db-env.mjs [--database-suffix=<suffix>] <command> [args...]\n",
+    );
+    return 1;
+  }
+  const texts = ENV_FILES.filter((file) => existsSync(file)).map((file) =>
+    readFileSync(file, "utf8"),
+  );
+  // eslint-disable-next-line no-restricted-properties -- passes the caller's environment through, over the files
+  const merged = mergeEnv(texts, process.env);
+  let env;
+  try {
+    env = withDatabaseSuffix(merged, suffix);
+  } catch (error) {
+    process.stderr.write(`db-env: ${error instanceof Error ? error.message : "invalid DB URL"}\n`);
+    return 1;
+  }
+  return spawnSync(command, args, { stdio: "inherit", env }).status ?? 1;
+}
+
+const [, entry = "", ...argv] = process.argv;
+if (import.meta.url === pathToFileURL(entry).href) process.exitCode = main(argv);

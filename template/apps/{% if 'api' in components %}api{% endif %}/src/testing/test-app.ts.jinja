@@ -1,0 +1,52 @@
+// managed by project-template: change it upstream
+import {
+  createDatabase,
+  createLogger,
+  loadProcessConfig,
+  systemClock,
+  type AppConfig,
+  type DB,
+  type Logger,
+} from "@{{ project_slug }}/core";
+import type { FastifyInstance } from "fastify";
+import type { Kysely } from "kysely";
+import { buildApp } from "../app.js";
+import { devSessionResolver } from "../auth/session.js";
+
+export type TestApp = {
+  app: FastifyInstance;
+  db: Kysely<DB>;
+  config: AppConfig;
+  logger: Logger;
+  /** Closes the app, then the pool; call it in afterAll. */
+  close: () => Promise<void>;
+};
+
+/** The real app on the test database, with a silent logger and dev sessions from x-dev-* headers. */
+export async function buildTestApp(options: { poolMax?: number } = {}): Promise<TestApp> {
+  const config = loadProcessConfig();
+  const logger = createLogger({ config, source: "api", destination: { write: () => undefined } });
+  const db = createDatabase(config.DATABASE_URL, {
+    ...(options.poolMax === undefined ? {} : { max: options.poolMax }),
+    onPoolError: (error) => {
+      throw error;
+    },
+  });
+  const app = await buildApp({
+    config,
+    logger,
+    db,
+    clock: systemClock,
+    sessions: devSessionResolver(),
+  });
+  return {
+    app,
+    db,
+    config,
+    logger,
+    close: async () => {
+      await app.close();
+      await db.destroy();
+    },
+  };
+}

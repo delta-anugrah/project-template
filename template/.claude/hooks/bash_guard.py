@@ -5,7 +5,7 @@ import io
 import re
 import sys
 
-from hooklib import pre_tool, read_event
+from hooklib import glob_targets_secret, pre_tool, read_event
 
 # A command word starts the line or follows a separator, so `cd x && git push` counts and `grep git push` does not.
 START = r"(?:^|[;&|(\n{!]\s*)"
@@ -47,13 +47,14 @@ _FEEDS = re.compile(r"(?:^|[\s;&|(])(?:(?:\S*/)?(?:ba|z|da)?sh|ssh)\b")
 _HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([\w.-]+)\2")
 _SEPARATORS = re.compile(r"[;&|()<>\n`]")
 
+# Case-insensitive: macOS file systems open .ENV as .env.
 SECRET = (
-    r"(?<![^\s/=])(?:\.env(?!\.(?:example|sample|template)(?![\w.-]))(?:\.[\w-]+)*(?![\w.-])"
-    r"|\.ssh/|\.aws/|[\w.-]*\.(?:pem|key)(?![\w.-]))"
+    r"(?i:(?<![^\s/=])(?:\.env(?!\.(?:example|sample|template)(?![\w.-]))(?:\.[\w-]+)*(?![\w.-])"
+    r"|\.(?:ssh|aws)(?:/|(?![\w.-]))|[\w.-]*\.(?:pem|key)(?![\w.-])))"
 )
-READER = r"(?:cat|less|more|head|tail|bat|batcat|nl|tac|xxd|od|strings|base64|cp|source|\.)\s"
-# For search tools the first plain word is the pattern, so only a later file argument counts as a secret.
-SEARCHER = r"(?:grep|egrep|rg|awk|sed)\s+(?:-\S+\s+)*[^-\s]\S*\s"
+READER = r"(?:cat|less|more|head|tail|bat|batcat|nl|tac|xxd|od|strings|base64|jq|sort|uniq|cp|source|\.)\s"
+# Any secret name after a search tool counts, even where it could be the pattern: -e, -f and "" make that unknowable.
+SEARCHER = r"(?:grep|egrep|fgrep|rg|awk|sed)\s"
 RM_TARGET = r"(?:/\*?|~/?\*?|\.{1,2}/?\*?|\*|\$\{?HOME\}?/?\*?)"
 
 RULES: list[tuple[str, str, str]] = [
@@ -89,7 +90,11 @@ RULES: list[tuple[str, str, str]] = [
         "rm -rf on /, ~, ., * or $HOME deletes far more than intended.",
     ),
     ("deny", READER + SEG + SECRET, "do not print or copy secret files (.env, keys, ~/.ssh, ~/.aws)."),
-    ("deny", SEARCHER + SEG + SECRET, "do not search inside secret files (.env, keys, ~/.ssh, ~/.aws)."),
+    (
+        "deny",
+        SEARCHER + SEG + SECRET,
+        "do not search inside secret files (.env, keys, ~/.ssh, ~/.aws); to search for the name itself, escape the dot (\\.env).",
+    ),
     ("ask", GIT + r"push" + WORD_END, "git push publishes commits; confirm the branch first."),
     ("ask", GIT + r"tag\s+(?!(?:-l|--list|-n\d*|--contains|--points-at|--merged|--no-merged|--sort)(?![\w-]))\S", "git tag creates or deletes a release tag."),
     ("ask", r"gh\s+pr\s+merge\b", "merging a PR changes a shared branch."),
@@ -99,6 +104,12 @@ RULES: list[tuple[str, str, str]] = [
     ("ask", r"make\s+" + _ARGS + r"(?:promote|release|rollback)" + WORD_END, "this make target deploys or releases."),
     ("ask", r"(?:ssh|scp)\s", "ssh and scp reach another machine."),
 ]
+
+# A reader or searcher whose file arguments the shell expands (globs, $VAR, $(...)) could reach any file.
+READS = re.compile(START + r"(?:" + READER + r"|" + SEARCHER + r")(" + SEG + r")")
+EXPANDS = re.compile(r"[*?[{$\\]")
+WILDCARD_SECRET = "this wildcard can match secret files (.env, keys, ~/.ssh, ~/.aws); name the files you need."
+WILDCARD_ASK = "a wildcard, variable or escape in a file argument can expand to a secret file; confirm the files it reads."
 
 RISKY = r"push|reset|rm\s|force|--volumes|down\s+-v|\.env|ssh|scp|tag|release|deploy"
 
@@ -188,7 +199,8 @@ def _close_paren(text: str, i: int) -> int:
     return len(text)
 
 
-def _substitutions(text: str, depth: int) -> str:
+def _substitutions(text: str, depth: int, mask: bool = False) -> str:
+    sub = "$ ; " if mask else " ; "
     out, j = [], 0
     while j < len(text):
         if text[j] == "\\":
@@ -196,23 +208,24 @@ def _substitutions(text: str, depth: int) -> str:
             continue
         if text.startswith("$(", j):
             k = _close_paren(text, j + 1)
-            out.append(" ; " + expose(text[j + 2 : k], depth + 1) + " ; ")
+            out.append(sub + expose(text[j + 2 : k], depth + 1, mask) + " ; ")
             j = k + 1
             continue
         if text[j] == "`":
             k = text.find("`", j + 1)
             k = len(text) if k < 0 else k
-            out.append(" ; " + expose(text[j + 1 : k], depth + 1) + " ; ")
+            out.append(sub + expose(text[j + 1 : k], depth + 1, mask) + " ; ")
             j = k + 1
             continue
         j += 1
     return "".join(out)
 
 
-# Rewrites text so that only what a shell would run (not quoted data or heredoc text) can start a command.
-def expose(text: str, depth: int = 0) -> str:
+# Keeps only what a shell would run; with mask, quoted words become "_" (or "_$" if they expand) and substitutions "$".
+def expose(text: str, depth: int = 0, mask: bool = False) -> str:
     if depth > 8:
         return text
+    sub = "$ ; " if mask else " ; "
     out, pending, j = [], [], 0
     while j < len(text):
         c = text[j]
@@ -233,32 +246,36 @@ def expose(text: str, depth: int = 0) -> str:
             bodies, j = _heredoc_bodies(text, j + 1, pending)
             for body, (_, _, quoted, feeds) in zip(bodies, pending):
                 if feeds:
-                    out.append(expose(body, depth + 1) + "\n")
+                    out.append(expose(body, depth + 1, mask) + "\n")
                 elif not quoted:
-                    out.append(_substitutions(body, depth))
+                    out.append(_substitutions(body, depth, mask))
             pending = []
             continue
         if c == "`":
             k = text.find("`", j + 1)
             k = len(text) if k < 0 else k
-            out.append(" ; " + expose(text[j + 1 : k], depth + 1) + " ; ")
+            out.append(sub + expose(text[j + 1 : k], depth + 1, mask) + " ; ")
             j = k + 1
             continue
         if text.startswith("$(", j):
             k = _close_paren(text, j + 1)
-            out.append(" ; " + expose(text[j + 2 : k], depth + 1) + " ; ")
+            out.append(sub + expose(text[j + 2 : k], depth + 1, mask) + " ; ")
             j = k + 1
             continue
         if c in "'\"":
             k = _skip_quote(text, j)
             if k is None:
                 # An unterminated quote is treated as commands rather than let through.
-                out.append(" ; " + expose(text[j + 1 :], depth + 1))
+                out.append(" ; " + expose(text[j + 1 :], depth + 1, mask))
                 break
             inner = text[j + 1 : k - 1]
             before = "".join(out)
             if _SHELL_C.search(before) or _SSH_HOST.search(before):
-                out.append(" ; " + expose(inner, depth + 1) + " ; ")
+                out.append(" ; " + expose(inner, depth + 1, mask) + " ; ")
+            elif mask:
+                out.append("_$" if c == '"' and "$" in re.sub(r"\\.|\$\(", "", inner) else "_")
+                if c == '"':
+                    out.append(_substitutions(inner, depth, mask))
             else:
                 out.append(_SEPARATORS.sub(" ", inner.replace('\\"', " ")))
                 if c == '"':
@@ -270,12 +287,28 @@ def expose(text: str, depth: int = 0) -> str:
     return "".join(out)
 
 
+# Words the shell expands or unescapes in the file arguments of readers and searchers.
+def expanded_args(command: str) -> list[str]:
+    masked = expose(command, mask=True)
+    words = (w for m in READS.finditer(masked) for w in m.group(1).split())
+    return [w for w in words if EXPANDS.search(w)]
+
+
+def unescape(word: str) -> str:
+    return re.sub(r"\\(.)", r"\1", word)
+
+
 def classify(command: str, rules: list[tuple[str, str, str]] = RULES + LOCAL_RULES) -> tuple[str, str]:
     code = expose(command)
+    expanded = expanded_args(command)
+    if any(glob_targets_secret(unescape(w)) for w in expanded):
+        return "deny", WILDCARD_SECRET
     for wanted in ("deny", "ask"):
         for decision, pattern, reason in rules:
             if decision == wanted and re.search(START + pattern, code):
                 return decision, reason
+    if expanded:
+        return "ask", WILDCARD_ASK
     return "allow", ""
 
 

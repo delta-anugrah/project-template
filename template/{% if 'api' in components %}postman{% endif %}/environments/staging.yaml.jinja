@@ -1,0 +1,18 @@
+name: staging
+values:
+  - key: baseUrl
+    value: https://{{ domain_staging or 'staging.example.com' }}
+    enabled: true
+    type: default
+  - key: devUser
+    value: ""
+    enabled: true
+    type: default
+  - key: devTenant
+    value: ""
+    enabled: true
+    type: default
+  - key: devPermissions
+    value: ""
+    enabled: true
+    type: default

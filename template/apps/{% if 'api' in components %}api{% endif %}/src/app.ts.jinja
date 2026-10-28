@@ -1,0 +1,54 @@
+import type { AppConfig, Clock, DB, Logger } from "@{{ project_slug }}/core";
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
+import type { Kysely } from "kysely";
+import { registerRoutePolicies } from "./auth/policy.js";
+import type { SessionResolver } from "./auth/session.js";
+import { healthRoutes } from "./health/health.routes.js";
+import { ordersRoutes } from "./modules/orders/orders.routes.js";
+import { registerErrorHandling } from "./plugins/errors.js";
+import { registerOpenApi } from "./plugins/openapi.js";
+import {
+  RequestLogController,
+  registerRequestContext,
+  registerSessionResolution,
+  requestIdOf,
+} from "./plugins/request-id.js";
+import { registerSecurity } from "./plugins/security.js";
+import { ROUTE_ALLOWLIST } from "./route-allowlist.js";
+import { errorLeakRoutes } from "./testing/error-leak.routes.js";
+
+export type AppDeps = {
+  config: AppConfig;
+  logger: Logger;
+  db: Kysely<DB>;
+  clock: Clock;
+  sessions: SessionResolver;
+};
+
+/** The composition root: wires core services into plugins and routes. Never listens, never reads env. */
+export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
+  const { config, logger, db, clock, sessions } = deps;
+  const loggerInstance: FastifyBaseLogger = logger;
+  const app = Fastify({
+    loggerInstance,
+    // Request fields come from the request context, so Fastify's child bindings would duplicate them.
+    childLoggerFactory: (parent) => parent,
+    logController: new RequestLogController(),
+    requestIdHeader: false,
+    genReqId: requestIdOf,
+    bodyLimit: config.API_BODY_LIMIT_BYTES,
+  });
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  await registerOpenApi(app, { title: config.project, version: config.APP_VERSION });
+  registerRequestContext(app, { logger });
+  registerRoutePolicies(app, ROUTE_ALLOWLIST);
+  await registerSecurity(app, config);
+  registerSessionResolution(app, sessions);
+  registerErrorHandling(app, logger);
+  healthRoutes(app, { release: config.release, db });
+  ordersRoutes(app, { db, clock, logger });
+  if (config.APP_ENV === "test") errorLeakRoutes(app, db);
+  return app;
+}

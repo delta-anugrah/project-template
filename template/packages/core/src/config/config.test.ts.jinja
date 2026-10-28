@@ -1,0 +1,96 @@
+// managed by project-template: change it upstream
+import { describe, expect, it } from "vitest";
+import { ConfigError, loadConfig } from "./load.js";
+import { PROJECT } from "./project.js";
+
+const SECRET = "s3cret-value-never-printed";
+{%- if database == 'postgres' %}
+const LOCAL_DB = "postgres://app:change-me@localhost:5432/{{ project_slug }}";
+{%- endif %}
+const MINIMAL_ENV = {
+  APP_ENV: "local",
+{%- if database == 'postgres' %}
+  DATABASE_URL: LOCAL_DB,
+  MIGRATOR_DATABASE_URL: LOCAL_DB,
+{%- endif %}
+};
+
+function configError(env: Record<string, string | undefined>): ConfigError {
+  try {
+    loadConfig(env);
+  } catch (error) {
+    if (error instanceof ConfigError) return error;
+    throw error;
+  }
+  throw new Error("expected a ConfigError");
+}
+
+describe("loadConfig", () => {
+  it("parses a minimal local env", () => {
+    const config = loadConfig(MINIMAL_ENV);
+    expect(config).toMatchObject({
+      APP_ENV: "local",
+      APP_VERSION: "0.0.0",
+      GIT_SHA: "unknown",
+      LOG_LEVEL: "info",
+      project: PROJECT,
+    });
+{%- if 'api' in components %}
+    expect(config).toMatchObject({
+      API_PORT: 3000,
+      API_CORS_ORIGINS: [],
+      API_BODY_LIMIT_BYTES: 1048576,
+      AUTH_DEV_SESSIONS: false,
+    });
+{%- endif %}
+  });
+  it("lists bad keys without values", () => {
+{%- if database == 'postgres' %}
+    const error = configError({ ...MINIMAL_ENV, DATABASE_URL: `http://app:${SECRET}@db/x` });
+    expect(error.message).toContain("DATABASE_URL");
+{%- else %}
+    const error = configError({ ...MINIMAL_ENV, LOG_LEVEL: SECRET });
+    expect(error.message).toContain("LOG_LEVEL");
+{%- endif %}
+    expect(error.message).not.toContain(SECRET);
+  });
+  it("lists a missing required key", () => {
+    expect(configError({}).keys).toContain("APP_ENV");
+  });
+  it("builds release from version and sha", () => {
+    const config = loadConfig({ ...MINIMAL_ENV, APP_VERSION: "1.2.3", GIT_SHA: "abcdef123" });
+    expect(config.release).toBe("1.2.3+abcdef1");
+  });
+{%- if database == 'postgres' %}
+  it("prod refuses {% if 'api' in components %}dev sessions and {% endif %}default credentials", () => {
+    const prod = {
+      APP_ENV: "prod",
+      DATABASE_URL: "postgres://app:real-pass@db.internal:5432/{{ project_slug }}",
+      MIGRATOR_DATABASE_URL: "postgres://migrator:real-pass@db.internal:5432/{{ project_slug }}",
+    };
+    expect(loadConfig(prod).APP_ENV).toBe("prod");
+{%- if 'api' in components %}
+    expect(configError({ ...prod, AUTH_DEV_SESSIONS: "true" }).keys).toEqual(["AUTH_DEV_SESSIONS"]);
+{%- endif %}
+    const placeholder = configError({ ...prod, DATABASE_URL: LOCAL_DB });
+    expect(placeholder.keys).toEqual(["DATABASE_URL"]);
+    expect(placeholder.message).not.toContain(LOCAL_DB);
+  });
+{%- endif %}
+{%- if 'api' in components %}
+  it("staging refuses dev sessions but allows local defaults", () => {
+    const staging = { ...MINIMAL_ENV, APP_ENV: "staging" };
+    expect(loadConfig(staging).APP_ENV).toBe("staging");
+    expect(configError({ ...staging, AUTH_DEV_SESSIONS: "true" }).keys).toEqual([
+      "AUTH_DEV_SESSIONS",
+    ]);
+  });
+  it("local and test allow dev sessions", () => {
+    for (const APP_ENV of ["local", "test"]) {
+      expect(
+        loadConfig({ ...MINIMAL_ENV, APP_ENV, AUTH_DEV_SESSIONS: "true" }).AUTH_DEV_SESSIONS,
+      ).toBe(true);
+    }
+  });
+{%- endif %}
+});

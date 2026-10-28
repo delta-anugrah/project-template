@@ -1,0 +1,161 @@
+import { expect, it } from "vitest";
+import { collectionName, exampleOf, fileStem, toPostmanCollection } from "./gen-postman.mjs";
+
+const DOCUMENT = {
+  info: { title: "shop" },
+  paths: {
+    "/items": {
+      post: {
+        parameters: [
+          { in: "header", name: "idempotency-key", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          "201": {
+            content: {
+              "application/json": {
+                schema: { type: "object", properties: { id: { type: "string", format: "uuid" } } },
+              },
+            },
+          },
+        },
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  amount: { type: "integer" },
+                  kind: { type: "string", enum: ["a", "b"] },
+                },
+              },
+            },
+          },
+        },
+      },
+      get: {
+        parameters: [
+          { in: "query", name: "limit", schema: { type: "integer", default: 20 } },
+          { in: "query", name: "cursor", required: true, schema: { type: "string" } },
+        ],
+      },
+    },
+    "/items/{id}": {
+      get: {
+        parameters: [
+          { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+      },
+    },
+  },
+};
+
+type RequestFile = {
+  name: string;
+  url: string;
+  order: number;
+  headers?: { key: string; value: string }[];
+  queryParams?: { key: string; value: string; disabled: boolean }[];
+  pathVariables?: { key: string; value: string }[];
+  body?: { type: string; content: string };
+  scripts?: { type: string; code: string }[];
+  examples: string;
+};
+
+const files = () => toPostmanCollection(DOCUMENT);
+const requestFile = (path: string) => files().get(path) as RequestFile;
+
+it("lays out a v3 collection: one folder per first path segment, one file per request", () => {
+  expect([...files().keys()]).toEqual([
+    ".resources/definition.yaml",
+    "items/.resources/definition.yaml",
+    "items/GET items.request.yaml",
+    "items/POST items.request.yaml",
+    "items/.resources/POST items.resources/examples/201 Created.example.yaml",
+    "items/GET items id.request.yaml",
+  ]);
+  expect(files().get(".resources/definition.yaml")).toMatchObject({
+    $kind: "collection",
+    variables: [{ key: "baseUrl", value: "http://localhost:3000" }],
+  });
+  expect(requestFile("items/GET items id.request.yaml")).toMatchObject({
+    name: "GET /items/{id}",
+    url: "{{baseUrl}}/items/:id",
+    order: 3000,
+    pathVariables: [{ key: "id", value: "<uuid>" }],
+  });
+});
+
+it("gives an idempotent request a fresh key before each send", () => {
+  const create = requestFile("items/POST items.request.yaml");
+  expect(create.headers).toContainEqual({ key: "Idempotency-Key", value: "{{idempotencyKey}}" });
+  expect(create.scripts?.[0]?.type).toBe("beforeRequest");
+  expect(create.scripts?.[0]?.code).toContain("{{$guid}}");
+  expect(create.body).toEqual({
+    type: "json",
+    content: JSON.stringify({ amount: "<integer>", kind: "a" }, null, 2),
+  });
+  expect(create.examples).toBe("./.resources/POST items.resources/examples");
+});
+
+it("saves a response example per documented status", () => {
+  const example = files().get(
+    "items/.resources/POST items.resources/examples/201 Created.example.yaml",
+  );
+  expect(example).toMatchObject({
+    $kind: "http-example",
+    request: { url: "{{baseUrl}}/items", method: "POST" },
+    response: { statusCode: 201, statusText: "Created", body: { type: "json" } },
+  });
+});
+
+it("keeps optional query parameters disabled and required ones on", () => {
+  const list = requestFile("items/GET items.request.yaml");
+  expect(list.queryParams).toEqual([
+    { key: "limit", value: "20", disabled: true },
+    { key: "cursor", value: "<string>", disabled: false },
+  ]);
+  expect(list.scripts).toBeUndefined();
+});
+
+it("sends the dev session headers from environment variables before every request", () => {
+  const definition = files().get(".resources/definition.yaml") as {
+    scripts: { type: string; code: string }[];
+  };
+  const [script] = definition.scripts;
+  expect(script?.type).toBe("http:beforeRequest");
+  for (const name of [
+    "x-dev-user",
+    "x-dev-tenant",
+    "x-dev-permissions",
+    "devUser",
+    "devTenant",
+    "devPermissions",
+  ])
+    expect(script?.code).toContain(name);
+});
+
+it("names files without characters a file system or Postman rejects", () => {
+  expect(fileStem("get", "/orders/{id}/lines")).toBe("GET orders id lines");
+  expect(fileStem("get", "/files/*")).toBe("GET files -");
+  expect(fileStem("get", "/a:b/c?d")).toBe("GET a-b c-d");
+});
+
+it("fails instead of overwriting when two operations map to one file", () => {
+  const paths = { "/orders/{id}": { get: {} }, "/orders/id": { get: {} } };
+  expect(() => toPostmanCollection({ info: { title: "shop" }, paths })).toThrow(
+    "GET orders id.request.yaml",
+  );
+});
+
+it("accepts only a project slug as the collection folder it rebuilds", () => {
+  expect(collectionName("demo-shop")).toBe("demo-shop");
+  for (const title of ["", "..", "../x", "a/b", "Demo Shop", "x"])
+    expect(() => collectionName(title)).toThrow("not a project slug");
+});
+
+it("builds placeholders from the schema, never random values", () => {
+  expect(exampleOf({ type: ["string", "null"] })).toBe("<string|null>");
+  expect(exampleOf({ type: "array", items: { type: "boolean" } })).toEqual(["<boolean>"]);
+  expect(exampleOf({ type: "string", example: "x" })).toBe("x");
+  expect(exampleOf(undefined)).toBe("<value>");
+});

@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 1. Start from a clean branch off `dev`: `git status --short` must be empty. Create a branch named chore/template-update.
 2. Run `copier update --trust --defaults --conflict rej`. Note the old and new template versions from its output.
-3. Find conflicts with the commands below (the first finds reject files, the second inline markers). Resolve every one by hand: keep the template change in files listed in `.template-owned`, keep the project change everywhere else, then delete the reject file. Both commands must print nothing at the end.
+3. Find conflicts with the commands below (the first finds reject files, the second inline markers). Resolve every one by hand: keep the template change in files listed in `.template-owned`, keep the project change everywhere else (a `!` line there excludes a path from that list, such as the generated Kysely types), then delete the reject file. Both commands must print nothing at the end.
 
 ```bash
 find . -name '*.rej' -not -path './node_modules/*'

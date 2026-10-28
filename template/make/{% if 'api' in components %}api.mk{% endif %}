@@ -1,0 +1,20 @@
+# managed by project-template: change it upstream
+
+.PHONY: dev api-docs check-api-docs
+
+API_DOCS = packages/contracts/openapi.json postman/collections
+# tsx runs the TypeScript api sources; workspace-source resolves workspace packages to their source.
+GEN_OPENAPI = pnpm --dir apps/api exec tsx --conditions=workspace-source ../../scripts/gen-openapi.mjs
+
+dev: db-up ## Start the local Postgres, then the api in watch mode on API_PORT (env from .env, then .env.example)
+	@$(DB_ENV) pnpm --dir apps/api run dev
+
+api-docs: ## Regenerate packages/contracts/openapi.json from the routes, then the Postman collection from it
+	$(GEN_OPENAPI)
+	node scripts/gen-postman.mjs
+
+check-api-docs: api-docs ## Fail if the committed OpenAPI or Postman files differ from a fresh api-docs run
+	@git diff --exit-code -- $(API_DOCS) || { echo "API docs are stale: run make api-docs and commit the result" >&2; exit 1; }
+	@test -z "$$(git ls-files --others --exclude-standard -- $(API_DOCS))" || { echo "API docs are not committed: run make api-docs and commit the result" >&2; exit 1; }
+
+check: check-api-docs

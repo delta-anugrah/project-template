@@ -14,7 +14,12 @@ def test_generated_project_passes_make_ci(render, answers_set):
     setup = run(["make", "setup"], cwd=project)
     assert setup.returncode == 0, setup.stdout + setup.stderr
     git(project, "add", "-A")
-    result = run(["make", "ci"], cwd=project)
+    git(project, "commit", "--no-verify", "-qm", "init")
+    try:
+        result = run(["make", "ci"], cwd=project)
+    finally:
+        if (project / "compose.yml").exists():
+            run(["docker", "compose", "down", "-v"], cwd=project)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

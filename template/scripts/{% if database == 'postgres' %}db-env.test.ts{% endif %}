@@ -1,0 +1,46 @@
+import { expect, it } from "vitest";
+import { mergeEnv, withDatabaseSuffix } from "./db-env.mjs";
+
+const EXAMPLE = "MIGRATOR_DATABASE_URL=postgres://example@localhost/db\nAPP_ENV=local\n";
+const DOTENV =
+  "MIGRATOR_DATABASE_URL=postgres://dotenv@localhost/db?sslmode=disable&connect_timeout=5\n";
+
+it("lets .env override .env.example", () => {
+  expect(mergeEnv([EXAMPLE, DOTENV], {})).toEqual({
+    MIGRATOR_DATABASE_URL: "postgres://dotenv@localhost/db?sslmode=disable&connect_timeout=5",
+    APP_ENV: "local",
+  });
+});
+it("lets the caller's environment win over both files", () => {
+  const merged = mergeEnv([EXAMPLE, DOTENV], {
+    MIGRATOR_DATABASE_URL: "postgres://shell@localhost/db",
+  });
+  expect(merged.MIGRATOR_DATABASE_URL).toBe("postgres://shell@localhost/db");
+  expect(merged.APP_ENV).toBe("local");
+});
+it("keeps shell characters in values as plain text", () => {
+  expect(mergeEnv(["V=a b $HOME `id` & x\n"], {}).V).toBe("a b $HOME `id` & x");
+});
+it("points both DB URLs at the suffixed database and keeps the query string", () => {
+  const env = withDatabaseSuffix(
+    {
+      DATABASE_URL: "postgres://app:pw@localhost:5432/shop?sslmode=disable",
+      MIGRATOR_DATABASE_URL: "postgres://migrator:pw@localhost:5432/shop",
+      APP_ENV: "local",
+    },
+    "_test",
+  );
+  expect(env).toEqual({
+    DATABASE_URL: "postgres://app:pw@localhost:5432/shop_test?sslmode=disable",
+    MIGRATOR_DATABASE_URL: "postgres://migrator:pw@localhost:5432/shop_test",
+    APP_ENV: "local",
+  });
+});
+it("leaves a missing URL alone", () => {
+  expect(withDatabaseSuffix({ APP_ENV: "local" }, "_test")).toEqual({ APP_ENV: "local" });
+});
+it("refuses an invalid URL without printing it", () => {
+  expect(() => withDatabaseSuffix({ DATABASE_URL: "not a url pw-x" }, "_test")).toThrow(
+    /^DATABASE_URL is not a valid URL$/,
+  );
+});

@@ -1,0 +1,90 @@
+import { toMinor, type DB, type Minor } from "@{{ project_slug }}/core";
+import type { Kysely, Selectable, Transaction } from "kysely";
+import type { TenantScoped } from "../../auth/tenant.js";
+import type { Cursor } from "../../pagination.js";
+
+export type OrderRecord = TenantScoped<{
+  id: string;
+  customerRef: string;
+  amountMinor: Minor;
+  currency: string;
+  status: string;
+  createdAt: Date;
+}>;
+
+export type OrderPageQuery = { tenantId: string; after: Cursor | null; limit: number };
+
+export type OrdersRepository = {
+  insert(trx: Transaction<DB>, order: OrderRecord): Promise<void>;
+  /** Null when the order does not exist or belongs to another tenant. */
+  findById(tenantId: string, id: string): Promise<OrderRecord | null>;
+  /** Newest first, ordered by (createdAt, id) desc, starting after the cursor. */
+  list(query: OrderPageQuery): Promise<OrderRecord[]>;
+};
+
+const COLUMNS = [
+  "id",
+  "tenant_id",
+  "customer_ref",
+  "amount_minor",
+  "currency",
+  "status",
+  "created_at",
+] as const;
+
+type OrderRow = Pick<Selectable<DB["orders"]>, (typeof COLUMNS)[number]>;
+
+function toRecord(row: OrderRow): OrderRecord {
+  return {
+    id: row.id,
+    tenantId: row.tenant_id,
+    customerRef: row.customer_ref,
+    // pg returns bigint as a string; toMinor rejects anything beyond a safe integer.
+    amountMinor: toMinor(Number(row.amount_minor)),
+    currency: row.currency,
+    status: row.status,
+    createdAt: row.created_at,
+  };
+}
+
+export function createOrdersRepository(db: Kysely<DB>): OrdersRepository {
+  return {
+    insert: async (trx, order) => {
+      await trx
+        .insertInto("orders")
+        .values({
+          id: order.id,
+          tenant_id: order.tenantId,
+          customer_ref: order.customerRef,
+          amount_minor: order.amountMinor,
+          currency: order.currency,
+          status: order.status,
+          created_at: order.createdAt,
+        })
+        .execute();
+    },
+    findById: async (tenantId, id) => {
+      const row = await db
+        .selectFrom("orders")
+        .select(COLUMNS)
+        .where("tenant_id", "=", tenantId)
+        .where("id", "=", id)
+        .executeTakeFirst();
+      return row === undefined ? null : toRecord(row);
+    },
+    list: async ({ tenantId, after, limit }) => {
+      let query = db.selectFrom("orders").select(COLUMNS).where("tenant_id", "=", tenantId);
+      if (after !== null) {
+        query = query.where((eb) =>
+          eb(eb.refTuple("created_at", "id"), "<", eb.tuple(after.createdAt, after.id)),
+        );
+      }
+      const rows = await query
+        .orderBy("created_at", "desc")
+        .orderBy("id", "desc")
+        .limit(limit)
+        .execute();
+      return rows.map(toRecord);
+    },
+  };
+}

@@ -1,0 +1,19 @@
+// managed by project-template: change it upstream
+import { spawnSync } from "node:child_process";
+import { expect, it } from "vitest";
+
+const SETUP = new URL("./int-global-setup.mjs", import.meta.url).href;
+const REMOTE_URL = "postgres://app:s3cret-pw@db.example.com:5432/shop?sslmode=disable";
+
+it("refuses a non-local database without printing it", () => {
+  const result = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", `await (await import(${JSON.stringify(SETUP)})).default();`],
+    { encoding: "utf8", env: { DATABASE_URL: REMOTE_URL } },
+  );
+  const output = result.stdout + result.stderr;
+  expect(result.status).not.toBe(0);
+  expect(output).toContain("refused DATABASE_URL");
+  expect(output).not.toContain("db.example.com");
+  expect(output).not.toContain("s3cret-pw");
+});

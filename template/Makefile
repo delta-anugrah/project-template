@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor configure setup fmt fmt-check lint typecheck test test-hooks dup-check check-docs check-comments check-workflows ai-lint lint-workflows check ci
+.PHONY: help doctor configure setup fmt fmt-check lint typecheck test test-hooks dup-check check-docs check-comments check-workflows check-env-example ai-lint lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -46,6 +46,9 @@ check-comments: ## Check comments (one line, no dead code)
 check-workflows: ## Check workflow policy (pins, permissions, timeouts)
 	node scripts/check-workflows.mjs
 
+check-env-example: ## Check .env.example lists exactly the config keys
+	node scripts/check-env-example.mjs
+
 ai-lint: ## Check the Claude layer (frontmatter, links, hooks, guard table)
 	node scripts/ai-lint.mjs
 
@@ -56,8 +59,9 @@ lint-workflows: ## Lint workflows with actionlint and zizmor (needs Docker)
 	docker run --rm -v "$(CURDIR)":/repo -w /repo $(ACTIONLINT)
 	docker run --rm -v "$(CURDIR)":/repo -w /repo $(ZIZMOR) --offline .github/workflows
 
-check: fmt-check lint typecheck test dup-check check-docs check-comments check-workflows ai-lint ## Run every check
+check: fmt-check lint typecheck test dup-check check-docs check-comments check-workflows check-env-example ai-lint ## Run every check
 
 ci: check lint-workflows ## Run what CI runs
 
+-include make/*.mk
 -include project.mk

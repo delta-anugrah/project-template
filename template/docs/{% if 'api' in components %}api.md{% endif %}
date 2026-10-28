@@ -1,0 +1,152 @@
+# API
+
+The backend lives in `apps/api` (Fastify). Shared request and response schemas live in `packages/contracts` (zod), so the web app and the tests check against the same shapes. Business logic stays in `packages/core`, which never imports Fastify. `packages/contracts/src/errors.ts` holds the error envelope schema, `packages/contracts/src/health.ts` the probe responses, `packages/contracts/src/orders.ts` the example module's bodies, queries and responses, and `packages/contracts/src/index.ts` exports them.
+
+## Run it
+
+- `make dev`: starts the local Postgres (`make db-up`), then the api in watch mode with `tsx watch`. It listens on `API_PORT` (default 3000). Env comes from your shell, then the .env file, then `.env.example`. Run `make db-migrate` once first on a fresh database.
+- Build: `make typecheck` compiles every package to dist. Run the built api with `pnpm --dir apps/api start`, which uses `node --enable-source-maps` so err.at in the logs points at the src file, not at dist.
+- On `APP_ENV=local` the api listens on 127.0.0.1 only; elsewhere on every interface (a container needs that).
+
+## Layout
+
+| Path                                        | What it does                                                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/main.ts`                      | The only file that reads config (through `loadProcessConfig` in core), opens the pool and calls `listen`        |
+| `apps/api/src/app.ts`                       | `buildApp(deps)`: the composition root. Takes config, logger, db, clock and the session resolver; never listens |
+| `apps/api/src/auth/session.ts`              | `Session`, `SessionResolver` (the seam for authentication) and `devSessionResolver`                             |
+| `apps/api/src/auth/policy.ts`               | `Permission`, `RoutePolicy` and the startup check that every route has a policy                                 |
+| `apps/api/src/auth/permit.ts`               | `permit(session, permission)`: 401 without a session, 403 without the permission; `sessionOf(request)`          |
+| `apps/api/src/auth/tenant.ts`               | `TenantScoped<T>`, a type for rows and inputs that belong to one tenant                                         |
+| `apps/api/src/route-allowlist.ts`           | `ROUTE_ALLOWLIST`: the routes without a policy, each with a reason                                              |
+| `apps/api/src/plugins/request-id.ts`        | Request ID, request context, the one log line per request                                                       |
+| `apps/api/src/plugins/errors.ts`            | The global error and not-found handlers                                                                         |
+| `apps/api/src/plugins/security.ts`          | helmet headers, CORS, the rate limit                                                                            |
+| `apps/api/src/plugins/openapi.ts`           | Registers `@fastify/swagger` so every route's zod schemas form the OpenAPI document                             |
+| `apps/api/src/plugins/shutdown.ts`          | Graceful shutdown on `SIGTERM` and `SIGINT`                                                                     |
+| `apps/api/src/plugins/timeout.ts`           | `withTimeout`, used by the readiness probe and the shutdown grace period                                        |
+| `apps/api/src/health/health.routes.ts`      | The liveness and readiness probes                                                                               |
+| `apps/api/src/testing/error-leak.routes.ts` | Test-only routes, registered only when `APP_ENV=test`                                                           |
+| `apps/api/src/openapi-document.ts`          | `buildOpenApiDocument()`: the app's OpenAPI document, built without env or a database (used by `make api-docs`) |
+| `apps/api/src/pagination.ts`                | `encodeCursor` and `decodeCursor`: the opaque cursor of every list route                                        |
+| `apps/api/src/modules/orders/`              | The example module (orders): the pattern every new module copies                                                |
+
+Files under the plugins, health and testing folders of `apps/api/src`, plus `apps/api/src/pagination.ts`, `apps/api/src/openapi-document.ts`, `apps/api/src/auth/policy.ts`, `apps/api/src/auth/permit.ts`, `apps/api/src/auth/tenant.ts` and `apps/api/src/route-coverage.int.test.ts`, are template-owned: change them upstream. `apps/api/src/auth/session.ts`, `apps/api/src/route-allowlist.ts` and the orders module are yours to edit.
+
+## Request ID
+
+Every response carries an `x-request-id` header, errors and 404s included. A caller's `x-request-id` is kept only when it is a UUID (36 characters); anything else gets a fresh UUIDv7, so a hostile header never reaches the logs. The same id is `requestId` in the error body and on every log line of that request.
+
+## Errors (PROD-1)
+
+Every error response is `{ error: { code, message, requestId } }`; a validation error adds `fields: [{ path, code }]` inside `error`. The message is the safe text for the code from core's `SAFE_MESSAGES`, never the thrown message, stack, SQL or a file path. `errorEnvelopeSchema` in `packages/contracts` is the schema.
+
+| Cause                                         | Status            | `code`                    |
+| --------------------------------------------- | ----------------- | ------------------------- |
+| Body, query or params fail the zod schema     | 400               | `VALIDATION`              |
+| Unknown key in a strict body                  | 400               | `VALIDATION`              |
+| Body larger than `API_BODY_LIMIT_BYTES`       | 413               | `PAYLOAD_TOO_LARGE`       |
+| No session on an `auth` route                 | 401               | `UNAUTHENTICATED`         |
+| Session without the route's permission        | 403               | `FORBIDDEN`               |
+| Over the rate limit                           | 429               | `RATE_LIMITED`            |
+| `Idempotency-Key` still running               | 409               | `IDEMPOTENCY_IN_PROGRESS` |
+| `Idempotency-Key` reused with another body    | 422               | `IDEMPOTENCY_MISMATCH`    |
+| No such route                                 | 404               | `NOT_FOUND`               |
+| A thrown `AppError`                           | its code's status | its code                  |
+| A Postgres error (unique violation and so on) | mapped by core    | for example `CONFLICT`    |
+| Anything else                                 | 500               | `INTERNAL`                |
+
+Throw `AppError` from core for expected failures. 5xx errors are logged at `error` with `status` and the full `err`; 4xx (404 included) at `info` with `status` and `errorCode` only.
+
+## Logs (PROD-2)
+
+The logger is core's `createLogger` with `source: "api"`. One `info` line per request (`msg: "request"`) carries `requestId`, `method`, `route` (the route pattern, absent on a 404), `status`, `durationMs`, and `userId` and `tenantId` when a session exists. Error lines add `errorCode` and `err`, whose `at` field names the source line. Fastify's own per-request lines are off; its other internal lines go through the same logger.
+
+## Route policies (SEC-2, SEC-8)
+
+Every route sets `policy` in its route config, a `RoutePolicy`:
+
+- `{ kind: "public", rateLimit: { max, timeWindowMs } }`: anyone may call it. The limit becomes that route's own rate limit (its own counter per client IP), in place of the global one.
+- `{ kind: "auth", permission: "orders:read" }`: the caller needs a session that holds the permission. `permit` runs first, before the route's own preHandlers and handler, so no route code runs for a caller who is not allowed. It checks the request's `session` and answers 401 `UNAUTHENTICATED` without a session and 403 `FORBIDDEN` without the permission, both in the error envelope.
+
+A `Permission` is `<resource>:<action>` (type `` `${string}:${string}` ``); each module declares its own. An `onRoute` hook checks every route when it is registered, so the app fails to start when a route has no policy and no `ROUTE_ALLOWLIST` entry, a `policy` is not a `RoutePolicy` object (for example `null`), a public policy has no valid `rateLimit`, a permission is not `resource:action`, or an auth route sets `skipSession`. `ROUTE_ALLOWLIST` in `apps/api/src/route-allowlist.ts` lists the routes without a policy, each with a `reason`: the CORS preflight (`OPTIONS *`) and the test-only `/__test/*` routes. The HEAD route Fastify adds for a GET carries the GET's policy, and a GET allowlist entry covers its HEAD. `apps/api/src/route-coverage.int.test.ts` reads the registered routes from Fastify's router (`printRoutes`), independent of the policy hook, and checks that each one has a policy or an allowlist reason and that every allowlist entry names a real route.
+
+In the handler of an `auth` route, `sessionOf(request)` from `apps/api/src/auth/permit.ts` returns the `Session` (not `Session | null`): `permit` has already run, so a null session there is a bug and `sessionOf` throws `INTERNAL`.
+
+Data that belongs to one tenant has the type `TenantScoped<T>` (`T & { tenantId: string }`). Take the tenant from the request's `session`, never from the body.
+
+## Sessions
+
+`buildApp` takes a `SessionResolver`. After the rate limit (in a `preHandler`), it resolves the caller's session (`userId`, `tenantId`, `permissions`) for every matched route except those with `skipSession`, stores it on the request (`session`), and adds `userId` and `tenantId` to the request context so log lines carry them. 404s and rate-limited requests never reach the resolver. Route code reads the request's `session`; it never resolves again.
+
+`apps/api/src/main.ts` picks the resolver. By default every request is anonymous. With `AUTH_DEV_SESSIONS=true` it builds `devSessionResolver`, which trusts three headers: `x-dev-user`, `x-dev-tenant` and `x-dev-permissions` (comma-separated, for example `orders:read,orders:create`). A missing or blank user or tenant means no session. The api logs a warning at startup when the flag is on, and core's config refuses the flag unless `APP_ENV` is `local` or `test`, so staging and prod never trust these headers. Without the flag the headers mean nothing. Replace the anonymous resolver with your real one (cookies or tokens) in `apps/api/src/main.ts`.
+
+## Health
+
+- `GET /health` (and `HEAD`): 200 `{ status: "ok", release }` while the process runs.
+- `GET /health/ready` (and `HEAD`): 200 `{ status: "ok" }` when `SELECT 1` answers within 1 s, else 503 with the error envelope (`UNAVAILABLE`).
+
+Both have a `public` policy with their own rate limit (600 requests per minute per client IP, apart from the global limit), and never look up a session (route config `skipSession: true`).
+
+## Security (SEC-8)
+
+- helmet sets the security headers; Fastify sends no `x-powered-by`.
+- CORS allows only the origins in `API_CORS_ORIGINS` (comma-separated); empty means no cross-origin access.
+- The global rate limit is 300 requests per minute per client IP, kept in memory per process. A `public` route uses its policy's limit instead. Behind a reverse proxy every client shares the proxy's IP until Fastify's `trustProxy` is set for that proxy.
+- `API_BODY_LIMIT_BYTES` caps every request body (default 1 MiB).
+
+## Shutdown
+
+On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight requests finish for up to 10 s, closes the DB pool and exits 0. It exits 1 when requests outlast the 10 s grace period or the pool fails to close; the pool is closed either way.
+
+## OpenAPI and Postman
+
+`packages/contracts/openapi.json` is generated from the routes' zod schemas (`@fastify/swagger`, registered in `apps/api/src/plugins/openapi.ts` before any route). `apps/api/src/openapi-document.ts` builds the app from fixed config and a database that never connects, so the document needs no env, network or Postgres, and test-only routes never appear in it. `postman/collections/<project>/` is generated from that document in the Postman v3 collection format (open the repo folder in Postman): one YAML file per request, one folder per first path segment, and a saved example per documented response in each folder's .resources directory. Every URL uses `{{baseUrl}}` (the collection default is `http://localhost:3000`), and requests that take an `Idempotency-Key` get a pre-request script that sets a fresh key on each send (remove that script to replay a key). Bodies, parameters and examples show placeholders such as `<string>`, never random values, so the output is the same on every machine.
+
+A collection-level pre-request script sends `x-dev-user`, `x-dev-tenant` and `x-dev-permissions` from the `devUser`, `devTenant` and `devPermissions` variables when they are set, so the orders requests work against `make dev` with `AUTH_DEV_SESSIONS=true`.
+
+`postman/environments/` holds `local`, `staging` and `prod` with `baseUrl` (staging and prod come from the domain answers, or example hosts) and the three dev session variables: `local` has sample values with both orders permissions, staging and prod leave them empty (deployed apps refuse dev sessions). They are yours: `make api-docs` never touches them, and secrets never go in them.
+
+- `make api-docs` regenerates both (the OpenAPI keys sorted, every file Prettier-formatted, the collection folder rebuilt from scratch so removed routes disappear). Run it after you change a route or a schema in `packages/contracts`, and commit the result.
+- `make check-api-docs` regenerates them and fails if they differ from git or are not committed; `make check` runs it, so CI fails on a stale document.
+- Both belong to the project: template updates leave them alone, and the Claude file guard blocks hand edits.
+- The generator refuses an OpenAPI title that is not a project slug (it names the folder it rebuilds) and fails when two operations map to the same file name.
+- The Postman CLI does not run in CI (it needs a Postman login). The contract gate is the integration tests, which parse every response with the zod schemas.
+
+## Module layering (MAINT-2)
+
+Feature code lives in `apps/api/src/modules/<name>/` (the lint covers `apps/*/src/modules/**`, so any app that adds modules gets it): `<name>.routes.ts` imports `<name>.controller.ts`, which imports `<name>.service.ts`, which imports `<name>.repository.ts`. ESLint (`no-restricted-imports`, set in `packages/tooling/eslint.mjs`) rejects skipping a layer (a route importing a service or repository, a controller importing a repository), importing upward, and importing another module's repository from any file: other modules go through their service. A repository is imported only as a sibling (`./<name>.repository.js`). Tests and the composition root (`apps/api/src/app.ts`) are exempt.
+
+## Example module: orders
+
+`apps/api/src/modules/orders/` is the reference module: copy its shape for a new one. Once your own modules cover the same ground, the `remove-example` Claude skill removes it. It shows validation, authz, tenant scoping, idempotency, the outbox, the audit log and cursor pagination on one table (`orders`, migration `db/migrations/20261028000000_orders.sql`).
+
+| File                 | Layer                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| orders.routes.ts     | Routes with their policy and zod schemas from `packages/contracts/src/orders.ts`      |
+| orders.controller.ts | The HTTP view: takes the tenant from the session, decodes and encodes the cursor      |
+| orders.service.ts    | The business flow: idempotency, the transaction, the outbox event and the audit entry |
+| orders.repository.ts | Kysely queries; every read filters by `tenant_id` in SQL                              |
+| orders.constants.ts  | Permissions, the event type, the audit action and the other fixed values              |
+
+Routes (all `auth`):
+
+- `POST /orders` (`orders:create`): body `{ customerRef, amountMinor, currency }`. `amountMinor` is a positive integer in minor units (DATA-4), `currency` is three capital letters. The `Idempotency-Key` header (at most 255 characters, not blank, used exactly as sent) is required; without it the answer is 400 `VALIDATION`. A new key gives 201 with the order. The same key and body again give the stored 201 response with the header `idempotent-replayed: true`; while the first request still runs, 409 `IDEMPOTENCY_IN_PROGRESS`; another body, 422 `IDEMPOTENCY_MISMATCH`. Keys are scoped by route and tenant (scope `POST /orders <tenantId>`), so two tenants never collide on a key. The scope is tenant-wide, not per user: a second user in the same tenant who reuses a key gets the first user's stored response. Add the user id to the scope if your module needs per-user keys.
+- `GET /orders?cursor&limit` (`orders:read`): the tenant's orders, newest first (`createdAt` then `id`, both descending). `limit` defaults to 20, at most 100. The response is `{ items, nextCursor }`; pass `nextCursor` back as `cursor` for the next page, and `null` means the last page.
+- `GET /orders/:id` (`orders:read`): one order. An unknown id and another tenant's order both give 404 `NOT_FOUND`, never 403.
+
+The create flow runs `begin` on the idempotency store first, on its own. Then one transaction inserts the order, enqueues the outbox event (`type: "order.created"`), writes the audit entry (`action: "order.create"`) and stores the response with `complete`. When anything in it fails, the transaction rolls back and the service calls `release`, so a retry with the same key can run instead of waiting 24 hours. If `release` fails too, the service logs it at `error` and still throws the original error; that key stays locked until it expires.
+
+A replay parses the stored body with the current `orderSchema`. A contract change can therefore break the replay of keys stored in the last 24 hours (a 500); keep response changes additive, or accept that window.
+
+The cursor is base64url JSON of `{ createdAt, id }`, the last row of the page. `decodeCursor` checks it strictly (base64url characters, at most 200 of them, JSON with exactly an ISO timestamp and a UUID) and throws `VALIDATION` otherwise. A cursor from another tenant is harmless: the query always filters by the session's tenant.
+
+The `app` role may only insert and read `orders` (the migration revokes `UPDATE` and `DELETE`); grant more in a new migration when the module needs it.
+
+## Tests
+
+- `apps/api/src/auth/auth.test.ts` (unit) wires the plugins on a bare Fastify and checks the startup failures (including a non-object policy), that `permit` runs before a route's own preHandlers, 401 and 403 with the exact error envelope, `sessionOf`, the dev resolver and a public route's own limit.
+- `apps/api/src/app.int.test.ts`, `apps/api/src/error-leak.int.test.ts` and `apps/api/src/route-coverage.int.test.ts` build the app with `buildApp` and call it through Fastify's inject, no open port. They run in `make test-integration` against the local test database, and in `make coverage` (part of `make ci`) together with the unit tests.
+- The error-leak test throws a canary and runs failing SQL through the test-only routes, then checks the response has only the safe envelope and the log line with the same `requestId` has the canary and the source line in `at`.
+- The orders module has a service unit test with a fake repository and a fixed clock (orders.service.test.ts), and three integration test files: orders.int.test.ts (contract, validation, paging, the release after a failed create), orders.concurrency.int.test.ts (10 parallel posts with one key make one order and one outbox row; another body is 422) and orders.idor.int.test.ts (another tenant's order is 404, another tenant's cursor shows only your rows). They build the app with `buildTestApp` from `apps/api/src/testing/test-app.ts` (the real app on the test database, a silent logger, dev sessions). Integration tests parse every response with the zod schemas from `packages/contracts`: that is the contract check.
+- Workspace packages export their `src` under the `workspace-source` condition, which vitest and `make dev` use, so tests and dev never run a stale `dist`.

@@ -1,0 +1,71 @@
+// managed by project-template: change it upstream
+import { createDatabase, createLogger, loadProcessConfig, systemClock } from "@{{ project_slug }}/core";
+import { afterAll, describe, expect, it } from "vitest";
+import { buildApp } from "./app.js";
+import { ROUTE_ALLOWLIST } from "./route-allowlist.js";
+
+const config = loadProcessConfig();
+const logger = createLogger({ config, source: "api", destination: { write: () => undefined } });
+const db = createDatabase(config.DATABASE_URL, {
+  onPoolError: (error) => {
+    throw error;
+  },
+});
+const sessions = { resolve: () => Promise.resolve(null) };
+const app = await buildApp({ config, logger, db, clock: systemClock, sessions });
+
+afterAll(async () => {
+  await app.close();
+  await db.destroy();
+});
+
+const TREE_LINE = /^((?:[│ ] {3})*)[├└]── (.+?)(?: \(([A-Z, ]+)\))?$/;
+const TREE_INDENT = 4;
+
+/** Every "METHOD url" in Fastify's router, read from printRoutes so it does not depend on the policy hook. */
+function routerRoutes(): string[] {
+  const path: string[] = [];
+  const routes: string[] = [];
+  for (const line of app.printRoutes({ commonPrefix: false }).split("\n")) {
+    const match = TREE_LINE.exec(line);
+    if (!match) continue;
+    const [, indent = "", segment = "", methods] = match;
+    path.length = indent.length / TREE_INDENT;
+    path.push(segment);
+    for (const method of methods?.split(", ") ?? []) routes.push(`${method} ${path.join("")}`);
+  }
+  return routes.sort();
+}
+
+function coveredRoutes(): string[] {
+  return app.routeCoverage.map((route) => `${route.method} ${route.url}`).sort();
+}
+
+describe("route coverage", () => {
+  it("route coverage: every registered route has a policy or an allowlist reason", () => {
+    const registered = routerRoutes();
+    expect(registered).toContain("GET /health");
+    expect(coveredRoutes()).toEqual(registered);
+    for (const route of app.routeCoverage) {
+      const covered = route.policy !== undefined || (route.reason ?? "").trim() !== "";
+      expect(covered, `${route.method} ${route.url}`).toBe(true);
+    }
+    const health = app.routeCoverage.filter((route) => route.url.startsWith("/health"));
+    expect(health.map((route) => `${route.method} ${route.url}`).sort()).toEqual([
+      "GET /health",
+      "GET /health/ready",
+      "HEAD /health",
+      "HEAD /health/ready",
+    ]);
+    for (const route of health) expect(route.policy?.kind).toBe("public");
+  });
+
+  it("every allowlist entry names a registered route", () => {
+    const registered = new Set(routerRoutes());
+    for (const entry of ROUTE_ALLOWLIST) {
+      expect(registered.has(`${entry.method} ${entry.url}`), `${entry.method} ${entry.url}`).toBe(
+        true,
+      );
+    }
+  });
+});

@@ -1,0 +1,45 @@
+// managed by project-template: change it upstream
+import { healthSchema, readySchema } from "@{{ project_slug }}/contracts";
+import { AppError, type DB } from "@{{ project_slug }}/core";
+import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { sql, type Kysely } from "kysely";
+import type { RoutePolicy } from "../auth/policy.js";
+import { withTimeout } from "../plugins/timeout.js";
+
+const READY_TIMEOUT_MS = 1000;
+const PROBES_PER_MINUTE = 600;
+const ONE_MINUTE_MS = 60_000;
+const PROBE_POLICY: RoutePolicy = {
+  kind: "public",
+  rateLimit: { max: PROBES_PER_MINUTE, timeWindowMs: ONE_MINUTE_MS },
+};
+const PROBE = { policy: PROBE_POLICY, skipSession: true };
+
+async function pingDatabase(db: Kysely<DB>): Promise<void> {
+  try {
+    await withTimeout(sql`SELECT 1`.execute(db), READY_TIMEOUT_MS);
+  } catch (cause) {
+    throw new AppError("UNAVAILABLE", "database did not answer SELECT 1", { cause });
+  }
+}
+
+/** GET and HEAD (Fastify adds HEAD for every GET); probes have their own rate limit and skip the session lookup. */
+export function healthRoutes(
+  app: FastifyInstance,
+  deps: { release: string; db: Kysely<DB> },
+): void {
+  const routes = app.withTypeProvider<ZodTypeProvider>();
+  routes.get("/health", { config: PROBE, schema: { response: { 200: healthSchema } } }, () => ({
+    status: "ok" as const,
+    release: deps.release,
+  }));
+  routes.get(
+    "/health/ready",
+    { config: PROBE, schema: { response: { 200: readySchema } } },
+    async () => {
+      await pingDatabase(deps.db);
+      return { status: "ok" as const };
+    },
+  );
+}
