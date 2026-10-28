@@ -12,6 +12,7 @@ COLLECTION = "postman/collections/demo-shop"
 CREATE_ORDER = f"{COLLECTION}/orders/POST orders.request.yaml"
 CREATE_EXAMPLE = f"{COLLECTION}/orders/.resources/POST orders.resources/examples/201 Created.example.yaml"
 ENVIRONMENTS = ("local", "staging", "prod")
+DEV_SESSION_VARIABLES = ("devUser", "devTenant", "devPermissions")
 API_DOCS_PATHS = (
     "scripts/gen-openapi.mjs",
     "scripts/gen-postman.mjs",
@@ -117,6 +118,10 @@ def test_postman_collection_is_v3_yaml_with_base_url_and_fresh_idempotency_keys(
     assert headers["Idempotency-Key"] == "{{idempotencyKey}}"
     assert create["scripts"][0]["type"] == "beforeRequest"
     assert "{{$guid}}" in create["scripts"][0]["code"]
+    session = definition["scripts"][0]
+    assert session["type"] == "http:beforeRequest"
+    for header in ("x-dev-user", "x-dev-tenant", "x-dev-permissions"):
+        assert header in session["code"]
     example = load(project / CREATE_EXAMPLE)
     assert example["$kind"] == "http-example"
     assert example["response"]["statusCode"] == 201
@@ -129,13 +134,20 @@ def test_postman_environments_hold_only_base_url_placeholders(render):
     for env in ENVIRONMENTS:
         environment = load(project / f"postman/environments/{env}.yaml")
         assert environment["name"] == env
-        assert [v["key"] for v in environment["values"]] == ["baseUrl"]
-        urls[env] = environment["values"][0]["value"]
+        values = {v["key"]: v["value"] for v in environment["values"]}
+        assert list(values) == ["baseUrl", *DEV_SESSION_VARIABLES]
+        urls[env] = values["baseUrl"]
+        if env != "local":
+            assert [values[key] for key in DEV_SESSION_VARIABLES] == ["", "", ""]
     assert urls == {
         "local": "http://localhost:3000",
         "staging": "https://staging.example.test",
         "prod": "https://app.example.test",
     }
+    local = load(project / "postman/environments/local.yaml")["values"]
+    assert {"key": "devPermissions", "value": "orders:create,orders:read"} in [
+        {"key": v["key"], "value": v["value"]} for v in local
+    ]
 
 
 def test_coverage_thresholds_configured(render):
@@ -186,3 +198,16 @@ def test_openapi_committed_and_current(render):
     stale = make(project, "check-api-docs")
     assert stale.returncode != 0
     assert '"maxLength": 120' in git(project, "diff", OPENAPI).stdout
+    git(project, "checkout", "--", ".")
+    request = project / CREATE_ORDER
+    request.write_text(request.read_text() + "description: edited by hand\n")
+    git(project, "commit", "--no-verify", "-qam", "edit a generated request")
+    edited = make(project, "check-api-docs")
+    assert edited.returncode != 0
+    assert "API docs are stale" in edited.stderr
+    git(project, "checkout", "HEAD~1", "--", "postman")
+    git(project, "rm", "-rq", "--cached", "postman/collections")
+    git(project, "commit", "--no-verify", "-qm", "untrack the collection")
+    untracked = make(project, "check-api-docs")
+    assert untracked.returncode != 0
+    assert "API docs are not committed" in untracked.stderr

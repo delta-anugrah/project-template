@@ -4,3 +4,15 @@ values:
     value: http://localhost:3000
     enabled: true
     type: default
+  - key: devUser
+    value: dev-user
+    enabled: true
+    type: default
+  - key: devTenant
+    value: dev-tenant
+    enabled: true
+    type: default
+  - key: devPermissions
+    value: orders:create,orders:read
+    enabled: true
+    type: default

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { exampleOf, fileStem, toPostmanCollection } from "./gen-postman.mjs";
+import { collectionName, exampleOf, fileStem, toPostmanCollection } from "./gen-postman.mjs";
 
 const DOCUMENT = {
   info: { title: "shop" },
@@ -73,7 +73,7 @@ it("lays out a v3 collection: one folder per first path segment, one file per re
     "items/.resources/POST items.resources/examples/201 Created.example.yaml",
     "items/GET items id.request.yaml",
   ]);
-  expect(files().get(".resources/definition.yaml")).toEqual({
+  expect(files().get(".resources/definition.yaml")).toMatchObject({
     $kind: "collection",
     variables: [{ key: "baseUrl", value: "http://localhost:3000" }],
   });
@@ -117,8 +117,40 @@ it("keeps optional query parameters disabled and required ones on", () => {
   expect(list.scripts).toBeUndefined();
 });
 
+it("sends the dev session headers from environment variables before every request", () => {
+  const definition = files().get(".resources/definition.yaml") as {
+    scripts: { type: string; code: string }[];
+  };
+  const [script] = definition.scripts;
+  expect(script?.type).toBe("http:beforeRequest");
+  for (const name of [
+    "x-dev-user",
+    "x-dev-tenant",
+    "x-dev-permissions",
+    "devUser",
+    "devTenant",
+    "devPermissions",
+  ])
+    expect(script?.code).toContain(name);
+});
+
 it("names files without characters a file system or Postman rejects", () => {
   expect(fileStem("get", "/orders/{id}/lines")).toBe("GET orders id lines");
+  expect(fileStem("get", "/files/*")).toBe("GET files -");
+  expect(fileStem("get", "/a:b/c?d")).toBe("GET a-b c-d");
+});
+
+it("fails instead of overwriting when two operations map to one file", () => {
+  const paths = { "/orders/{id}": { get: {} }, "/orders/id": { get: {} } };
+  expect(() => toPostmanCollection({ info: { title: "shop" }, paths })).toThrow(
+    "GET orders id.request.yaml",
+  );
+});
+
+it("accepts only a project slug as the collection folder it rebuilds", () => {
+  expect(collectionName("demo-shop")).toBe("demo-shop");
+  for (const title of ["", "..", "../x", "a/b", "Demo Shop", "x"])
+    expect(() => collectionName(title)).toThrow("not a project slug");
 });
 
 it("builds placeholders from the schema, never random values", () => {
