@@ -21,6 +21,7 @@ def test_core_renders_without_db(render):
     assert "./db" not in index and "Database" not in index
     package = json.loads((project / "packages/core/package.json").read_text())
     assert list(package["exports"]) == ["."]
+    assert package["exports"]["."]["workspace-source"] == "./src/index.ts"
     assert "kysely" not in package["dependencies"]
     root = (project / "package.json").read_text()
     assert "kysely" not in root
@@ -35,6 +36,7 @@ def test_core_exports_db_with_postgres(render):
     assert "withRollback" not in index and "testing" not in index
     package = json.loads((project / "packages/core/package.json").read_text())
     assert package["exports"]["./testing"] == {
+        "workspace-source": "./src/db/testing.ts",
         "types": "./dist/db/testing.d.ts",
         "default": "./dist/db/testing.js",
     }

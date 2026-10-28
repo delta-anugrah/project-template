@@ -1,0 +1,68 @@
+import {
+  createDatabase,
+  createLogger,
+  loadProcessConfig,
+  SAFE_MESSAGES,
+  systemClock,
+} from "@{{ project_slug }}/core";
+import { afterAll, describe, expect, it } from "vitest";
+import { buildApp } from "./app.js";
+import { LEAK_CANARY } from "./testing/error-leak.routes.js";
+
+type LogLine = Record<string, unknown> & { err?: { message?: string; at?: string } };
+
+const ROUTES_FILE_FRAME = /^apps\/api\/src\/testing\/error-leak\.routes\.ts:\d+$/;
+const config = loadProcessConfig();
+const lines: LogLine[] = [];
+const logger = createLogger({
+  config,
+  source: "api",
+  destination: { write: (line: string) => void lines.push(JSON.parse(line) as LogLine) },
+});
+const db = createDatabase(config.DATABASE_URL, {
+  onPoolError: (error) => {
+    throw error;
+  },
+});
+const sessions = { resolve: () => Promise.resolve(null) };
+const app = await buildApp({ config, logger, db, clock: systemClock, sessions });
+
+afterAll(async () => {
+  await app.close();
+  await db.destroy();
+});
+
+function linesFor(requestId: string): LogLine[] {
+  return lines.filter((line) => line.requestId === requestId);
+}
+
+async function expectSafe500(url: string) {
+  const res = await app.inject({ method: "GET", url });
+  expect(res.statusCode).toBe(500);
+  const requestId = String(res.headers["x-request-id"]);
+  expect(res.json()).toEqual({
+    error: { code: "INTERNAL", message: SAFE_MESSAGES.INTERNAL, requestId },
+  });
+  for (const leak of [LEAK_CANARY, "at ", ".ts", "/src/", "select", "relation"]) {
+    expect(res.body.toLowerCase()).not.toContain(leak.toLowerCase());
+  }
+  const errorLine = linesFor(requestId).find((line) => line.level === "error");
+  expect(errorLine?.errorCode).toBe("INTERNAL");
+  expect(errorLine?.err?.message).toContain(LEAK_CANARY);
+  expect(errorLine?.err?.at).toMatch(ROUTES_FILE_FRAME);
+  return { requestId, errorLine };
+}
+
+describe("error leaks", () => {
+  it("thrown canary never reaches the response", async () => {
+    const { requestId, errorLine } = await expectSafe500("/__test/throw");
+    expect(errorLine).toMatchObject({ method: "GET", route: "/__test/throw", source: "api" });
+    const requestLine = linesFor(requestId).find((line) => line.msg === "request");
+    expect(requestLine).toMatchObject({ method: "GET", route: "/__test/throw", status: 500 });
+    expect(typeof requestLine?.durationMs).toBe("number");
+  });
+
+  it("db error is mapped", async () => {
+    await expectSafe500("/__test/db-error");
+  });
+});

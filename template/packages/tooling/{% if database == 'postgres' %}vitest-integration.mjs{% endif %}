@@ -1,12 +1,14 @@
 // managed by project-template: change it upstream
 import { fileURLToPath } from "node:url";
 import { defineProject } from "vitest/config";
+import { SOURCE_RESOLVE } from "./vitest.mjs";
 
 const GLOBAL_SETUP = fileURLToPath(new URL("./int-global-setup.mjs", import.meta.url));
 
 /** @param {string} name gets the "-int" suffix that make test-integration selects @param {string} root */
 export function integrationProject(name, root) {
   return defineProject({
+    ssr: { resolve: SOURCE_RESOLVE },
     test: {
       name: `${name}-int`,
       root,

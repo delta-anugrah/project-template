@@ -1,0 +1,22 @@
+import { createDatabase, createLogger, loadProcessConfig, systemClock } from "@{{ project_slug }}/core";
+import { buildApp } from "./app.js";
+import type { SessionResolver } from "./auth/session.js";
+import { installShutdown } from "./plugins/shutdown.js";
+
+const LOOPBACK = "127.0.0.1";
+const ALL_INTERFACES = "0.0.0.0";
+
+const anonymous: SessionResolver = { resolve: () => Promise.resolve(null) };
+
+const config = loadProcessConfig();
+const logger = createLogger({ config, source: "api" });
+const db = createDatabase(config.DATABASE_URL, {
+  onPoolError: (err) => logger.error({ err }, "idle database connection failed"),
+});
+const app = await buildApp({ config, logger, db, clock: systemClock, sessions: anonymous });
+installShutdown(process, { app, db, logger, exit: (code) => process.exit(code) });
+// Only a container needs every interface; a laptop keeps the api off the LAN.
+await app.listen({
+  port: config.API_PORT,
+  host: config.APP_ENV === "local" ? LOOPBACK : ALL_INTERFACES,
+});

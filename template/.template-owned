@@ -5,6 +5,9 @@ scripts/**
 packages/tooling/**
 packages/core/**
 !packages/core/src/db/schema.gen.ts
+apps/api/src/plugins/**
+apps/api/src/health/**
+apps/api/src/testing/**
 Makefile
 make/**
 db/init/**

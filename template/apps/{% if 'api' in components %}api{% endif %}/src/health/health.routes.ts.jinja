@@ -1,0 +1,39 @@
+// managed by project-template: change it upstream
+import { healthSchema, readySchema } from "@{{ project_slug }}/contracts";
+import { AppError, type DB } from "@{{ project_slug }}/core";
+import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { sql, type Kysely } from "kysely";
+import { withTimeout } from "../plugins/timeout.js";
+
+const READY_TIMEOUT_MS = 1000;
+const NO_RATE_LIMIT = { rateLimit: false } as const;
+
+async function pingDatabase(db: Kysely<DB>): Promise<void> {
+  try {
+    await withTimeout(sql`SELECT 1`.execute(db), READY_TIMEOUT_MS);
+  } catch (cause) {
+    throw new AppError("UNAVAILABLE", "database did not answer SELECT 1", { cause });
+  }
+}
+
+/** GET and HEAD (Fastify adds HEAD for every GET); probes are exempt from the rate limit. */
+export function healthRoutes(
+  app: FastifyInstance,
+  deps: { release: string; db: Kysely<DB> },
+): void {
+  const routes = app.withTypeProvider<ZodTypeProvider>();
+  routes.get(
+    "/health",
+    { config: NO_RATE_LIMIT, schema: { response: { 200: healthSchema } } },
+    () => ({ status: "ok" as const, release: deps.release }),
+  );
+  routes.get(
+    "/health/ready",
+    { config: NO_RATE_LIMIT, schema: { response: { 200: readySchema } } },
+    async () => {
+      await pingDatabase(deps.db);
+      return { status: "ok" as const };
+    },
+  );
+}

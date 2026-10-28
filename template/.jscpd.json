@@ -3,6 +3,7 @@
   "threshold": 0,
   "gitignore": true,
   "ignore": [
+    "pnpm-lock.yaml",
     "**/*.test.ts",
     "**/*.test.mjs",
     "**/generated/**",

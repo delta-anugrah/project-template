@@ -1,0 +1,197 @@
+import { errorEnvelopeSchema, healthSchema } from "@{{ project_slug }}/contracts";
+import {
+  createDatabase,
+  createLogger,
+  isUuid,
+  loadProcessConfig,
+  newId,
+  systemClock,
+  type AppConfig,
+  type DB,
+} from "@{{ project_slug }}/core";
+import {
+  DummyDriver,
+  Kysely,
+  PostgresAdapter,
+  PostgresIntrospector,
+  PostgresQueryCompiler,
+} from "kysely";
+import { afterAll, describe, expect, it } from "vitest";
+import { buildApp } from "./app.js";
+
+const ALLOWED_ORIGIN = "https://app.example.test";
+const BODY_LIMIT = 1024;
+const config: AppConfig = {
+  ...loadProcessConfig(),
+  API_BODY_LIMIT_BYTES: BODY_LIMIT,
+  API_CORS_ORIGINS: [ALLOWED_ORIGIN],
+};
+const logger = createLogger({ config, source: "api", destination: { write: () => undefined } });
+const db = createDatabase(config.DATABASE_URL, {
+  onPoolError: (error) => {
+    throw error;
+  },
+});
+const sessions = { resolve: () => Promise.resolve(null) };
+
+class DownDriver extends DummyDriver {
+  override acquireConnection(): never {
+    throw new Error("connection refused");
+  }
+}
+
+const downDb = new Kysely<DB>({
+  dialect: {
+    createAdapter: () => new PostgresAdapter(),
+    createDriver: () => new DownDriver(),
+    createIntrospector: (kysely) => new PostgresIntrospector(kysely),
+    createQueryCompiler: () => new PostgresQueryCompiler(),
+  },
+});
+
+const app = await buildApp({ config, logger, db, clock: systemClock, sessions });
+
+afterAll(async () => {
+  await app.close();
+  await db.destroy();
+});
+
+function isV7(id: unknown): boolean {
+  return typeof id === "string" && isUuid(id) && id.charAt(14) === "7";
+}
+
+function expectEnvelope(body: string, code: string) {
+  const parsed = errorEnvelopeSchema.parse(JSON.parse(body));
+  expect(parsed.error.code).toBe(code);
+  return parsed.error;
+}
+
+describe("api", () => {
+  it("health answers HEAD with 200", async () => {
+    const head = await app.inject({ method: "HEAD", url: "/health" });
+    expect(head.statusCode).toBe(200);
+    expect(head.body).toBe("");
+    const get = await app.inject({ method: "GET", url: "/health" });
+    expect(healthSchema.parse(get.json())).toEqual({ status: "ok", release: config.release });
+    const ready = await app.inject({ method: "HEAD", url: "/health/ready" });
+    expect(ready.statusCode).toBe(200);
+  });
+
+  it("ready is 503 when the db is down", async () => {
+    const down = await buildApp({ config, logger, db: downDb, clock: systemClock, sessions });
+    try {
+      const res = await down.inject({ method: "GET", url: "/health/ready" });
+      expect(res.statusCode).toBe(503);
+      const error = expectEnvelope(res.body, "UNAVAILABLE");
+      expect(Object.keys(error).sort()).toEqual(["code", "message", "requestId"]);
+      expect(res.body).not.toContain("connection refused");
+    } finally {
+      await down.close();
+    }
+  });
+
+  it("rejects non-uuid request ids", async () => {
+    for (const sent of ["abc", "x".repeat(10_000), "a\nb", `${newId()}0`]) {
+      const res = await app.inject({
+        method: "GET",
+        url: "/health",
+        headers: { "x-request-id": sent },
+      });
+      const echoed = res.headers["x-request-id"];
+      expect(echoed).not.toBe(sent);
+      expect(isV7(echoed)).toBe(true);
+    }
+    const valid = newId();
+    const res = await app.inject({
+      method: "GET",
+      url: "/health",
+      headers: { "x-request-id": valid },
+    });
+    expect(res.headers["x-request-id"]).toBe(valid);
+  });
+
+  it("request id is echoed on 404", async () => {
+    const sent = newId();
+    const res = await app.inject({
+      method: "GET",
+      url: "/no-such-route",
+      headers: { "x-request-id": sent },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(res.headers["x-request-id"]).toBe(sent);
+    expect(expectEnvelope(res.body, "NOT_FOUND").requestId).toBe(sent);
+  });
+
+  it("unknown keys and big bodies are rejected with the envelope", async () => {
+    const unknown = await app.inject({
+      method: "POST",
+      url: "/__test/echo",
+      payload: { name: "ok", isAdmin: true },
+    });
+    expect(unknown.statusCode).toBe(400);
+    const error = expectEnvelope(unknown.body, "VALIDATION");
+    expect(error.fields).toEqual([{ path: "isAdmin", code: "unrecognized_keys" }]);
+    expect(error.requestId).toBe(unknown.headers["x-request-id"]);
+
+    const big = await app.inject({
+      method: "POST",
+      url: "/__test/echo",
+      payload: { name: "x".repeat(BODY_LIMIT * 2) },
+    });
+    expect(big.statusCode).toBe(413);
+    expect(Object.keys(expectEnvelope(big.body, "PAYLOAD_TOO_LARGE")).sort()).toEqual([
+      "code",
+      "message",
+      "requestId",
+    ]);
+
+    const fine = await app.inject({ method: "POST", url: "/__test/echo", payload: { name: "ok" } });
+    expect(fine.json()).toEqual({ name: "ok" });
+  });
+
+  it("security headers present and x-powered-by absent", async () => {
+    for (const url of ["/health", "/no-such-route"]) {
+      const res = await app.inject({ method: "GET", url });
+      expect(res.headers["x-content-type-options"]).toBe("nosniff");
+      expect(res.headers["strict-transport-security"]).toBeDefined();
+      expect(res.headers["content-security-policy"]).toBeDefined();
+      expect(res.headers["x-frame-options"]).toBeDefined();
+      expect(res.headers["x-powered-by"]).toBeUndefined();
+    }
+  });
+
+  it("rate limit answers 429 with the envelope and spares the probes", async () => {
+    const limited = await buildApp({ config, logger, db, clock: systemClock, sessions });
+    try {
+      const send = () => limited.inject({ method: "GET", url: "/no-such-route" });
+      const statuses = new Set<number>();
+      for (let i = 0; i < 300; i += 1) statuses.add((await send()).statusCode);
+      expect([...statuses]).toEqual([404]);
+      const over = await send();
+      expect(over.statusCode).toBe(429);
+      expectEnvelope(over.body, "RATE_LIMITED");
+      expect((await limited.inject({ method: "GET", url: "/health" })).statusCode).toBe(200);
+    } finally {
+      await limited.close();
+    }
+  });
+
+  it("cors allows only configured origins", async () => {
+    const allowed = await app.inject({
+      method: "GET",
+      url: "/health",
+      headers: { origin: ALLOWED_ORIGIN },
+    });
+    expect(allowed.headers["access-control-allow-origin"]).toBe(ALLOWED_ORIGIN);
+    const preflight = await app.inject({
+      method: "OPTIONS",
+      url: "/health",
+      headers: { origin: ALLOWED_ORIGIN, "access-control-request-method": "GET" },
+    });
+    expect(preflight.headers["access-control-allow-origin"]).toBe(ALLOWED_ORIGIN);
+    for (const origin of ["https://evil.example.test", "https://app.example.test.evil.test"]) {
+      const res = await app.inject({ method: "GET", url: "/health", headers: { origin } });
+      expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+    }
+  });
+});

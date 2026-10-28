@@ -1,0 +1,74 @@
+# API
+
+The backend lives in `apps/api` (Fastify). Shared request and response schemas live in `packages/contracts` (zod), so the web app and the tests check against the same shapes. Business logic stays in `packages/core`, which never imports Fastify.
+
+## Run it
+
+- `make dev`: starts the local Postgres (`make db-up`), then the api in watch mode with `tsx watch`. Env comes from your shell, then the .env file, then `.env.example`. Run `make db-migrate` once first on a fresh database.
+- Build: `make typecheck` compiles every package to dist. Run the built api with `pnpm --dir apps/api start`, which uses `node --enable-source-maps` so err.at in the logs points at the src file, not at dist.
+- On `APP_ENV=local` the api listens on 127.0.0.1 only; elsewhere on every interface (a container needs that).
+
+## Layout
+
+| Path                                        | What it does                                                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/main.ts`                      | The only file that reads config (through `loadProcessConfig` in core), opens the pool and calls `listen`        |
+| `apps/api/src/app.ts`                       | `buildApp(deps)`: the composition root. Takes config, logger, db, clock and the session resolver; never listens |
+| `apps/api/src/auth/session.ts`              | `Session` and `SessionResolver`, the seam for authentication                                                    |
+| `apps/api/src/plugins/request-id.ts`        | Request ID, request context, the one log line per request                                                       |
+| `apps/api/src/plugins/errors.ts`            | The global error and not-found handlers                                                                         |
+| `apps/api/src/plugins/security.ts`          | helmet headers, CORS, the rate limit                                                                            |
+| `apps/api/src/plugins/shutdown.ts`          | Graceful shutdown on `SIGTERM` and `SIGINT`                                                                     |
+| `apps/api/src/health/health.routes.ts`      | The liveness and readiness probes                                                                               |
+| `apps/api/src/testing/error-leak.routes.ts` | Test-only routes, registered only when `APP_ENV=test`                                                           |
+
+Files under the plugins, health and testing folders of `apps/api/src` are template-owned: change them upstream.
+
+## Request ID
+
+Every response carries an `x-request-id` header, errors and 404s included. A caller's `x-request-id` is kept only when it is a UUID (36 characters); anything else gets a fresh UUIDv7, so a hostile header never reaches the logs. The same id is `requestId` in the error body and on every log line of that request.
+
+## Errors (PROD-1)
+
+Every error response is `{ error: { code, message, requestId } }`; a validation error adds `fields: [{ path, code }]` inside `error`. The message is the safe text for the code from core's `SAFE_MESSAGES`, never the thrown message, stack, SQL or a file path. `errorEnvelopeSchema` in `packages/contracts` is the schema.
+
+| Cause                                         | Status            | `code`                 |
+| --------------------------------------------- | ----------------- | ---------------------- |
+| Body, query or params fail the zod schema     | 400               | `VALIDATION`           |
+| Unknown key in a strict body                  | 400               | `VALIDATION`           |
+| Body larger than `API_BODY_LIMIT_BYTES`       | 413               | `PAYLOAD_TOO_LARGE`    |
+| Over the rate limit                           | 429               | `RATE_LIMITED`         |
+| No such route                                 | 404               | `NOT_FOUND`            |
+| A thrown `AppError`                           | its code's status | its code               |
+| A Postgres error (unique violation and so on) | mapped by core    | for example `CONFLICT` |
+| Anything else                                 | 500               | `INTERNAL`             |
+
+Throw `AppError` from core for expected failures. 5xx errors are logged at `error` with the full `err`; 4xx at `info` with `errorCode` only.
+
+## Logs (PROD-2)
+
+The logger is core's `createLogger` with `source: "api"`. One `info` line per request (`msg: "request"`) carries `requestId`, `method`, `route` (the route pattern, absent on a 404), `status`, `durationMs`, and `userId` and `tenantId` when a session exists. Error lines add `errorCode` and `err`, whose `at` field names the source line. Fastify's own per-request lines are off; its other internal lines go through the same logger.
+
+## Health
+
+- `GET /health` (and `HEAD`): 200 `{ status: "ok", release }` while the process runs.
+- `GET /health/ready` (and `HEAD`): 200 `{ status: "ok" }` when `SELECT 1` answers within 1 s, else 503 with the error envelope (`UNAVAILABLE`).
+
+Both are exempt from the rate limit.
+
+## Security (SEC-8)
+
+- helmet sets the security headers; Fastify sends no `x-powered-by`.
+- CORS allows only the origins in `API_CORS_ORIGINS` (comma-separated); empty means no cross-origin access.
+- The rate limit is 300 requests per minute per client IP, kept in memory per process. Behind a reverse proxy every client shares the proxy's IP until Fastify's `trustProxy` is set for that proxy.
+- `API_BODY_LIMIT_BYTES` caps every request body (default 1 MiB).
+
+## Shutdown
+
+On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight requests finish for up to 10 s, closes the DB pool and exits 0 (1 when requests outlast the 10 s).
+
+## Tests
+
+- `apps/api/src/app.int.test.ts` and `apps/api/src/error-leak.int.test.ts` build the app with `buildApp` and call it through Fastify's inject, no open port. They run in `make test-integration` against the local test database.
+- The error-leak test throws a canary and runs failing SQL through the test-only routes, then checks the response has only the safe envelope and the log line with the same `requestId` has the canary and the source line in `at`.
+- Workspace packages export their `src` under the `workspace-source` condition, which vitest and `make dev` use, so tests and dev never run a stale `dist`.

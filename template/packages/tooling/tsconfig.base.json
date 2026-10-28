@@ -11,6 +11,7 @@
     "isolatedModules": true,
     "composite": true,
     "declaration": true,
+    "sourceMap": true,
     "skipLibCheck": true
   }
 }

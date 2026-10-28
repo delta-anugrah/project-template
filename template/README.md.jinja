@@ -21,3 +21,9 @@ Run `make configure` to change your answers later, for example when you know the
 
 `compose.yml` runs a local Postgres that listens on localhost only (Docker needed). Run `make db-up` to start it, `make db-migrate` to apply the migrations and `make test-integration` to run the integration tests. `db/README.md` covers the roles, the migration rules and every `db-*` target.
 {%- endif %}
+{%- if 'api' in components %}
+
+## API
+
+Run `make dev` to start the local Postgres and the api in watch mode (`API_PORT`, default 3000). `GET /health` answers once it runs. `docs/api.md` covers the error shape, request IDs, logs, health and security settings.
+{%- endif %}

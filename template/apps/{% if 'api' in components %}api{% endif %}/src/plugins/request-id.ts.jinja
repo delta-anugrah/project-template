@@ -1,0 +1,64 @@
+// managed by project-template: change it upstream
+import { isUuid, newId, runWithContext, type Logger, type RequestContext } from "@{{ project_slug }}/core";
+import { LogController, type FastifyInstance, type FastifyRequest } from "fastify";
+import type { IncomingMessage } from "node:http";
+import type { Session, SessionResolver } from "../auth/session.js";
+
+export const REQUEST_ID_HEADER = "x-request-id";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    ctx: RequestContext;
+    session: Session | null;
+  }
+}
+
+/** Fastify's genReqId: a caller's id is kept only when it is a UUID, so logs never carry a hostile string. */
+export function requestIdOf(raw: IncomingMessage): string {
+  const header = raw.headers[REQUEST_ID_HEADER];
+  return typeof header === "string" && isUuid(header) ? header : newId();
+}
+
+/** Replaces Fastify's two per-request lines with the one onResponse writes; its other internal lines stay. */
+export class RequestLogController extends LogController {
+  override incomingRequest(): void {}
+  override requestCompleted(): void {}
+}
+
+export function inRequestContext<T>(request: FastifyRequest, fn: () => T): T {
+  return runWithContext(request.ctx ?? { requestId: request.id }, fn);
+}
+
+export function registerRequestContext(
+  app: FastifyInstance,
+  deps: { logger: Logger; sessions: SessionResolver },
+): void {
+  app.decorateRequest("ctx", null as unknown as RequestContext);
+  app.decorateRequest("session", null);
+  app.addHook("onRequest", (request, _reply, done) => {
+    request.ctx = {
+      requestId: request.id,
+      method: request.method,
+      route: request.routeOptions.url,
+    };
+    runWithContext(request.ctx, done);
+  });
+  app.addHook("onRequest", async (request) => {
+    request.session = await deps.sessions.resolve(request);
+    request.ctx.userId = request.session?.userId;
+    request.ctx.tenantId = request.session?.tenantId;
+  });
+  // Body parsing runs outside the async context, so the handler re-enters it.
+  app.addHook("preValidation", (request, _reply, done) => inRequestContext(request, done));
+  app.addHook("onSend", async (request, reply) => {
+    reply.header(REQUEST_ID_HEADER, request.id);
+  });
+  app.addHook("onResponse", async (request, reply) => {
+    inRequestContext(request, () =>
+      deps.logger.info(
+        { status: reply.statusCode, durationMs: Math.round(reply.elapsedTime) },
+        "request",
+      ),
+    );
+  });
+}

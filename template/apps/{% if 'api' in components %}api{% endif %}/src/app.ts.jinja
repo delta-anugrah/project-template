@@ -1,0 +1,41 @@
+import type { AppConfig, Clock, DB, Logger } from "@{{ project_slug }}/core";
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
+import type { Kysely } from "kysely";
+import type { SessionResolver } from "./auth/session.js";
+import { healthRoutes } from "./health/health.routes.js";
+import { registerErrorHandling } from "./plugins/errors.js";
+import { RequestLogController, registerRequestContext, requestIdOf } from "./plugins/request-id.js";
+import { registerSecurity } from "./plugins/security.js";
+import { errorLeakRoutes } from "./testing/error-leak.routes.js";
+
+export type AppDeps = {
+  config: AppConfig;
+  logger: Logger;
+  db: Kysely<DB>;
+  clock: Clock;
+  sessions: SessionResolver;
+};
+
+/** The composition root: wires core services into plugins and routes. Never listens, never reads env. */
+export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
+  const { config, logger, db, sessions } = deps;
+  const loggerInstance: FastifyBaseLogger = logger;
+  const app = Fastify({
+    loggerInstance,
+    // Request fields come from the request context, so Fastify's child bindings would duplicate them.
+    childLoggerFactory: (parent) => parent,
+    logController: new RequestLogController(),
+    requestIdHeader: false,
+    genReqId: requestIdOf,
+    bodyLimit: config.API_BODY_LIMIT_BYTES,
+  });
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  registerRequestContext(app, { logger, sessions });
+  await registerSecurity(app, config);
+  registerErrorHandling(app, logger);
+  healthRoutes(app, { release: config.release, db });
+  if (config.APP_ENV === "test") errorLeakRoutes(app, db);
+  return app;
+}

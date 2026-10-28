@@ -1,0 +1,6 @@
+# managed by project-template: change it upstream
+
+.PHONY: dev
+
+dev: db-up ## Start the local Postgres, then the api in watch mode on API_PORT (env from .env, then .env.example)
+	@$(DB_ENV) pnpm --dir apps/api run dev

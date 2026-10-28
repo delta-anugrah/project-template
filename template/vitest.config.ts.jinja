@@ -9,10 +9,17 @@ export default defineConfig({
     passWithNoTests: false,
     projects: [
       unitProject("core", "packages/core"),
+{%- if 'api' in components %}
+      unitProject("contracts", "packages/contracts"),
+      unitProject("api", "apps/api"),
+{%- endif %}
       unitProject("scripts", ".", ["scripts/**/*.test.ts"]),
       unitProject("tooling", "packages/tooling", ["*.test.mjs"]),
 {%- if database == 'postgres' %}
       integrationProject("core", "packages/core"),
+{%- endif %}
+{%- if 'api' in components %}
+      integrationProject("api", "apps/api"),
 {%- endif %}
     ],
   },

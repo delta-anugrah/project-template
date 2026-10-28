@@ -5,10 +5,12 @@
   "type": "module",
   "exports": {
     ".": {
+      "workspace-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }{% if database == 'postgres' %},
     "./testing": {
+      "workspace-source": "./src/db/testing.ts",
       "types": "./dist/db/testing.d.ts",
       "default": "./dist/db/testing.js"
     }{% endif %}

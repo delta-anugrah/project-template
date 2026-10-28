@@ -16,3 +16,13 @@ Maps each code area to the docs it affects (MAINT-7). A PR that touches an area 
 | `compose.yml`          | `README.md`                            |
 | `make/db.mk`           | `db/README.md`, `README.md`            |
 {%- endif %}
+{%- if 'api' in components %}
+
+API areas:
+
+| Code area (glob)        | Docs to update             |
+| ----------------------- | -------------------------- |
+| `apps/api/**`           | `docs/api.md`              |
+| `packages/contracts/**` | `docs/api.md`              |
+| `make/api.mk`           | `docs/api.md`, `README.md` |
+{%- endif %}

@@ -22,6 +22,9 @@
 - `make db-up`, `make db-migrate`, `make db-check`, `make db-types`: local Postgres, migrations, the schema drift check and the Kysely types (see `db/README.md`).
 - `make test-integration`: the `*.int.test.ts` files against the local test database; `make ci` runs it.
 {%- endif %}
+{%- if 'api' in components %}
+- `make dev`: the local Postgres plus the api in watch mode (see `docs/api.md`).
+{%- endif %}
 - `make help`: list every target.
 
 ## 4. Rules
