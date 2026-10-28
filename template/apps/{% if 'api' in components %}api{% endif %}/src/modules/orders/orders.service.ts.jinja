@@ -1,0 +1,179 @@
+import { createHash } from "node:crypto";
+import { orderSchema, type CreateOrder, type Order } from "@{{ project_slug }}/contracts";
+import {
+  AppError,
+  createIdempotencyStore,
+  enqueueOutbox,
+  newId,
+  toMinor,
+  withTransaction,
+  writeAudit,
+  type AuditEntry,
+  type Clock,
+  type DB,
+  type IdempotencyStore,
+  type OutboxEvent,
+} from "@{{ project_slug }}/core";
+import type { Kysely, Transaction } from "kysely";
+import type { TenantScoped } from "../../auth/tenant.js";
+import type { Cursor } from "../../pagination.js";
+import {
+  CREATE_IDEMPOTENCY_ROUTE,
+  CREATED,
+  NEW_ORDER_STATUS,
+  ORDER_AUDIT_TARGET,
+  ORDER_CREATE_ACTION,
+  ORDER_CREATED_EVENT,
+} from "./orders.constants.js";
+import {
+  createOrdersRepository,
+  type OrderRecord,
+  type OrdersRepository,
+} from "./orders.repository.js";
+
+export type Actor = TenantScoped<{ userId: string }>;
+export type CreateOrderCommand = { actor: Actor; idempotencyKey: string; input: CreateOrder };
+export type CreateOrderResult = { status: typeof CREATED; body: Order; replayed: boolean };
+export type OrderListQuery = { tenantId: string; after: Cursor | null; limit: number };
+export type OrderList = { items: Order[]; next: Cursor | null };
+
+export type OrdersServiceDeps = {
+  clock: Clock;
+  repository: OrdersRepository;
+  idempotency: IdempotencyStore;
+  transaction: <T>(fn: (trx: Transaction<DB>) => Promise<T>) => Promise<T>;
+  enqueueOutbox: (trx: Transaction<DB>, event: OutboxEvent) => Promise<void>;
+  writeAudit: (trx: Transaction<DB>, entry: AuditEntry) => Promise<void>;
+};
+
+export type OrdersService = {
+  create(command: CreateOrderCommand): Promise<CreateOrderResult>;
+  /** Throws NOT_FOUND for an unknown id and for another tenant's order alike. */
+  get(tenantId: string, id: string): Promise<Order>;
+  list(query: OrderListQuery): Promise<OrderList>;
+};
+
+function toOrder(record: OrderRecord): Order {
+  return orderSchema.parse({
+    id: record.id,
+    customerRef: record.customerRef,
+    amountMinor: record.amountMinor,
+    currency: record.currency,
+    status: record.status,
+    createdAt: record.createdAt.toISOString(),
+  });
+}
+
+/** The idempotency scope: one key space per route and tenant. */
+export function createScope(tenantId: string): string {
+  return `${CREATE_IDEMPOTENCY_ROUTE} ${tenantId}`;
+}
+
+/** The parsed body in schema key order, so the same order with keys reordered hashes the same. */
+export function requestHash(input: CreateOrder): string {
+  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+}
+
+async function insertOrder(deps: OrdersServiceDeps, command: CreateOrderCommand, scope: string) {
+  const { actor, idempotencyKey, input } = command;
+  const record: OrderRecord = {
+    id: newId(),
+    tenantId: actor.tenantId,
+    customerRef: input.customerRef,
+    amountMinor: toMinor(input.amountMinor),
+    currency: input.currency,
+    status: NEW_ORDER_STATUS,
+    createdAt: deps.clock.now(),
+  };
+  const body = toOrder(record);
+  await deps.transaction(async (trx) => {
+    await deps.repository.insert(trx, record);
+    await deps.enqueueOutbox(trx, {
+      type: ORDER_CREATED_EVENT,
+      payload: {
+        orderId: record.id,
+        tenantId: record.tenantId,
+        amountMinor: body.amountMinor,
+        currency: body.currency,
+      },
+    });
+    await deps.writeAudit(trx, {
+      action: ORDER_CREATE_ACTION,
+      actorId: actor.userId,
+      tenantId: actor.tenantId,
+      targetType: ORDER_AUDIT_TARGET,
+      targetId: record.id,
+      data: { amountMinor: body.amountMinor, currency: body.currency },
+    });
+    await deps.idempotency.complete(idempotencyKey, scope, { status: CREATED, body }, trx);
+  });
+  return body;
+}
+
+async function create(
+  deps: OrdersServiceDeps,
+  command: CreateOrderCommand,
+): Promise<CreateOrderResult> {
+  const scope = createScope(command.actor.tenantId);
+  const begun = await deps.idempotency.begin(
+    command.idempotencyKey,
+    scope,
+    requestHash(command.input),
+  );
+  switch (begun.kind) {
+    case "replay":
+      if (begun.status !== CREATED)
+        throw new AppError("INTERNAL", "stored a status create never sends");
+      return { status: begun.status, body: orderSchema.parse(begun.body), replayed: true };
+    case "in_progress":
+      throw new AppError(
+        "IDEMPOTENCY_IN_PROGRESS",
+        "the first request with this key is still running",
+      );
+    case "mismatch":
+      throw new AppError("IDEMPOTENCY_MISMATCH", "the key was used with another body");
+    case "new":
+      break;
+  }
+  try {
+    return { status: CREATED, body: await insertOrder(deps, command, scope), replayed: false };
+  } catch (error) {
+    // Nothing was stored (the transaction rolled back), so free the key instead of locking it for 24 hours.
+    await deps.idempotency.release(command.idempotencyKey, scope);
+    throw error;
+  }
+}
+
+async function list(deps: OrdersServiceDeps, query: OrderListQuery): Promise<OrderList> {
+  // One extra row tells whether another page exists.
+  const records = await deps.repository.list({ ...query, limit: query.limit + 1 });
+  const page = records.slice(0, query.limit);
+  const last = page.at(-1);
+  const next =
+    records.length > query.limit && last ? { createdAt: last.createdAt, id: last.id } : null;
+  return { items: page.map(toOrder), next };
+}
+
+export function createOrdersService(deps: OrdersServiceDeps): OrdersService {
+  return {
+    create: (command) => create(deps, command),
+    get: async (tenantId, id) => {
+      const record = await deps.repository.findById(tenantId, id);
+      if (record === null) throw new AppError("NOT_FOUND", "no such order in this tenant");
+      return toOrder(record);
+    },
+    list: (query) => list(deps, query),
+  };
+}
+
+/** The service wired to the real database, idempotency store, outbox and audit log. */
+export function ordersService(db: Kysely<DB>, clock: Clock): OrdersService {
+  return createOrdersService({
+    clock,
+    repository: createOrdersRepository(db),
+    idempotency: createIdempotencyStore(db, clock),
+    transaction: (fn) => withTransaction(db, fn),
+    enqueueOutbox,
+    writeAudit,
+  });
+}

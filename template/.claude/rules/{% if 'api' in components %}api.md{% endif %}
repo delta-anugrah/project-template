@@ -20,4 +20,4 @@ Details: `docs/api.md` (error shape, request ID, route policies, sessions, healt
 - PROD-3: timeout on every outbound call.
 - DATA-3: idempotency key on side-effect POSTs.
 - SCALE-3: cursor pagination on every list.
-- MAINT-2: `modules/<name>/`: routes -> controller -> service -> repository, no skipping; another module only through its service (lint-enforced).
+- MAINT-2: `modules/<name>/`: routes -> controller -> service -> repository, no skipping; another module only through its service (lint-enforced). Copy `apps/api/src/modules/orders/`, the reference module.

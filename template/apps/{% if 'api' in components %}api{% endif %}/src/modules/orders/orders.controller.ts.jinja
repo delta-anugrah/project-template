@@ -1,0 +1,34 @@
+import type { CreateOrder, ListOrdersQuery, Order, OrderPage } from "@{{ project_slug }}/contracts";
+import type { Clock, DB } from "@{{ project_slug }}/core";
+import type { Kysely } from "kysely";
+import type { Session } from "../../auth/session.js";
+import { decodeCursor, encodeCursor } from "../../pagination.js";
+import { ordersService, type CreateOrderResult, type OrdersService } from "./orders.service.js";
+
+export type OrdersController = {
+  create(session: Session, idempotencyKey: string, input: CreateOrder): Promise<CreateOrderResult>;
+  get(session: Session, id: string): Promise<Order>;
+  list(session: Session, query: ListOrdersQuery): Promise<OrderPage>;
+};
+
+/** Turns the HTTP view (session, header, cursor) into service calls; the tenant always comes from the session. */
+export function createOrdersController(service: OrdersService): OrdersController {
+  return {
+    create: (session, idempotencyKey, input) =>
+      service.create({
+        actor: { userId: session.userId, tenantId: session.tenantId },
+        idempotencyKey,
+        input,
+      }),
+    get: (session, id) => service.get(session.tenantId, id),
+    list: async (session, { cursor, limit }) => {
+      const after = cursor === undefined ? null : decodeCursor(cursor);
+      const page = await service.list({ tenantId: session.tenantId, after, limit });
+      return { items: page.items, nextCursor: page.next === null ? null : encodeCursor(page.next) };
+    },
+  };
+}
+
+export function ordersController(db: Kysely<DB>, clock: Clock): OrdersController {
+  return createOrdersController(ordersService(db, clock));
+}

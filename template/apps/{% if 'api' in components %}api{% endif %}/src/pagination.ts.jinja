@@ -1,0 +1,37 @@
+// managed by project-template: change it upstream
+import { AppError } from "@{{ project_slug }}/core";
+import { z } from "zod";
+
+/** The last row of a page; the next page starts strictly after it in (createdAt desc, id desc) order. */
+export type Cursor = { createdAt: Date; id: string };
+
+const CURSOR_MAX_LENGTH = 200;
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+const cursorSchema = z.strictObject({ createdAt: z.iso.datetime(), id: z.uuid() });
+
+function invalid(cause?: unknown): AppError {
+  return new AppError("VALIDATION", "malformed cursor", {
+    fields: [{ path: "cursor", code: "invalid_cursor" }],
+    cause,
+  });
+}
+
+/** base64url JSON of { createdAt, id }; opaque to clients. */
+export function encodeCursor(cursor: Cursor): string {
+  const json = JSON.stringify({ createdAt: cursor.createdAt.toISOString(), id: cursor.id });
+  return Buffer.from(json, "utf8").toString("base64url");
+}
+
+/** Throws AppError VALIDATION on anything that encodeCursor did not produce. */
+export function decodeCursor(value: string): Cursor {
+  if (value.length > CURSOR_MAX_LENGTH || !BASE64URL.test(value)) throw invalid();
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+  } catch (cause) {
+    throw invalid(cause);
+  }
+  const parsed = cursorSchema.safeParse(decoded);
+  if (!parsed.success) throw invalid(parsed.error);
+  return { createdAt: new Date(parsed.data.createdAt), id: parsed.data.id };
+}

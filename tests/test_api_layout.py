@@ -7,6 +7,19 @@ from conftest import run
 OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
 HEADER = "// managed by project-template: change it upstream"
 EXACT = re.compile(r"^\d+\.\d+\.\d+$")
+ORDERS = "apps/api/src/modules/orders"
+ORDERS_FILES = (
+    "orders.routes.ts",
+    "orders.controller.ts",
+    "orders.service.ts",
+    "orders.repository.ts",
+    "orders.constants.ts",
+    "orders.service.test.ts",
+    "orders.int.test.ts",
+    "orders.concurrency.int.test.ts",
+    "orders.idor.int.test.ts",
+)
+ORDERS_MIGRATION = "db/migrations/20261028000000_orders.sql"
 API_PATHS = (
     "apps/api/package.json",
     "apps/api/tsconfig.json",
@@ -27,10 +40,15 @@ API_PATHS = (
     "apps/api/src/testing/error-leak.routes.ts",
     "apps/api/src/app.int.test.ts",
     "apps/api/src/error-leak.int.test.ts",
+    "apps/api/src/pagination.ts",
+    "apps/api/src/pagination.test.ts",
+    *(f"{ORDERS}/{name}" for name in ORDERS_FILES),
+    ORDERS_MIGRATION,
     "packages/contracts/package.json",
     "packages/contracts/tsconfig.json",
     "packages/contracts/src/errors.ts",
     "packages/contracts/src/health.ts",
+    "packages/contracts/src/orders.ts",
     "packages/contracts/src/index.ts",
     "make/api.mk",
     "docs/api.md",
@@ -39,12 +57,17 @@ TEMPLATE_OWNED_API = (
     "apps/api/src/plugins/**",
     "apps/api/src/health/**",
     "apps/api/src/testing/**",
+    "apps/api/src/pagination.ts",
     "apps/api/src/auth/policy.ts",
     "apps/api/src/auth/permit.ts",
     "apps/api/src/auth/tenant.ts",
     "apps/api/src/route-coverage.int.test.ts",
 )
-PROJECT_OWNED_API = ("apps/api/src/auth/session.ts", "apps/api/src/route-allowlist.ts")
+PROJECT_OWNED_API = (
+    "apps/api/src/auth/session.ts",
+    "apps/api/src/route-allowlist.ts",
+    *(f"{ORDERS}/{name}" for name in ORDERS_FILES),
+)
 
 
 def make(project, *args):
@@ -226,3 +249,81 @@ def test_workspace_packages_export_source_for_tests_and_dev(render):
 def test_lockfile_is_not_scanned_for_duplicates(render):
     cfg = json.loads((render(answers_set="full") / ".jscpd.json").read_text())
     assert "pnpm-lock.yaml" in cfg["ignore"]
+
+
+def test_orders_routes_declare_their_permissions(render):
+    project = render(answers_set="full")
+    app = (project / "apps/api/src/app.ts").read_text()
+    assert "ordersRoutes(app, { db, clock });" in app
+    constants = (project / ORDERS / "orders.constants.ts").read_text()
+    for permission in ('"orders:create"', '"orders:read"'):
+        assert permission in constants, permission
+    assert "satisfies Record<string, Permission>" in constants
+    routes = (project / ORDERS / "orders.routes.ts").read_text()
+    for route in ('"/orders"', '"/orders/:id"'):
+        assert route in routes, route
+    assert 'kind: "auth", permission: ORDER_PERMISSIONS.create' in routes
+    assert 'kind: "auth", permission: ORDER_PERMISSIONS.read' in routes
+    assert "sessionOf(request)" in routes
+
+
+def test_orders_create_begins_before_the_transaction_and_releases_on_failure(render):
+    service = (render(answers_set="full") / ORDERS / "orders.service.ts").read_text()
+    create = service[service.index("async function create(") :]
+    assert create.index("idempotency.begin(") < create.index("insertOrder(deps")
+    assert "await deps.transaction(" in service
+    for step in (
+        "repository.insert(trx",
+        "enqueueOutbox(trx",
+        "writeAudit(trx",
+        "idempotency.complete(",
+    ):
+        assert step in service, step
+    catch = service[service.index("} catch (error) {") :]
+    assert catch.index("idempotency.release(") < catch.index("throw error;")
+    assert (
+        '"IDEMPOTENCY_IN_PROGRESS"' in service and '"IDEMPOTENCY_MISMATCH"' in service
+    )
+
+
+def test_orders_repository_filters_by_tenant_in_sql(render):
+    repository = (
+        render(answers_set="full") / ORDERS / "orders.repository.ts"
+    ).read_text()
+    assert repository.count('.where("tenant_id", "=", tenantId)') == 2
+    assert "toMinor(" in repository
+
+
+def test_cursor_is_validated_strictly(render):
+    pagination = (render(answers_set="full") / "apps/api/src/pagination.ts").read_text()
+    assert 'toString("base64url")' in pagination
+    assert "z.strictObject({ createdAt: z.iso.datetime(), id: z.uuid() })" in pagination
+    assert 'new AppError("VALIDATION"' in pagination
+    contract = (
+        render(answers_set="full") / "packages/contracts/src/orders.ts"
+    ).read_text()
+    assert "ORDER_PAGE_LIMIT = { default: 20, max: 100 }" in contract
+    assert "/^[A-Z]{3}$/" in contract
+
+
+def test_orders_table_only_with_api(render):
+    project = render(answers_set="full")
+    migration = (project / ORDERS_MIGRATION).read_text()
+    assert "CREATE TABLE orders" in migration
+    assert "amount_minor bigint NOT NULL CHECK (amount_minor > 0)" in migration
+    assert "ON orders (tenant_id, created_at DESC, id DESC)" in migration
+    assert "REVOKE UPDATE, DELETE ON orders FROM app;" in migration
+    schema = (project / "db/schema.sql").read_text()
+    assert "CREATE TABLE public.orders" in schema
+    assert "    ('20261027000000'),\n    ('20261028000000');" in schema
+    types = (project / "packages/core/src/db/schema.gen.ts").read_text()
+    assert "export interface Orders {" in types and "  orders: Orders;" in types
+
+
+def test_postgres_without_api_has_no_orders_table(render):
+    worker = render(answers={"components": ["worker"]}, answers_set="full")
+    assert not (worker / ORDERS_MIGRATION).exists()
+    schema = (worker / "db/schema.sql").read_text()
+    assert "orders" not in schema
+    assert "    ('20261027000000');" in schema
+    assert "Orders" not in (worker / "packages/core/src/db/schema.gen.ts").read_text()

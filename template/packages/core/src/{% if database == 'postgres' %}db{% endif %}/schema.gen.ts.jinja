@@ -10,7 +10,9 @@ export type Generated<T> =
     ? ColumnType<S, I | undefined, U>
     : ColumnType<T, T | undefined, T>;
 
-export type Json = JsonValue;
+{% if 'api' in components %}export type Int8 = ColumnType<string, bigint | number | string, bigint | number | string>;
+
+{% endif %}export type Json = JsonValue;
 
 export type JsonArray = JsonValue[];
 
@@ -46,7 +48,17 @@ export interface IdempotencyKeys {
   scope: string;
 }
 
-export interface Outbox {
+{% if 'api' in components %}export interface Orders {
+  amount_minor: Int8;
+  created_at: Timestamp;
+  currency: string;
+  customer_ref: string;
+  id: string;
+  status: string;
+  tenant_id: string;
+}
+
+{% endif %}export interface Outbox {
   created_at: Generated<Timestamp>;
   id: string;
   payload: Json;
@@ -58,5 +70,6 @@ export interface Outbox {
 export interface DB {
   audit_log: AuditLog;
   idempotency_keys: IdempotencyKeys;
-  outbox: Outbox;
+{% if 'api' in components %}  orders: Orders;
+{% endif %}  outbox: Outbox;
 }

@@ -5,6 +5,7 @@ import type { Kysely } from "kysely";
 import { registerRoutePolicies } from "./auth/policy.js";
 import type { SessionResolver } from "./auth/session.js";
 import { healthRoutes } from "./health/health.routes.js";
+import { ordersRoutes } from "./modules/orders/orders.routes.js";
 import { registerErrorHandling } from "./plugins/errors.js";
 import {
   RequestLogController,
@@ -26,7 +27,7 @@ export type AppDeps = {
 
 /** The composition root: wires core services into plugins and routes. Never listens, never reads env. */
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  const { config, logger, db, sessions } = deps;
+  const { config, logger, db, clock, sessions } = deps;
   const loggerInstance: FastifyBaseLogger = logger;
   const app = Fastify({
     loggerInstance,
@@ -45,6 +46,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerSessionResolution(app, sessions);
   registerErrorHandling(app, logger);
   healthRoutes(app, { release: config.release, db });
+  ordersRoutes(app, { db, clock });
   if (config.APP_ENV === "test") errorLeakRoutes(app, db);
   return app;
 }

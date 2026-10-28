@@ -145,12 +145,13 @@ def test_makefile_includes_make_dir_before_project_mk(render):
 
 def test_db_new_migration_rejects_bad_names(render):
     project = render(answers_set="full")
+    before = sorted((project / "db/migrations").iterdir())
     for name in ("Bad", "add-orders", "", "x;touch pwned", "ok\nbad"):
         result = make(project, "db-new-migration", f"NAME={name}")
         assert result.returncode != 0, name
         assert "NAME must match" in result.stderr
     assert not (project / "pwned").exists()
-    assert len(list((project / "db/migrations").iterdir())) == 1
+    assert sorted((project / "db/migrations").iterdir()) == before
 
 
 def test_db_paths_are_template_owned_and_mapped(render):

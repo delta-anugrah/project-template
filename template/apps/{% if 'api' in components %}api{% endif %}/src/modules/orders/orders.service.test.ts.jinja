@@ -1,0 +1,228 @@
+import { createOrderSchema, type CreateOrder } from "@{{ project_slug }}/contracts";
+import {
+  fixedClock,
+  isAppError,
+  isUuid,
+  type AuditEntry,
+  type DB,
+  type ErrorCode,
+  type IdempotencyBegin,
+  type IdempotencyStore,
+  type OutboxEvent,
+} from "@{{ project_slug }}/core";
+import type { Transaction } from "kysely";
+import { describe, expect, it } from "vitest";
+import type { OrderRecord, OrdersRepository } from "./orders.repository.js";
+import {
+  createOrdersService,
+  createScope,
+  requestHash,
+  type OrdersServiceDeps,
+} from "./orders.service.js";
+
+const NOW = "2026-03-01T12:00:00.000Z";
+const actor = { userId: "user-1", tenantId: "tenant-1" };
+const input: CreateOrder = { customerRef: "cust-42", amountMinor: 1999, currency: "EUR" };
+const TRX = { isTransaction: true } as unknown as Transaction<DB>;
+
+function fakeRepository(records: OrderRecord[] = []) {
+  const inserted: OrderRecord[] = [];
+  const queries: unknown[] = [];
+  const repository: OrdersRepository = {
+    insert: (_trx, order) => {
+      inserted.push(order);
+      return Promise.resolve();
+    },
+    findById: (tenantId, id) =>
+      Promise.resolve(records.find((r) => r.tenantId === tenantId && r.id === id) ?? null),
+    list: (query) => {
+      queries.push(query);
+      return Promise.resolve(records.slice(0, query.limit));
+    },
+  };
+  return { repository, inserted, queries };
+}
+
+function fakeIdempotency(begin: IdempotencyBegin = { kind: "new" }) {
+  const calls: string[] = [];
+  const store: IdempotencyStore = {
+    begin: (key, scope, hash) => {
+      calls.push(`begin ${key} ${scope} ${hash}`);
+      return Promise.resolve(begin);
+    },
+    complete: (key, scope, response) => {
+      calls.push(`complete ${key} ${scope} ${response.status}`);
+      return Promise.resolve();
+    },
+    release: (key, scope) => {
+      calls.push(`release ${key} ${scope}`);
+      return Promise.resolve();
+    },
+  };
+  return { store, calls };
+}
+
+function serviceWith(overrides: Partial<OrdersServiceDeps> = {}) {
+  const repo = fakeRepository();
+  const idempotency = fakeIdempotency();
+  const events: OutboxEvent[] = [];
+  const audits: AuditEntry[] = [];
+  const deps: OrdersServiceDeps = {
+    clock: fixedClock(NOW),
+    repository: repo.repository,
+    idempotency: idempotency.store,
+    transaction: (fn) => fn(TRX),
+    enqueueOutbox: (_trx, event) => {
+      events.push(event);
+      return Promise.resolve();
+    },
+    writeAudit: (_trx, entry) => {
+      audits.push(entry);
+      return Promise.resolve();
+    },
+    ...overrides,
+  };
+  return { service: createOrdersService(deps), repo, idempotency, events, audits };
+}
+
+function record(id: string, createdAt: string): OrderRecord {
+  return {
+    id,
+    tenantId: "tenant-1",
+    customerRef: "cust-1",
+    amountMinor: 500 as OrderRecord["amountMinor"],
+    currency: "USD",
+    status: "pending",
+    createdAt: new Date(createdAt),
+  };
+}
+
+async function codeOf(promise: Promise<unknown>): Promise<ErrorCode | undefined> {
+  try {
+    await promise;
+  } catch (error) {
+    return isAppError(error) ? error.code : undefined;
+  }
+  return undefined;
+}
+
+describe("orders service", () => {
+  it("create stores the order, the event, the audit entry and the response in one transaction", async () => {
+    const { service, repo, idempotency, events, audits } = serviceWith();
+    const result = await service.create({ actor, idempotencyKey: "k1", input });
+    expect(result.status).toBe(201);
+    expect(result.replayed).toBe(false);
+    expect(isUuid(result.body.id)).toBe(true);
+    expect(result.body).toEqual({
+      id: result.body.id,
+      ...input,
+      status: "pending",
+      createdAt: NOW,
+    });
+    expect(repo.inserted).toEqual([
+      expect.objectContaining({
+        id: result.body.id,
+        tenantId: "tenant-1",
+        createdAt: new Date(NOW),
+      }),
+    ]);
+    expect(events).toEqual([
+      {
+        type: "order.created",
+        payload: {
+          orderId: result.body.id,
+          tenantId: "tenant-1",
+          amountMinor: 1999,
+          currency: "EUR",
+        },
+      },
+    ]);
+    expect(audits).toEqual([
+      expect.objectContaining({
+        action: "order.create",
+        actorId: "user-1",
+        targetId: result.body.id,
+      }),
+    ]);
+    const scope = createScope("tenant-1");
+    expect(idempotency.calls).toEqual([
+      `begin k1 ${scope} ${requestHash(input)}`,
+      `complete k1 ${scope} 201`,
+    ]);
+  });
+
+  it("scope separates tenants and the hash ignores key order", () => {
+    expect(createScope("tenant-1")).not.toBe(createScope("tenant-2"));
+    const reordered = createOrderSchema.parse({
+      currency: "EUR",
+      amountMinor: 1999,
+      customerRef: "cust-42",
+    });
+    expect(requestHash(reordered)).toBe(requestHash(input));
+    expect(requestHash({ ...input, amountMinor: 2000 })).not.toBe(requestHash(input));
+  });
+
+  it("replay returns the stored response without writing", async () => {
+    const stored = {
+      id: "0190a0e0-0000-7000-8000-000000000001",
+      ...input,
+      status: "pending",
+      createdAt: NOW,
+    };
+    const idempotency = fakeIdempotency({ kind: "replay", status: 201, body: stored });
+    const { service, repo, events } = serviceWith({ idempotency: idempotency.store });
+    const result = await service.create({ actor, idempotencyKey: "k1", input });
+    expect(result).toEqual({ status: 201, body: stored, replayed: true });
+    expect(repo.inserted).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it("in progress is 409 and another body is 422", async () => {
+    const running = serviceWith({ idempotency: fakeIdempotency({ kind: "in_progress" }).store });
+    expect(await codeOf(running.service.create({ actor, idempotencyKey: "k1", input }))).toBe(
+      "IDEMPOTENCY_IN_PROGRESS",
+    );
+    const other = serviceWith({ idempotency: fakeIdempotency({ kind: "mismatch" }).store });
+    expect(await codeOf(other.service.create({ actor, idempotencyKey: "k1", input }))).toBe(
+      "IDEMPOTENCY_MISMATCH",
+    );
+  });
+
+  it("a failed transaction releases the key and rethrows", async () => {
+    const idempotency = fakeIdempotency();
+    const boom = new Error("audit down");
+    const { service } = serviceWith({
+      idempotency: idempotency.store,
+      writeAudit: () => Promise.reject(boom),
+    });
+    await expect(service.create({ actor, idempotencyKey: "k1", input })).rejects.toBe(boom);
+    expect(idempotency.calls.at(-1)).toBe(`release k1 ${createScope("tenant-1")}`);
+  });
+
+  it("get is NOT_FOUND for another tenant's order", async () => {
+    const repo = fakeRepository([record("0190a0e0-0000-7000-8000-000000000001", NOW)]);
+    const { service } = serviceWith({ repository: repo.repository });
+    const found = await service.get("tenant-1", "0190a0e0-0000-7000-8000-000000000001");
+    expect(found.amountMinor).toBe(500);
+    expect(await codeOf(service.get("tenant-2", "0190a0e0-0000-7000-8000-000000000001"))).toBe(
+      "NOT_FOUND",
+    );
+  });
+
+  it("list asks for one extra row and returns a cursor only when more exist", async () => {
+    const rows = [
+      record("0190a0e0-0000-7000-8000-000000000003", "2026-03-01T12:00:03.000Z"),
+      record("0190a0e0-0000-7000-8000-000000000002", "2026-03-01T12:00:02.000Z"),
+      record("0190a0e0-0000-7000-8000-000000000001", "2026-03-01T12:00:01.000Z"),
+    ];
+    const repo = fakeRepository(rows);
+    const { service } = serviceWith({ repository: repo.repository });
+    const first = await service.list({ tenantId: "tenant-1", after: null, limit: 2 });
+    expect(first.items.map((o) => o.id)).toEqual([rows[0]?.id, rows[1]?.id]);
+    expect(first.next).toEqual({ createdAt: rows[1]?.createdAt, id: rows[1]?.id });
+    expect(repo.queries[0]).toEqual({ tenantId: "tenant-1", after: null, limit: 3 });
+    const all = await service.list({ tenantId: "tenant-1", after: null, limit: 3 });
+    expect(all.items).toHaveLength(3);
+    expect(all.next).toBeNull();
+  });
+});

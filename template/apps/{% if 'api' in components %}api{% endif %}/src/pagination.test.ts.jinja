@@ -1,0 +1,42 @@
+import { isAppError } from "@{{ project_slug }}/core";
+import { describe, expect, it } from "vitest";
+import { decodeCursor, encodeCursor } from "./pagination.js";
+
+const cursor = {
+  createdAt: new Date("2026-03-01T12:00:00.123Z"),
+  id: "0190a0e0-0000-7000-8000-000000000001",
+};
+
+function base64url(value: string): string {
+  return Buffer.from(value, "utf8").toString("base64url");
+}
+
+function codeOf(value: string): string | undefined {
+  try {
+    decodeCursor(value);
+  } catch (error) {
+    return isAppError(error) ? error.code : "not an AppError";
+  }
+  return undefined;
+}
+
+describe("cursor", () => {
+  it("round-trips", () => {
+    expect(decodeCursor(encodeCursor(cursor))).toEqual(cursor);
+  });
+
+  it("rejects anything encodeCursor did not produce", () => {
+    for (const bad of [
+      "",
+      "%%%",
+      "a".repeat(201),
+      base64url("not json"),
+      base64url("[]"),
+      base64url(JSON.stringify({ createdAt: "yesterday", id: cursor.id })),
+      base64url(JSON.stringify({ createdAt: cursor.createdAt.toISOString(), id: "1 OR 1=1" })),
+      base64url(JSON.stringify({ createdAt: cursor.createdAt.toISOString(), id: cursor.id, x: 1 })),
+    ]) {
+      expect(codeOf(bad), bad).toBe("VALIDATION");
+    }
+  });
+});

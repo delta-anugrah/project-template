@@ -13,7 +13,7 @@ Postgres 18, plain SQL migrations run by [dbmate](https://github.com/amacneil/db
 ## Roles
 
 - `migrator` owns the schema and runs every migration (DDL).
-- `app` is what the running app uses. It gets `SELECT`, `INSERT`, `UPDATE` and `DELETE` only, through `ALTER DEFAULT PRIVILEGES` in the base migration, so every table the migrator creates later is covered. The app cannot change `audit_log` rows.
+- `app` is what the running app uses. It gets `SELECT`, `INSERT`, `UPDATE` and `DELETE` only, through `ALTER DEFAULT PRIVILEGES` in the base migration, so every table the migrator creates later is covered. A migration revokes what a table does not need: the app cannot change `audit_log` rows, and with the api it can only insert and read `orders` (the example module's table).
 
 Locally, `compose.yml` creates both roles with the placeholder password `change-me` and the databases for the app and for the tests. In staging and prod the roles come from `infra` (ROOM-6) or the managed database, with real secrets; nothing in this repo creates them there.
 

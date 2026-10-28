@@ -1,6 +1,6 @@
 # API
 
-The backend lives in `apps/api` (Fastify). Shared request and response schemas live in `packages/contracts` (zod), so the web app and the tests check against the same shapes. Business logic stays in `packages/core`, which never imports Fastify. `packages/contracts/src/errors.ts` holds the error envelope schema, `packages/contracts/src/health.ts` the probe responses, and `packages/contracts/src/index.ts` exports both.
+The backend lives in `apps/api` (Fastify). Shared request and response schemas live in `packages/contracts` (zod), so the web app and the tests check against the same shapes. Business logic stays in `packages/core`, which never imports Fastify. `packages/contracts/src/errors.ts` holds the error envelope schema, `packages/contracts/src/health.ts` the probe responses, `packages/contracts/src/orders.ts` the example module's bodies, queries and responses, and `packages/contracts/src/index.ts` exports them.
 
 ## Run it
 
@@ -26,8 +26,10 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 | `apps/api/src/plugins/timeout.ts`           | `withTimeout`, used by the readiness probe and the shutdown grace period                                        |
 | `apps/api/src/health/health.routes.ts`      | The liveness and readiness probes                                                                               |
 | `apps/api/src/testing/error-leak.routes.ts` | Test-only routes, registered only when `APP_ENV=test`                                                           |
+| `apps/api/src/pagination.ts`                | `encodeCursor` and `decodeCursor`: the opaque cursor of every list route                                        |
+| `apps/api/src/modules/orders/`              | The example module (orders): the pattern every new module copies                                                |
 
-Files under the plugins, health and testing folders of `apps/api/src`, plus `apps/api/src/auth/policy.ts`, `apps/api/src/auth/permit.ts`, `apps/api/src/auth/tenant.ts` and `apps/api/src/route-coverage.int.test.ts`, are template-owned: change them upstream. `apps/api/src/auth/session.ts` and `apps/api/src/route-allowlist.ts` are yours to edit.
+Files under the plugins, health and testing folders of `apps/api/src`, plus `apps/api/src/pagination.ts`, `apps/api/src/auth/policy.ts`, `apps/api/src/auth/permit.ts`, `apps/api/src/auth/tenant.ts` and `apps/api/src/route-coverage.int.test.ts`, are template-owned: change them upstream. `apps/api/src/auth/session.ts`, `apps/api/src/route-allowlist.ts` and the orders module are yours to edit.
 
 ## Request ID
 
@@ -37,18 +39,20 @@ Every response carries an `x-request-id` header, errors and 404s included. A cal
 
 Every error response is `{ error: { code, message, requestId } }`; a validation error adds `fields: [{ path, code }]` inside `error`. The message is the safe text for the code from core's `SAFE_MESSAGES`, never the thrown message, stack, SQL or a file path. `errorEnvelopeSchema` in `packages/contracts` is the schema.
 
-| Cause                                         | Status            | `code`                 |
-| --------------------------------------------- | ----------------- | ---------------------- |
-| Body, query or params fail the zod schema     | 400               | `VALIDATION`           |
-| Unknown key in a strict body                  | 400               | `VALIDATION`           |
-| Body larger than `API_BODY_LIMIT_BYTES`       | 413               | `PAYLOAD_TOO_LARGE`    |
-| No session on an `auth` route                 | 401               | `UNAUTHENTICATED`      |
-| Session without the route's permission        | 403               | `FORBIDDEN`            |
-| Over the rate limit                           | 429               | `RATE_LIMITED`         |
-| No such route                                 | 404               | `NOT_FOUND`            |
-| A thrown `AppError`                           | its code's status | its code               |
-| A Postgres error (unique violation and so on) | mapped by core    | for example `CONFLICT` |
-| Anything else                                 | 500               | `INTERNAL`             |
+| Cause                                         | Status            | `code`                    |
+| --------------------------------------------- | ----------------- | ------------------------- |
+| Body, query or params fail the zod schema     | 400               | `VALIDATION`              |
+| Unknown key in a strict body                  | 400               | `VALIDATION`              |
+| Body larger than `API_BODY_LIMIT_BYTES`       | 413               | `PAYLOAD_TOO_LARGE`       |
+| No session on an `auth` route                 | 401               | `UNAUTHENTICATED`         |
+| Session without the route's permission        | 403               | `FORBIDDEN`               |
+| Over the rate limit                           | 429               | `RATE_LIMITED`            |
+| `Idempotency-Key` still running               | 409               | `IDEMPOTENCY_IN_PROGRESS` |
+| `Idempotency-Key` reused with another body    | 422               | `IDEMPOTENCY_MISMATCH`    |
+| No such route                                 | 404               | `NOT_FOUND`               |
+| A thrown `AppError`                           | its code's status | its code                  |
+| A Postgres error (unique violation and so on) | mapped by core    | for example `CONFLICT`    |
+| Anything else                                 | 500               | `INTERNAL`                |
 
 Throw `AppError` from core for expected failures. 5xx errors are logged at `error` with `status` and the full `err`; 4xx (404 included) at `info` with `status` and `errorCode` only.
 
@@ -97,9 +101,34 @@ On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight req
 
 Feature code lives in `apps/api/src/modules/<name>/` (the lint covers `apps/*/src/modules/**`, so any app that adds modules gets it): `<name>.routes.ts` imports `<name>.controller.ts`, which imports `<name>.service.ts`, which imports `<name>.repository.ts`. ESLint (`no-restricted-imports`, set in `packages/tooling/eslint.mjs`) rejects skipping a layer (a route importing a service or repository, a controller importing a repository), importing upward, and importing another module's repository from any file: other modules go through their service. A repository is imported only as a sibling (`./<name>.repository.js`). Tests and the composition root (`apps/api/src/app.ts`) are exempt.
 
+## Example module: orders
+
+`apps/api/src/modules/orders/` is the reference module: copy its shape for a new one. It shows validation, authz, tenant scoping, idempotency, the outbox, the audit log and cursor pagination on one table (`orders`, migration `db/migrations/20261028000000_orders.sql`).
+
+| File                 | Layer                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| orders.routes.ts     | Routes with their policy and zod schemas from `packages/contracts/src/orders.ts`      |
+| orders.controller.ts | The HTTP view: takes the tenant from the session, decodes and encodes the cursor      |
+| orders.service.ts    | The business flow: idempotency, the transaction, the outbox event and the audit entry |
+| orders.repository.ts | Kysely queries; every read filters by `tenant_id` in SQL                              |
+| orders.constants.ts  | Permissions, the event type, the audit action and the other fixed values              |
+
+Routes (all `auth`):
+
+- `POST /orders` (`orders:create`): body `{ customerRef, amountMinor, currency }`. `amountMinor` is a positive integer in minor units (DATA-4), `currency` is three capital letters. The `Idempotency-Key` header (at most 255 characters, not blank, used exactly as sent) is required; without it the answer is 400 `VALIDATION`. A new key gives 201 with the order. The same key and body again give the stored 201 response with the header `idempotent-replayed: true`; while the first request still runs, 409 `IDEMPOTENCY_IN_PROGRESS`; another body, 422 `IDEMPOTENCY_MISMATCH`. Keys are scoped by route and tenant (scope `POST /orders <tenantId>`), so two tenants never collide on a key.
+- `GET /orders?cursor&limit` (`orders:read`): the tenant's orders, newest first (`createdAt` then `id`, both descending). `limit` defaults to 20, at most 100. The response is `{ items, nextCursor }`; pass `nextCursor` back as `cursor` for the next page, and `null` means the last page.
+- `GET /orders/:id` (`orders:read`): one order. An unknown id and another tenant's order both give 404 `NOT_FOUND`, never 403.
+
+The create flow runs `begin` on the idempotency store first, on its own. Then one transaction inserts the order, enqueues the outbox event (`type: "order.created"`), writes the audit entry (`action: "order.create"`) and stores the response with `complete`. When anything in it fails, the transaction rolls back and the service calls `release`, so a retry with the same key can run instead of waiting 24 hours.
+
+The cursor is base64url JSON of `{ createdAt, id }`, the last row of the page. `decodeCursor` checks it strictly (base64url characters, at most 200 of them, JSON with exactly an ISO timestamp and a UUID) and throws `VALIDATION` otherwise. A cursor from another tenant is harmless: the query always filters by the session's tenant.
+
+The `app` role may only insert and read `orders` (the migration revokes `UPDATE` and `DELETE`); grant more in a new migration when the module needs it.
+
 ## Tests
 
 - `apps/api/src/auth/auth.test.ts` (unit) wires the plugins on a bare Fastify and checks the startup failures (including a non-object policy), that `permit` runs before a route's own preHandlers, 401 and 403 with the exact error envelope, `sessionOf`, the dev resolver and a public route's own limit.
 - `apps/api/src/app.int.test.ts`, `apps/api/src/error-leak.int.test.ts` and `apps/api/src/route-coverage.int.test.ts` build the app with `buildApp` and call it through Fastify's inject, no open port. They run in `make test-integration` against the local test database.
 - The error-leak test throws a canary and runs failing SQL through the test-only routes, then checks the response has only the safe envelope and the log line with the same `requestId` has the canary and the source line in `at`.
+- The orders module has a service unit test with a fake repository and a fixed clock (orders.service.test.ts), and three integration test files: orders.int.test.ts (contract, validation, paging, the release after a failed create), orders.concurrency.int.test.ts (10 parallel posts with one key make one order and one outbox row; another body is 422) and orders.idor.int.test.ts (another tenant's order is 404, another tenant's cursor shows only your rows). Integration tests parse every response with the zod schemas from `packages/contracts`: that is the contract check.
 - Workspace packages export their `src` under the `workspace-source` condition, which vitest and `make dev` use, so tests and dev never run a stale `dist`.
