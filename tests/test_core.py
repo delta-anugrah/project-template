@@ -179,3 +179,14 @@ def test_eslint_bans_bare_fetch_in_the_api(render):
     eslint = (render(answers_set="full") / "packages/tooling/eslint.mjs").read_text()
     assert 'API_FILES = ["apps/api/**/*.ts"]' in eslint
     assert '"no-restricted-globals": ["error", { name: "fetch"' in eslint
+
+
+def test_config_refuses_dev_sessions_outside_local_and_test(render):
+    core = render(answers_set="full") / "packages/core/src/config"
+    load = (core / "load.ts").read_text()
+    assert 'DEV_ENVS: readonly string[] = ["local", "test"]' in load
+    assert "!devEnv && DEV_ONLY_FLAGS.includes(key)" in load
+    tests = (core / "config.test.ts").read_text()
+    assert "staging refuses dev sessions" in tests
+    assert "local and test allow dev sessions" in tests
+

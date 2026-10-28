@@ -11,6 +11,7 @@ export type AppConfig = ParsedEnv & { project: string; release: string };
 const SHORT_SHA_LENGTH = 7;
 const PLACEHOLDER_SECRET = "change-me";
 const DEV_ONLY_FLAGS = ["AUTH_DEV_SESSIONS"];
+const DEV_ENVS: readonly string[] = ["local", "test"];
 
 export class ConfigError extends Error {
   readonly keys: readonly string[];
@@ -22,14 +23,15 @@ export class ConfigError extends Error {
   }
 }
 
-function unsafeProdKeys(parsed: ParsedEnv): string[] {
-  if (parsed.APP_ENV !== "prod") return [];
+function unsafeKeys(parsed: ParsedEnv): string[] {
+  const devEnv = DEV_ENVS.includes(parsed.APP_ENV);
+  const prod = parsed.APP_ENV === "prod";
   const entries: [string, unknown][] = Object.entries(parsed);
   return entries
     .filter(
       ([key, value]) =>
-        (DEV_ONLY_FLAGS.includes(key) && value === true) ||
-        (typeof value === "string" && value.includes(PLACEHOLDER_SECRET)),
+        (!devEnv && DEV_ONLY_FLAGS.includes(key) && value === true) ||
+        (prod && typeof value === "string" && value.includes(PLACEHOLDER_SECRET)),
     )
     .map(([key]) => key);
 }
@@ -39,7 +41,7 @@ export function loadConfig(env: Env): AppConfig {
   if (!result.success) {
     throw new ConfigError([...new Set(result.error.issues.map((issue) => String(issue.path[0])))]);
   }
-  const unsafe = unsafeProdKeys(result.data);
+  const unsafe = unsafeKeys(result.data);
   if (unsafe.length > 0) throw new ConfigError(unsafe);
   const { APP_VERSION, GIT_SHA } = result.data;
   return {

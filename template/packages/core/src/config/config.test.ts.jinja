@@ -77,4 +77,20 @@ describe("loadConfig", () => {
     expect(placeholder.message).not.toContain(LOCAL_DB);
   });
 {%- endif %}
+{%- if 'api' in components %}
+  it("staging refuses dev sessions but allows local defaults", () => {
+    const staging = { ...MINIMAL_ENV, APP_ENV: "staging" };
+    expect(loadConfig(staging).APP_ENV).toBe("staging");
+    expect(configError({ ...staging, AUTH_DEV_SESSIONS: "true" }).keys).toEqual([
+      "AUTH_DEV_SESSIONS",
+    ]);
+  });
+  it("local and test allow dev sessions", () => {
+    for (const APP_ENV of ["local", "test"]) {
+      expect(
+        loadConfig({ ...MINIMAL_ENV, APP_ENV, AUTH_DEV_SESSIONS: "true" }).AUTH_DEV_SESSIONS,
+      ).toBe(true);
+    }
+  });
+{%- endif %}
 });
