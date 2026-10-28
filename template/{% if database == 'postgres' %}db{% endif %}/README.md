@@ -19,15 +19,15 @@ Locally, `compose.yml` creates both roles with the placeholder password `change-
 
 ## Make targets
 
-| Target                         | What it does                                                                                          |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `make db-up`                   | Starts the compose Postgres and waits until it is healthy                                             |
-| `make db-migrate`              | Applies new migrations with `MIGRATOR_DATABASE_URL`, then dumps the schema                            |
-| `make db-new-migration NAME=x` | Creates an empty migration; the name must match `^[a-z0-9_]+$`                                        |
-| `make db-reset`                | Drops and rebuilds the local database from the migrations                                             |
-| `make db-check`                | Migrates a scratch database from empty and fails if its schema differs from `db/schema.sql` in `HEAD` |
-| `make db-types`                | Migrates, then regenerates the Kysely types in `packages/core/src/db/schema.gen.ts`; commit them      |
-| `make test-integration`        | Migrates the test database (`<db>_test`) and runs every `*.int.test.ts` file against it               |
+| Target                         | What it does                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `make db-up`                   | Starts the compose Postgres and waits until it is healthy                                               |
+| `make db-migrate`              | Applies new migrations with `MIGRATOR_DATABASE_URL`, then dumps the schema                              |
+| `make db-new-migration NAME=x` | Creates an empty migration; the name must match `^[a-z0-9_]+$`                                          |
+| `make db-reset`                | Drops and rebuilds the local database from the migrations                                               |
+| `make db-check`                | Migrates a scratch database from empty and fails if its schema differs from `db/schema.sql` in `HEAD`   |
+| `make db-types`                | Migrates, then regenerates the Kysely types in `packages/core/src/db/schema.gen.ts`; commit them        |
+| `make test-integration`        | Migrates the test database (`<db>_test`) and runs every `*.int.test.ts` file against it                 |
 | `make coverage`                | Like `test-integration`, but runs unit and integration tests together and fails below the coverage gate |
 
 `make ci` runs `db-check` and `coverage` too; `test-integration` and `coverage` set `APP_ENV=test`. `packages/core/src/db/schema.gen.ts` belongs to the project once generated: `make db-types` rewrites it and template updates leave it alone. So when you add the api later with `make configure` (which brings the orders migration and `db/schema.sql` along), run `make db-types` to add the new tables to it. `make test` skips the `*.int.test.ts` files; wrap a test's writes in `withRollback` from the `core/testing` export (`packages/core/src/db/testing.ts`) so each test leaves the test database as it found it.
