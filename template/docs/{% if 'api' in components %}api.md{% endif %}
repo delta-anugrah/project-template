@@ -14,7 +14,11 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `apps/api/src/main.ts`                      | The only file that reads config (through `loadProcessConfig` in core), opens the pool and calls `listen`        |
 | `apps/api/src/app.ts`                       | `buildApp(deps)`: the composition root. Takes config, logger, db, clock and the session resolver; never listens |
-| `apps/api/src/auth/session.ts`              | `Session` and `SessionResolver`, the seam for authentication                                                    |
+| `apps/api/src/auth/session.ts`              | `Session`, `SessionResolver` (the seam for authentication) and `devSessionResolver`                             |
+| `apps/api/src/auth/policy.ts`               | `Permission`, `RoutePolicy` and the startup check that every route has a policy                                 |
+| `apps/api/src/auth/permit.ts`               | `permit(session, permission)`: 401 without a session, 403 without the permission                                |
+| `apps/api/src/auth/tenant.ts`               | `TenantScoped<T>`, a type for rows and inputs that belong to one tenant                                         |
+| `apps/api/src/route-allowlist.ts`           | `ROUTE_ALLOWLIST`: the routes without a policy, each with a reason                                              |
 | `apps/api/src/plugins/request-id.ts`        | Request ID, request context, the one log line per request                                                       |
 | `apps/api/src/plugins/errors.ts`            | The global error and not-found handlers                                                                         |
 | `apps/api/src/plugins/security.ts`          | helmet headers, CORS, the rate limit                                                                            |
@@ -50,30 +54,48 @@ Throw `AppError` from core for expected failures. 5xx errors are logged at `erro
 
 The logger is core's `createLogger` with `source: "api"`. One `info` line per request (`msg: "request"`) carries `requestId`, `method`, `route` (the route pattern, absent on a 404), `status`, `durationMs`, and `userId` and `tenantId` when a session exists. Error lines add `errorCode` and `err`, whose `at` field names the source line. Fastify's own per-request lines are off; its other internal lines go through the same logger.
 
+## Route policies (SEC-2, SEC-8)
+
+Every route sets `policy` in its route config, a `RoutePolicy`:
+
+- `{ kind: "public", rateLimit: { max, timeWindowMs } }`: anyone may call it. The limit becomes that route's own rate limit (its own counter per client IP), in place of the global one.
+- `{ kind: "auth", permission: "orders:read" }`: the caller needs a session that holds the permission. Before the handler, `permit` checks the request's `session` and answers 401 `UNAUTHENTICATED` without a session and 403 `FORBIDDEN` without the permission, both in the error envelope.
+
+A `Permission` is `<resource>:<action>` (type `` `${string}:${string}` ``); each module declares its own. An `onRoute` hook checks every route when it is registered, so the app fails to start when a route has no policy and no `ROUTE_ALLOWLIST` entry, a public policy has no valid `rateLimit`, a permission is not `resource:action`, or an auth route sets `skipSession`. `ROUTE_ALLOWLIST` in `apps/api/src/route-allowlist.ts` lists the routes without a policy, each with a `reason`: the CORS preflight (`OPTIONS *`) and the test-only `/__test/*` routes. The HEAD route Fastify adds for a GET carries the GET's policy, and a GET allowlist entry covers its HEAD. `apps/api/src/route-coverage.int.test.ts` checks that every registered route is covered and that every allowlist entry names a real route.
+
+Data that belongs to one tenant has the type `TenantScoped<T>` (`T & { tenantId: string }`). Take the tenant from the request's `session`, never from the body.
+
 ## Sessions
 
-`buildApp` takes a `SessionResolver`. After the rate limit (in a `preHandler`), it resolves the caller's session for every matched route except those with `skipSession`, stores it on the request (`session`), and adds `userId` and `tenantId` to the request context so log lines carry them. 404s and rate-limited requests never reach the resolver. `apps/api/src/main.ts` passes a resolver that treats every request as anonymous for now. `AUTH_DEV_SESSIONS` (default `false`) is parsed by core's config and refused in prod; the dev resolver that reads it is not in the api yet.
+`buildApp` takes a `SessionResolver`. After the rate limit (in a `preHandler`), it resolves the caller's session (`userId`, `tenantId`, `permissions`) for every matched route except those with `skipSession`, stores it on the request (`session`), and adds `userId` and `tenantId` to the request context so log lines carry them. 404s and rate-limited requests never reach the resolver. Route code reads the request's `session`; it never resolves again.
+
+`apps/api/src/main.ts` picks the resolver. By default every request is anonymous. With `AUTH_DEV_SESSIONS=true` it builds `devSessionResolver`, which trusts three headers: `x-dev-user`, `x-dev-tenant` and `x-dev-permissions` (comma-separated, for example `orders:read,orders:create`). A missing or blank user or tenant means no session. The api logs a warning at startup when the flag is on, and core's config refuses the flag in prod. Without the flag the headers mean nothing. Replace the anonymous resolver with your real one (cookies or tokens) in `apps/api/src/main.ts`.
 
 ## Health
 
 - `GET /health` (and `HEAD`): 200 `{ status: "ok", release }` while the process runs.
 - `GET /health/ready` (and `HEAD`): 200 `{ status: "ok" }` when `SELECT 1` answers within 1 s, else 503 with the error envelope (`UNAVAILABLE`).
 
-Both are exempt from the rate limit and never look up a session (route config `skipSession: true`).
+Both have a `public` policy with their own rate limit (600 requests per minute per client IP, apart from the global limit), and never look up a session (route config `skipSession: true`).
 
 ## Security (SEC-8)
 
 - helmet sets the security headers; Fastify sends no `x-powered-by`.
 - CORS allows only the origins in `API_CORS_ORIGINS` (comma-separated); empty means no cross-origin access.
-- The rate limit is 300 requests per minute per client IP, kept in memory per process. Behind a reverse proxy every client shares the proxy's IP until Fastify's `trustProxy` is set for that proxy.
+- The global rate limit is 300 requests per minute per client IP, kept in memory per process. A `public` route uses its policy's limit instead. Behind a reverse proxy every client shares the proxy's IP until Fastify's `trustProxy` is set for that proxy.
 - `API_BODY_LIMIT_BYTES` caps every request body (default 1 MiB).
 
 ## Shutdown
 
 On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight requests finish for up to 10 s, closes the DB pool and exits 0. It exits 1 when requests outlast the 10 s grace period or the pool fails to close; the pool is closed either way.
 
+## Module layering (MAINT-2)
+
+Feature code lives in `apps/api/src/modules/<name>/`: `<name>.routes.ts` imports `<name>.controller.ts`, which imports `<name>.service.ts`, which imports `<name>.repository.ts`. ESLint (`no-restricted-imports`, set in `packages/tooling/eslint.mjs`) rejects skipping a layer (a route importing a service or repository, a controller importing a repository), importing upward, and importing another module's repository from any file: other modules go through their service. A repository is imported only as a sibling (`./<name>.repository.js`). Tests and the composition root (`apps/api/src/app.ts`) are exempt.
+
 ## Tests
 
-- `apps/api/src/app.int.test.ts` and `apps/api/src/error-leak.int.test.ts` build the app with `buildApp` and call it through Fastify's inject, no open port. They run in `make test-integration` against the local test database.
+- `apps/api/src/auth/auth.test.ts` (unit) wires the plugins on a bare Fastify and checks the startup failures, 401, 403, the dev resolver and a public route's own limit.
+- `apps/api/src/app.int.test.ts`, `apps/api/src/error-leak.int.test.ts` and `apps/api/src/route-coverage.int.test.ts` build the app with `buildApp` and call it through Fastify's inject, no open port. They run in `make test-integration` against the local test database.
 - The error-leak test throws a canary and runs failing SQL through the test-only routes, then checks the response has only the safe envelope and the log line with the same `requestId` has the canary and the source line in `at`.
 - Workspace packages export their `src` under the `workspace-source` condition, which vitest and `make dev` use, so tests and dev never run a stale `dist`.

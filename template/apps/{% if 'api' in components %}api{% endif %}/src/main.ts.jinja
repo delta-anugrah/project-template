@@ -1,6 +1,6 @@
 import { createDatabase, createLogger, loadProcessConfig, systemClock } from "@{{ project_slug }}/core";
 import { buildApp } from "./app.js";
-import type { SessionResolver } from "./auth/session.js";
+import { devSessionResolver, type SessionResolver } from "./auth/session.js";
 import { installShutdown } from "./plugins/shutdown.js";
 
 const LOOPBACK = "127.0.0.1";
@@ -13,7 +13,9 @@ const logger = createLogger({ config, source: "api" });
 const db = createDatabase(config.DATABASE_URL, {
   onPoolError: (err) => logger.error({ err }, "idle database connection failed"),
 });
-const app = await buildApp({ config, logger, db, clock: systemClock, sessions: anonymous });
+if (config.AUTH_DEV_SESSIONS) logger.warn("AUTH_DEV_SESSIONS is on: x-dev-* headers are trusted");
+const sessions = config.AUTH_DEV_SESSIONS ? devSessionResolver() : anonymous;
+const app = await buildApp({ config, logger, db, clock: systemClock, sessions });
 installShutdown(process, { app, db, logger, exit: (code) => process.exit(code) });
 // Only a container needs every interface; a laptop keeps the api off the LAN.
 await app.listen({

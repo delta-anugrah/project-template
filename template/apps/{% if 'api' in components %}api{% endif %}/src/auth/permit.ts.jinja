@@ -1,0 +1,11 @@
+import { AppError } from "@{{ project_slug }}/core";
+import type { Permission } from "./policy.js";
+import type { Session } from "./session.js";
+
+/** Deny by default (SEC-2): no session is 401, a session without the permission is 403. */
+export function permit(session: Session | null, permission: Permission): Session {
+  if (session === null) throw new AppError("UNAUTHENTICATED", "no session");
+  if (!session.permissions.includes(permission))
+    throw new AppError("FORBIDDEN", `missing permission ${permission}`);
+  return session;
+}

@@ -2,6 +2,7 @@ import type { AppConfig, Clock, DB, Logger } from "@{{ project_slug }}/core";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import type { Kysely } from "kysely";
+import { registerRoutePolicies } from "./auth/policy.js";
 import type { SessionResolver } from "./auth/session.js";
 import { healthRoutes } from "./health/health.routes.js";
 import { registerErrorHandling } from "./plugins/errors.js";
@@ -12,6 +13,7 @@ import {
   requestIdOf,
 } from "./plugins/request-id.js";
 import { registerSecurity } from "./plugins/security.js";
+import { ROUTE_ALLOWLIST } from "./route-allowlist.js";
 import { errorLeakRoutes } from "./testing/error-leak.routes.js";
 
 export type AppDeps = {
@@ -38,6 +40,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerRequestContext(app, { logger });
+  registerRoutePolicies(app, ROUTE_ALLOWLIST);
   await registerSecurity(app, config);
   registerSessionResolution(app, sessions);
   registerErrorHandling(app, logger);

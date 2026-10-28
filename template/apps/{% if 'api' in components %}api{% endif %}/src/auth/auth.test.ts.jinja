@@ -1,0 +1,190 @@
+import { AppError, createLogger, isAppError, type Logger } from "@{{ project_slug }}/core";
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import { afterEach, describe, expect, it } from "vitest";
+import { registerErrorHandling } from "../plugins/errors.js";
+import { registerRequestContext, registerSessionResolution } from "../plugins/request-id.js";
+import { registerSecurity } from "../plugins/security.js";
+import { ROUTE_ALLOWLIST } from "../route-allowlist.js";
+import { permit } from "./permit.js";
+import { registerRoutePolicies, type RoutePolicy } from "./policy.js";
+import { devSessionResolver, type Session, type SessionResolver } from "./session.js";
+
+const logger: Logger = createLogger({
+  config: { project: "test", APP_ENV: "test", release: "0.0.0+test", LOG_LEVEL: "error" },
+  source: "api",
+  destination: { write: () => undefined },
+});
+const ORDERS_READ: RoutePolicy = { kind: "auth", permission: "orders:read" };
+const session: Session = { userId: "user-1", tenantId: "tenant-1", permissions: ["orders:read"] };
+
+const apps: FastifyInstance[] = [];
+
+afterEach(async () => {
+  await Promise.all(apps.splice(0).map((app) => app.close()));
+});
+
+/** Wires the plugins in buildApp's order, then the routes under test. */
+async function appWith(
+  routes: (app: FastifyInstance) => void,
+  sessions: SessionResolver = devSessionResolver(),
+): Promise<FastifyInstance> {
+  const app = Fastify();
+  apps.push(app);
+  registerRequestContext(app, { logger });
+  registerRoutePolicies(app, ROUTE_ALLOWLIST);
+  await registerSecurity(app, { API_CORS_ORIGINS: [] });
+  registerSessionResolution(app, sessions);
+  registerErrorHandling(app, logger);
+  routes(app);
+  await app.ready();
+  return app;
+}
+
+function readRoute(app: FastifyInstance): void {
+  app.get("/things", { config: { policy: ORDERS_READ } }, () => ({ ok: true }));
+}
+
+function errorCode(body: string): string {
+  return (JSON.parse(body) as { error: { code: string } }).error.code;
+}
+
+describe("route policies", () => {
+  it("route without policy fails startup", async () => {
+    await expect(appWith((app) => app.get("/open", () => ({})))).rejects.toThrow(
+      "GET /open has no policy and no ROUTE_ALLOWLIST entry",
+    );
+  });
+
+  it("public route without rate limit fails startup", async () => {
+    const policy = { kind: "public" } as unknown as RoutePolicy;
+    await expect(
+      appWith((app) => app.get("/open", { config: { policy } }, () => ({}))),
+    ).rejects.toThrow("GET /open: a public policy needs rateLimit");
+  });
+
+  it("auth route with a malformed permission fails startup", async () => {
+    const policy = { kind: "auth", permission: "orders" } as unknown as RoutePolicy;
+    await expect(
+      appWith((app) => app.get("/things", { config: { policy } }, () => ({}))),
+    ).rejects.toThrow("GET /things: permission must look like resource:action");
+  });
+
+  it("auth route that skips the session fails startup", async () => {
+    const config = { policy: ORDERS_READ, skipSession: true };
+    await expect(appWith((app) => app.get("/things", { config }, () => ({})))).rejects.toThrow(
+      "GET /things: an auth route cannot skip the session",
+    );
+  });
+
+  it("public route gets its own rate limit", async () => {
+    const policy: RoutePolicy = { kind: "public", rateLimit: { max: 2, timeWindowMs: 60_000 } };
+    const app = await appWith((routes) => {
+      routes.get("/open", { config: { policy } }, () => ({ ok: true }));
+    });
+    const statuses = [];
+    for (let i = 0; i < 3; i += 1) statuses.push((await app.inject("/open")).statusCode);
+    expect(statuses).toEqual([200, 200, 429]);
+  });
+
+  it("auth route without session is 401", async () => {
+    const app = await appWith(readRoute);
+    const res = await app.inject({ method: "GET", url: "/things" });
+    expect(res.statusCode).toBe(401);
+    expect(errorCode(res.body)).toBe("UNAUTHENTICATED");
+  });
+
+  it("missing permission is 403", async () => {
+    const app = await appWith(readRoute);
+    const res = await app.inject({
+      method: "GET",
+      url: "/things",
+      headers: {
+        "x-dev-user": "user-1",
+        "x-dev-tenant": "tenant-1",
+        "x-dev-permissions": "orders:create",
+      },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(errorCode(res.body)).toBe("FORBIDDEN");
+  });
+
+  it("granted permission reaches the handler, HEAD included", async () => {
+    const app = await appWith(readRoute);
+    const headers = {
+      "x-dev-user": "user-1",
+      "x-dev-tenant": "tenant-1",
+      "x-dev-permissions": "orders:create, orders:read",
+    };
+    const res = await app.inject({ method: "GET", url: "/things", headers });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+    expect((await app.inject({ method: "HEAD", url: "/things" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "HEAD", url: "/things", headers })).statusCode).toBe(200);
+  });
+
+  it("dev headers mean nothing without the dev resolver", async () => {
+    const anonymous: SessionResolver = { resolve: () => Promise.resolve(null) };
+    const app = await appWith(readRoute, anonymous);
+    const res = await app.inject({
+      method: "GET",
+      url: "/things",
+      headers: {
+        "x-dev-user": "user-1",
+        "x-dev-tenant": "tenant-1",
+        "x-dev-permissions": "orders:read",
+      },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
+describe("permit", () => {
+  it("returns the session that holds the permission", () => {
+    expect(permit(session, "orders:read")).toBe(session);
+  });
+
+  it("throws UNAUTHENTICATED without a session and FORBIDDEN without the permission", () => {
+    const codeOf = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch (err) {
+        return isAppError(err) ? err.code : "not an AppError";
+      }
+      return "did not throw";
+    };
+    expect(codeOf(() => permit(null, "orders:read"))).toBe("UNAUTHENTICATED");
+    expect(codeOf(() => permit(session, "orders:create"))).toBe("FORBIDDEN");
+    expect(() => permit(null, "orders:read")).toThrow(AppError);
+  });
+});
+
+describe("devSessionResolver", () => {
+  const resolve = (headers: Record<string, string>) =>
+    devSessionResolver().resolve({ headers } as unknown as FastifyRequest);
+
+  it("reads user, tenant and a comma-separated permission list", async () => {
+    await expect(
+      resolve({
+        "x-dev-user": "u1",
+        "x-dev-tenant": "t1",
+        "x-dev-permissions": " orders:read, ,bad,orders:create ",
+      }),
+    ).resolves.toEqual({
+      userId: "u1",
+      tenantId: "t1",
+      permissions: ["orders:read", "orders:create"],
+    });
+    await expect(resolve({ "x-dev-user": "u1", "x-dev-tenant": "t1" })).resolves.toEqual({
+      userId: "u1",
+      tenantId: "t1",
+      permissions: [],
+    });
+  });
+
+  it("treats a missing or blank user or tenant as no session", async () => {
+    await expect(resolve({})).resolves.toBeNull();
+    await expect(resolve({ "x-dev-user": "u1" })).resolves.toBeNull();
+    await expect(resolve({ "x-dev-user": " ", "x-dev-tenant": "t1" })).resolves.toBeNull();
+    await expect(resolve({ "x-dev-user": "u1", "x-dev-tenant": "" })).resolves.toBeNull();
+  });
+});

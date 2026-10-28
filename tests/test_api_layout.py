@@ -13,6 +13,12 @@ API_PATHS = (
     "apps/api/src/main.ts",
     "apps/api/src/app.ts",
     "apps/api/src/auth/session.ts",
+    "apps/api/src/auth/policy.ts",
+    "apps/api/src/auth/permit.ts",
+    "apps/api/src/auth/tenant.ts",
+    "apps/api/src/auth/auth.test.ts",
+    "apps/api/src/route-allowlist.ts",
+    "apps/api/src/route-coverage.int.test.ts",
     "apps/api/src/plugins/request-id.ts",
     "apps/api/src/plugins/errors.ts",
     "apps/api/src/plugins/security.ts",
@@ -105,6 +111,35 @@ def test_test_routes_register_only_in_test_env(render):
     routes = (project / "apps/api/src/testing/error-leak.routes.ts").read_text()
     for route in ("/__test/throw", "/__test/db-error", "/__test/echo"):
         assert f'"{route}"' in routes, route
+
+
+def test_routes_declare_a_policy_or_an_allowlist_reason(render):
+    src = render(answers_set="full") / "apps/api/src"
+    app = (src / "app.ts").read_text()
+    assert app.index("registerRoutePolicies(") < app.index("registerSecurity(")
+    assert "ROUTE_ALLOWLIST" in app
+    health = (src / "health/health.routes.ts").read_text()
+    assert 'kind: "public"' in health and "rateLimit: false" not in health
+    allowlist = (src / "route-allowlist.ts").read_text()
+    for route in ("/__test/throw", "/__test/db-error", "/__test/echo"):
+        assert f'url: "{route}"' in allowlist, route
+    assert '"test-only, registered when APP_ENV=test"' in allowlist
+    policy = (src / "auth/policy.ts").read_text()
+    assert "export type Permission = `${string}:${string}`;" in policy
+    assert 'addHook("onRoute"' in policy
+
+
+def test_dev_sessions_are_wired_only_behind_the_flag(render):
+    main = (render(answers_set="full") / "apps/api/src/main.ts").read_text()
+    assert "config.AUTH_DEV_SESSIONS ? devSessionResolver() : anonymous" in main
+
+
+def test_layering_lint_targets_modules(render):
+    eslint = (
+        render(answers_set="web-only") / "packages/tooling/eslint.mjs"
+    ).read_text()
+    assert '"apps/*/src/modules/**/*.ts"' in eslint
+    assert "no-restricted-imports" in eslint
 
 
 def test_typecheck_and_vitest_include_api(render):
