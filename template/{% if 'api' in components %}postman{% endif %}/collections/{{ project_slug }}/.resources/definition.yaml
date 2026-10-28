@@ -1,0 +1,4 @@
+$kind: collection
+variables:
+  - key: baseUrl
+    value: http://localhost:3000

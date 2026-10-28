@@ -1,0 +1,6 @@
+$kind: http-request
+name: GET /health
+method: GET
+url: "{{baseUrl}}/health"
+order: 1000
+examples: ./.resources/GET health.resources/examples

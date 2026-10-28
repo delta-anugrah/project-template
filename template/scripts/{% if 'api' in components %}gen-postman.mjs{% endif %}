@@ -1,22 +1,30 @@
 // managed by project-template: change it upstream
 import { readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { STATUS_CODES } from "node:http";
+import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { JSON_INDENT, writeJsonFile } from "./write-json.mjs";
+import { JSON_INDENT, writeYamlFile } from "./write-formatted.mjs";
 
 /** @typedef {{ type?: string | string[], format?: string, example?: unknown, default?: unknown, enum?: unknown[], properties?: Record<string, Schema>, items?: Schema }} Schema */
 
 /** @typedef {{ in: string, name: string, required?: boolean, schema?: Schema }} Parameter */
 
-/** @typedef {{ parameters?: Parameter[], requestBody?: { content?: Record<string, { schema?: Schema }> } }} Operation */
+/** @typedef {{ content?: Record<string, { schema?: Schema }> }} Content */
+
+/** @typedef {{ parameters?: Parameter[], requestBody?: Content, responses?: Record<string, Content> }} Operation */
 
 /** @typedef {{ info: { title: string }, paths?: Record<string, Partial<Record<string, Operation>>> }} OpenApiDocument */
 
-const COLLECTION_SCHEMA = "https://schema.getpostman.com/json/collection/v2.1.0/collection.json";
 const BASE_URL = "http://localhost:3000";
 const METHODS = ["get", "post", "put", "patch", "delete"];
+const JSON_TYPE = "application/json";
 const IDEMPOTENCY_KEY = "idempotency-key";
 const FRESH_IDEMPOTENCY_KEY =
   'pm.variables.set("idempotencyKey", pm.variables.replaceIn("{{$guid}}"));';
+// Spaced so a hand-added request can sit between two generated ones without renumbering.
+const ORDER_STEP = 1000;
+const RESOURCES = ".resources";
 
 /** @param {Schema | undefined} schema @returns {unknown} a placeholder that shows the shape, never random data */
 export function exampleOf(schema) {
@@ -32,80 +40,131 @@ export function exampleOf(schema) {
   return `<${schema.format ?? [schema.type ?? "value"].flat().join("|")}>`;
 }
 
+/** @param {Schema} schema */
+const jsonBody = (schema) => ({
+  type: "json",
+  content: JSON.stringify(exampleOf(schema), null, JSON_INDENT),
+});
+
 /** @param {Parameter} parameter */
 const valueOf = (parameter) => String(exampleOf(parameter.schema));
 
 /** @param {string} name idempotency-key becomes Idempotency-Key */
 const headerName = (name) => name.replace(/(^|-)([a-z])/g, (match) => match.toUpperCase());
 
-/** @param {string} path @param {Parameter[]} parameters */
-function urlOf(path, parameters) {
-  const segments = path
-    .split("/")
-    .filter(Boolean)
-    .map((segment) => segment.replace(/^\{(.+)\}$/, ":$1"));
-  const query = parameters
-    .filter((p) => p.in === "query")
-    .map((p) => ({ key: p.name, value: valueOf(p), disabled: p.required !== true }));
-  const enabled = query.filter((q) => !q.disabled).map((q) => `${q.key}=${q.value}`);
+/** @param {string} path @returns {string} /orders/{id} becomes {{baseUrl}}/orders/:id */
+const urlOf = (path) => `{{baseUrl}}${path.replace(/\{([^}]+)\}/g, ":$1")}`;
+
+/** @param {string} method @param {string} path @returns {string} a file name stem: GET /orders/{id} becomes GET orders id */
+export const fileStem = (method, path) =>
+  [method.toUpperCase(), ...path.split(/[/{}]+/).filter(Boolean)].join(" ");
+
+/** @param {Record<string, unknown[]>} lists @returns {Record<string, unknown[]>} the lists that are not empty */
+const nonEmpty = (lists) =>
+  Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length > 0));
+
+/** @param {Parameter[]} parameters */
+function headersOf(parameters) {
+  return parameters
+    .filter((p) => p.in === "header")
+    .map((p) => ({
+      key: headerName(p.name),
+      value: p.name === IDEMPOTENCY_KEY ? "{{idempotencyKey}}" : valueOf(p),
+    }));
+}
+
+/** @param {string} path @param {string} method @param {Operation} operation @param {number} order */
+function requestFile(path, method, operation, order) {
+  const parameters = operation.parameters ?? [];
+  const of = (/** @type {string} */ place) => parameters.filter((p) => p.in === place);
+  const bodySchema = operation.requestBody?.content?.[JSON_TYPE]?.schema;
+  const headers = headersOf(parameters);
+  if (bodySchema !== undefined) headers.push({ key: "Content-Type", value: JSON_TYPE });
+  const query = of("query").map((p) => ({ key: p.name, value: valueOf(p), disabled: !p.required }));
+  const variables = of("path").map((p) => ({ key: p.name, value: valueOf(p) }));
+  const idempotent = parameters.some((p) => p.in === "header" && p.name === IDEMPOTENCY_KEY);
+  const script = {
+    type: "beforeRequest",
+    code: FRESH_IDEMPOTENCY_KEY,
+    language: "text/javascript",
+  };
   return {
-    raw:
-      ["{{baseUrl}}", ...segments].join("/") + (enabled.length > 0 ? `?${enabled.join("&")}` : ""),
-    host: ["{{baseUrl}}"],
-    path: segments,
-    query,
-    variable: parameters
-      .filter((p) => p.in === "path")
-      .map((p) => ({ key: p.name, value: valueOf(p) })),
+    $kind: "http-request",
+    name: `${method.toUpperCase()} ${path}`,
+    method: method.toUpperCase(),
+    url: urlOf(path),
+    order,
+    ...nonEmpty({ headers, queryParams: query, pathVariables: variables }),
+    ...(bodySchema !== undefined && { body: jsonBody(bodySchema) }),
+    ...nonEmpty({ scripts: idempotent ? [script] : [] }),
+    examples: `./${RESOURCES}/${fileStem(method, path)}.resources/examples`,
   };
 }
 
 /** @param {string} path @param {string} method @param {Operation} operation */
-function requestItem(path, method, operation) {
-  const parameters = operation.parameters ?? [];
-  const headers = parameters.filter((p) => p.in === "header");
-  const header = headers.map((p) => ({
-    key: headerName(p.name),
-    value: p.name === IDEMPOTENCY_KEY ? "{{idempotencyKey}}" : valueOf(p),
-  }));
-  const bodySchema = operation.requestBody?.content?.["application/json"]?.schema;
-  if (bodySchema !== undefined) header.push({ key: "Content-Type", value: "application/json" });
-  const body = bodySchema && {
-    mode: "raw",
-    raw: JSON.stringify(exampleOf(bodySchema), null, JSON_INDENT),
-    options: { raw: { language: "json" } },
-  };
-  const script = { type: "text/javascript", exec: [FRESH_IDEMPOTENCY_KEY] };
-  const idempotent = headers.some((p) => p.name === IDEMPOTENCY_KEY);
-  return {
-    name: `${method.toUpperCase()} ${path}`,
-    ...(idempotent && { event: [{ listen: "prerequest", script }] }),
-    request: {
-      method: method.toUpperCase(),
-      header,
-      url: urlOf(path, parameters),
-      ...(body && { body }),
-    },
-  };
+function exampleFiles(path, method, operation) {
+  return Object.entries(operation.responses ?? {}).map(([code, response], index) => {
+    const statusText = STATUS_CODES[Number(code)] ?? "Response";
+    const schema = response.content?.[JSON_TYPE]?.schema;
+    return {
+      name: `${code} ${statusText}`,
+      file: {
+        $kind: "http-example",
+        request: { url: urlOf(path), method: method.toUpperCase() },
+        response: {
+          statusCode: Number(code),
+          statusText,
+          headers: schema === undefined ? [] : [{ key: "Content-Type", value: JSON_TYPE }],
+          body: schema === undefined ? { type: "none" } : jsonBody(schema),
+        },
+        order: (index + 1) * ORDER_STEP,
+      },
+    };
+  });
 }
 
-/** One folder per first path segment, one request per operation, all against {{baseUrl}}. @param {OpenApiDocument} document */
-export function toPostmanCollection(document) {
-  /** @type {Map<string, ReturnType<typeof requestItem>[]>} */
-  const folders = new Map();
-  for (const [path, operations] of Object.entries(document.paths ?? {})) {
-    const folder = path.split("/")[1] || "root";
+/** @param {[string, Partial<Record<string, Operation>>][]} paths */
+function folderFiles(paths) {
+  /** @type {Map<string, unknown>} */
+  const files = new Map();
+  let order = 0;
+  for (const [path, operations] of paths) {
     for (const method of METHODS) {
       const operation = operations[method];
       if (operation === undefined) continue;
-      folders.set(folder, [...(folders.get(folder) ?? []), requestItem(path, method, operation)]);
+      order += ORDER_STEP;
+      const stem = fileStem(method, path);
+      files.set(`${stem}.request.yaml`, requestFile(path, method, operation, order));
+      for (const { name, file } of exampleFiles(path, method, operation))
+        files.set(`${RESOURCES}/${stem}.resources/examples/${name}.example.yaml`, file);
     }
   }
-  return {
-    info: { name: document.info.title, schema: COLLECTION_SCHEMA },
-    variable: [{ key: "baseUrl", value: BASE_URL }],
-    item: [...folders].map(([name, item]) => ({ name, item })),
-  };
+  return files;
+}
+
+/** Postman v3 collection files keyed by their path inside the collection folder: one folder per first path segment. @param {OpenApiDocument} document */
+export function toPostmanCollection(document) {
+  /** @type {Map<string, [string, Partial<Record<string, Operation>>][]>} */
+  const folders = new Map();
+  for (const entry of Object.entries(document.paths ?? {})) {
+    const folder = entry[0].split("/")[1] || "root";
+    folders.set(folder, [...(folders.get(folder) ?? []), entry]);
+  }
+  /** @type {Map<string, unknown>} */
+  const files = new Map([
+    [
+      `${RESOURCES}/definition.yaml`,
+      { $kind: "collection", variables: [{ key: "baseUrl", value: BASE_URL }] },
+    ],
+  ]);
+  [...folders].forEach(([folder, paths], index) => {
+    files.set(`${folder}/${RESOURCES}/definition.yaml`, {
+      $kind: "collection",
+      order: (index + 1) * ORDER_STEP,
+    });
+    for (const [file, content] of folderFiles(paths)) files.set(`${folder}/${file}`, content);
+  });
+  return files;
 }
 
 async function main() {
@@ -113,10 +172,12 @@ async function main() {
   /** @type {unknown} */
   const parsed = JSON.parse(readFileSync(openapi, "utf8"));
   const document = /** @type {OpenApiDocument} */ (parsed);
-  const name = `${document.info.title}.postman_collection.json`;
-  const output = fileURLToPath(new URL(`../postman/collections/${name}`, import.meta.url));
-  await writeJsonFile(output, toPostmanCollection(document));
-  process.stdout.write(`gen-postman: wrote postman/collections/${name}\n`);
+  const name = document.info.title;
+  const root = fileURLToPath(new URL(`../postman/collections/${name}`, import.meta.url));
+  await rm(root, { recursive: true, force: true });
+  for (const [file, content] of toPostmanCollection(document))
+    await writeYamlFile(join(root, file), content);
+  process.stdout.write(`gen-postman: wrote postman/collections/${name}/\n`);
 }
 
 const [, entry = ""] = process.argv;

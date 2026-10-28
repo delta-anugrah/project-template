@@ -251,13 +251,13 @@ Added by this plan:
 
 **Files:**
 
-- Create: `template/scripts/gen-openapi.mjs`, `template/scripts/gen-postman.mjs`, `template/packages/contracts/openapi.json`, `template/postman/collections/<slug>.postman_collection.json` (both generated, committed, matched by `file_guard`'s `GENERATED` globs), `tests/test_api_contract.py`
+- Create: `template/scripts/gen-openapi.mjs`, `template/scripts/gen-postman.mjs`, `template/packages/contracts/openapi.json`, `template/postman/collections/<slug>/` in the Postman v3 format, one YAML file per request with saved examples, per spec sec 15 (both generated, committed, matched by `file_guard`'s `GENERATED` globs), `template/postman/environments/{local,staging,prod}.yaml` (placeholders only, user-owned), `tests/test_api_contract.py`
 - Modify: `make/api.mk` (`api-docs`: regenerate both; `check-api-docs`: regenerate then `git diff --exit-code`, added to `check` when api), `template/vitest.config.ts.jinja` (v8 coverage thresholds 80% lines / 75% branches for `packages/core/src` and `apps/*/src/modules/**/*.service.ts`), `template/package.json.jinja` (`@vitest/coverage-v8`), `template/.github/workflows/_verify.yml` (`timeout-minutes: 30`), `template/README.md.jinja` and `template/CONTRIBUTING.md` (new targets, Docker needed for integration)
 
 **Interfaces:**
 
 - Consumes: `buildApp` with stub deps (no DB) to read the swagger document.
-- Produces `pnpm exec node scripts/gen-openapi.mjs` → `packages/contracts/openapi.json` (stable key order, trailing newline) and `gen-postman.mjs` → the collection with `{{baseUrl}}` and an `Idempotency-Key` pre-request example.
+- Produces `pnpm exec node scripts/gen-openapi.mjs` → `packages/contracts/openapi.json` (stable key order, trailing newline) and `gen-postman.mjs` → the v3 YAML collection (per spec sec 15) with `{{baseUrl}}` and an `Idempotency-Key` pre-request example.
 
 - [ ] **Step 1: Write the failing tests:** `tests/test_api_contract.py`: `test_openapi_committed_and_current` (integration: render full, `make setup`, `make check-api-docs` exits 0; edit a schema, it exits 1), `test_coverage_thresholds_configured`, `test_verify_timeout_fits_integration`.
 - [ ] **Step 2: Run** `uv run pytest tests/test_api_contract.py`. Expected: FAIL.

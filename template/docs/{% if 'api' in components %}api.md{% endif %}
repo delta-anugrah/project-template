@@ -99,11 +99,13 @@ On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight req
 
 ## OpenAPI and Postman
 
-`packages/contracts/openapi.json` is generated from the routes' zod schemas (`@fastify/swagger`, registered in `apps/api/src/plugins/openapi.ts` before any route). `apps/api/src/openapi-document.ts` builds the app from fixed config and a database that never connects, so the document needs no env, network or Postgres, and test-only routes never appear in it. `postman/collections/<project>.postman_collection.json` is generated from that document: one folder per first path segment, every URL on `{{baseUrl}}` (default `http://localhost:3000`), and requests that take an `Idempotency-Key` get a pre-request script that sets a fresh key on each send (remove that script to replay a key). Bodies and parameters show placeholders such as `<string>`, never random values, so the output is the same on every machine.
+`packages/contracts/openapi.json` is generated from the routes' zod schemas (`@fastify/swagger`, registered in `apps/api/src/plugins/openapi.ts` before any route). `apps/api/src/openapi-document.ts` builds the app from fixed config and a database that never connects, so the document needs no env, network or Postgres, and test-only routes never appear in it. `postman/collections/<project>/` is generated from that document in the Postman v3 collection format (open the repo folder in Postman): one YAML file per request, one folder per first path segment, and a saved example per documented response in each folder's .resources directory. Every URL uses `{{baseUrl}}` (the collection default is `http://localhost:3000`), and requests that take an `Idempotency-Key` get a pre-request script that sets a fresh key on each send (remove that script to replay a key). Bodies, parameters and examples show placeholders such as `<string>`, never random values, so the output is the same on every machine.
 
-- `make api-docs` regenerates both files (keys sorted, Prettier-formatted). Run it after you change a route or a schema in `packages/contracts`, and commit the result.
+`postman/environments/` holds `local`, `staging` and `prod`, each with only `baseUrl` (staging and prod come from the domain answers, or example hosts). They are yours: `make api-docs` never touches them, and secrets never go in them.
+
+- `make api-docs` regenerates both (the OpenAPI keys sorted, every file Prettier-formatted, the collection folder rebuilt from scratch so removed routes disappear). Run it after you change a route or a schema in `packages/contracts`, and commit the result.
 - `make check-api-docs` regenerates them and fails if they differ from git or are not committed; `make check` runs it, so CI fails on a stale document.
-- Both files belong to the project: template updates leave them alone, and the Claude file guard blocks hand edits.
+- Both belong to the project: template updates leave them alone, and the Claude file guard blocks hand edits.
 - The Postman CLI does not run in CI (it needs a Postman login). The contract gate is the integration tests, which parse every response with the zod schemas.
 
 ## Module layering (MAINT-2)

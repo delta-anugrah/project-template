@@ -1,7 +1,6 @@
 import fnmatch
 import json
 import os
-import re
 
 import pytest
 import yaml
@@ -9,18 +8,23 @@ from conftest import ROOT, git, run
 
 OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
 OPENAPI = "packages/contracts/openapi.json"
-COLLECTION = "postman/collections/demo-shop.postman_collection.json"
+COLLECTION = "postman/collections/demo-shop"
+CREATE_ORDER = f"{COLLECTION}/orders/POST orders.request.yaml"
+CREATE_EXAMPLE = f"{COLLECTION}/orders/.resources/POST orders.resources/examples/201 Created.example.yaml"
+ENVIRONMENTS = ("local", "staging", "prod")
 API_DOCS_PATHS = (
     "scripts/gen-openapi.mjs",
     "scripts/gen-postman.mjs",
     "scripts/gen-postman.test.ts",
-    "scripts/write-json.mjs",
-    "scripts/write-json.test.ts",
+    "scripts/write-formatted.mjs",
+    "scripts/write-formatted.test.ts",
     "apps/api/src/openapi-document.ts",
     "apps/api/src/openapi-document.test.ts",
     "apps/api/src/plugins/openapi.ts",
     OPENAPI,
-    COLLECTION,
+    f"{COLLECTION}/.resources/definition.yaml",
+    CREATE_ORDER,
+    *(f"postman/environments/{env}.yaml" for env in ENVIRONMENTS),
 )
 COVERAGE_GLOBS = ("packages/core/src/**", "apps/*/src/modules/**/*.service.ts")
 FILE_GUARD_GENERATED = ("postman/collections/**", "**/openapi.json", "**/*.gen.ts")
@@ -31,9 +35,8 @@ def make(project, *args):
     return run(["make", "--no-print-directory", *args], cwd=project, env=env)
 
 
-def requests_of(collection):
-    for folder in collection["item"]:
-        yield from folder["item"]
+def load(path):
+    return yaml.safe_load(path.read_text())
 
 
 def test_api_docs_files_render_with_api(render):
@@ -64,8 +67,9 @@ def test_api_docs_targets_join_check(render):
 def test_generated_api_docs_are_project_owned(render):
     project = render(answers_set="full")
     skip = yaml.safe_load((ROOT / "copier.yml").read_text())["_skip_if_exists"]
-    for path in (OPENAPI, COLLECTION):
+    for path in (OPENAPI, CREATE_ORDER, "postman/environments/local.yaml"):
         assert any(fnmatch.fnmatch(path, glob) for glob in skip), path
+    for path in (OPENAPI, CREATE_ORDER):
         assert any(
             fnmatch.fnmatch(path, glob) or fnmatch.fnmatch(path, glob[3:])
             for glob in FILE_GUARD_GENERATED
@@ -92,25 +96,46 @@ def test_openapi_lists_the_example_routes_and_no_test_routes(render):
     assert list(document) == sorted(document)
 
 
-def test_postman_collection_uses_base_url_and_fresh_idempotency_keys(render):
+def test_postman_collection_is_v3_yaml_with_base_url_and_fresh_idempotency_keys(render):
     project = render(answers_set="full")
-    text = (project / COLLECTION).read_text()
-    collection = json.loads(text)
-    assert collection["info"]["name"] == "demo-shop"
-    assert {"key": "baseUrl", "value": "http://localhost:3000"} in collection[
-        "variable"
+    collection = project / COLLECTION
+    definition = load(collection / ".resources/definition.yaml")
+    assert definition["$kind"] == "collection"
+    assert {"key": "baseUrl", "value": "http://localhost:3000"} in definition[
+        "variables"
     ]
-    assert '"_postman_id"' not in text and not re.search(r'"id": "[0-9a-f-]{36}"', text)
-    requests = list(requests_of(collection))
-    assert requests
-    for item in requests:
-        assert item["request"]["url"]["raw"].startswith("{{baseUrl}}/"), item["name"]
-    create = next(item for item in requests if item["name"] == "POST /orders")
-    headers = {h["key"]: h["value"] for h in create["request"]["header"]}
+    requests = sorted(collection.rglob("*.request.yaml"))
+    assert len(requests) == 5
+    for path in requests:
+        request = load(path)
+        assert request["$kind"] == "http-request", path
+        assert request["url"].startswith("{{baseUrl}}/"), path
+        assert ".resources" not in path.parts, path
+        assert path.read_text().endswith("\n"), path
+    create = load(project / CREATE_ORDER)
+    headers = {h["key"]: h["value"] for h in create["headers"]}
     assert headers["Idempotency-Key"] == "{{idempotencyKey}}"
-    script = "\n".join(create["event"][0]["script"]["exec"])
-    assert create["event"][0]["listen"] == "prerequest"
-    assert "idempotencyKey" in script and "{{$guid}}" in script
+    assert create["scripts"][0]["type"] == "beforeRequest"
+    assert "{{$guid}}" in create["scripts"][0]["code"]
+    example = load(project / CREATE_EXAMPLE)
+    assert example["$kind"] == "http-example"
+    assert example["response"]["statusCode"] == 201
+    assert '"id": "<uuid>"' in example["response"]["body"]["content"]
+
+
+def test_postman_environments_hold_only_base_url_placeholders(render):
+    project = render(answers_set="full")
+    urls = {}
+    for env in ENVIRONMENTS:
+        environment = load(project / f"postman/environments/{env}.yaml")
+        assert environment["name"] == env
+        assert [v["key"] for v in environment["values"]] == ["baseUrl"]
+        urls[env] = environment["values"][0]["value"]
+    assert urls == {
+        "local": "http://localhost:3000",
+        "staging": "https://staging.example.test",
+        "prod": "https://app.example.test",
+    }
 
 
 def test_coverage_thresholds_configured(render):

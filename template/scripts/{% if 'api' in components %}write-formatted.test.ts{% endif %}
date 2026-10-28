@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { sortKeys } from "./write-json.mjs";
+import { sortKeys } from "./write-formatted.mjs";
 
 it("sorts object keys at every depth and keeps array order", () => {
   const sorted = sortKeys({ b: 1, a: { d: [{ z: 1, y: 2 }, 3], c: null } });

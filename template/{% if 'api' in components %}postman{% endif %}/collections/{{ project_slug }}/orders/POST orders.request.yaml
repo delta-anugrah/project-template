@@ -1,0 +1,23 @@
+$kind: http-request
+name: POST /orders
+method: POST
+url: "{{baseUrl}}/orders"
+order: 2000
+headers:
+  - key: Idempotency-Key
+    value: "{{idempotencyKey}}"
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "amountMinor": "<integer>",
+      "currency": "<string>",
+      "customerRef": "<string>"
+    }
+scripts:
+  - type: beforeRequest
+    code: pm.variables.set("idempotencyKey", pm.variables.replaceIn("{{$guid}}"));
+    language: text/javascript
+examples: ./.resources/POST orders.resources/examples

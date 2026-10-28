@@ -1,0 +1,22 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/orders/:id"
+  method: GET
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    - key: Content-Type
+      value: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "amountMinor": "<integer>",
+        "createdAt": "<date-time>",
+        "currency": "<string>",
+        "customerRef": "<string>",
+        "id": "<uuid>",
+        "status": "pending"
+      }
+order: 1000

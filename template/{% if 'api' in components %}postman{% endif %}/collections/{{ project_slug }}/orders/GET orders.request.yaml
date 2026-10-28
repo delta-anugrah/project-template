@@ -1,0 +1,13 @@
+$kind: http-request
+name: GET /orders
+method: GET
+url: "{{baseUrl}}/orders"
+order: 1000
+queryParams:
+  - key: cursor
+    value: <string>
+    disabled: true
+  - key: limit
+    value: "20"
+    disabled: true
+examples: ./.resources/GET orders.resources/examples

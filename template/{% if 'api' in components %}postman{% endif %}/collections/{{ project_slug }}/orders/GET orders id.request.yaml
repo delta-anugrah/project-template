@@ -1,0 +1,9 @@
+$kind: http-request
+name: GET /orders/{id}
+method: GET
+url: "{{baseUrl}}/orders/:id"
+order: 3000
+pathVariables:
+  - key: id
+    value: <uuid>
+examples: ./.resources/GET orders id.resources/examples
