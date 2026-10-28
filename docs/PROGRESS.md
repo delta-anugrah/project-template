@@ -27,9 +27,9 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 **2. Tests**
 | Check | Result |
 | --- | --- |
-| `make lint` | pass (Task 13) |
-| `make test` | pass: 215 (Task 13, at 13fafda plus the docs sweep) |
-| `make test-integration` (template repo, all 4 answer sets incl. `make ci`) | pass: 16 (Task 13, at c99dfa1; the first run failed 5 on a two-line comment in `bash_guard.py`, fixed) |
+| `make lint` | pass (after the final-review fixes) |
+| `make test` | pass: 218, 16 deselected (after the final-review fixes, at ce969aa plus the docs commit) |
+| `make test-integration` (template repo, all 4 answer sets incl. `make ci`) | pass: 16 (after the final-review fixes; Task 13's first run failed 5 on a two-line comment in `bash_guard.py`, fixed) |
 | `make check` in `.render/full` / web-only / worker+postgres | pass (full 205 unit tests); `make db-check` no drift (Task 11) |
 
 **3. Needed from dev**
