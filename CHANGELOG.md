@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `packages/core`: config parsed once from a zod schema with the `.env.example` check, UUIDv7 ids, integer money, the error taxonomy and safe-message mapper, per-request context, and the pino logger with the Grafana error fields (`project`, `env`, `release`, `source`, `err.at`).
+- Core config refuses `AUTH_DEV_SESSIONS` unless `APP_ENV` is `local` or `test`, and refuses `change-me` values in prod; the DB pool waits at most 5 s for a connection and Postgres cancels statements after 15 s.
 - Outbound HTTP client: timeouts, retries with jitter for idempotent calls, a circuit breaker, and an SSRF guard for user-supplied URLs that re-checks every redirect and pins the vetted IP; bare `fetch` is a lint error in the api.
 - Postgres (with `database: postgres`): compose Postgres 18.6, dbmate migrations with `migrator` and `app` roles, `make db-*` targets with a local-only safety check, Kysely, transactions, the idempotency store, the transactional outbox and the audit log; `make ci` runs `db-check`, the integration tests and coverage.
 - `apps/api` (Fastify) and `packages/contracts` (with `api`, which needs postgres): request ids, one error envelope, health and readiness probes, route policies checked at startup (deny by default), dev sessions, helmet, CORS, rate and body limits, graceful shutdown, `make dev`, and a layering lint for modules.

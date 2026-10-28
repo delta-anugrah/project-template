@@ -2,7 +2,7 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
-## 2026-10-28 · template · Plan 3 Tasks 1-12: core, database, api skeleton, route policies, orders example, api docs and coverage, db skills and guard hardening (in progress, no PR yet)
+## 2026-10-28 · template · Plan 3 Tasks 1-12 and final-review fixes: core, database, api skeleton, route policies, orders example, api docs and coverage, db skills and guard hardening (in progress, no PR yet)
 
 **1. Result**
 - `packages/core`: config + `.env.example` check, ids, money, errors and request context, logger with the Grafana error fields, HTTP client with SSRF guard (redirect re-check, pinned DNS), Kysely, transactions, integration test project; idempotency store (`begin`/`complete`/`release`, 24h), transactional outbox, append-only audit log.
@@ -12,6 +12,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - Database: compose Postgres 18.6 (digest-pinned), `migrator`/`app` roles, dbmate migrations, `make db-*` targets, DB safety script; `make ci` runs `db-check` and `test-integration` for postgres renders.
 - API docs and coverage (Task 11): `make api-docs` writes `packages/contracts/openapi.json` (@fastify/swagger 9.9.2) and a Postman v3 YAML collection (own deterministic converter, dev-session headers from env vars) plus user-owned `postman/environments/`; `make check-api-docs` fails on drift; `make coverage` gates 80% lines / 75% branches over unit + integration (@vitest/coverage-v8 5.0.5), run by `make ci` when postgres; repo skill `regen-api-docs`.
 - Skills and guards (Task 12): `new-migration` (postgres) and `remove-example` (api) skills; `bash_guard` denies secret files in any letter case and through wildcards, braces and backslashes, asks on other wildcard, `$` or backslash file args, covers `jq`/`sort`/`uniq`/`fgrep`, and denies a secret name anywhere after a searcher; `file_guard` also judges `Grep` and `Glob`, paths outside the project and symlinks; `readonly_bash` refuses expandable file args; a brace pattern past the expansion cap now fails closed.
+- Final-review fixes: core config refuses `AUTH_DEV_SESSIONS` unless `APP_ENV` is `local` or `test` (staging was accepted before); the DB pool gets a 5 s connection timeout and a 15 s server-side `statement_timeout` (PROD-3) with unit and `pg_sleep` integration tests; the remaining deferred minors, the env-key and error-code ownership conflict (owner) and the bash_guard interpreter gaps are in `docs/TODO.md`; plan Execution notes and the DATA-7 wording fixed.
 - Release prep (Task 13 steps 1-3): docs sweep fixes (CODING-STANDARD markers retagged, `remove-example` grep step, spec guard lines, roadmap note), CHANGELOG `Unreleased`, plan execution notes.
 - Docs: spec PROD-2 (owner decision 1) and guard lines, generated CODING-STANDARD, README, CONTRIBUTING, DOCS-MAP, `db/README.md`, `docs/api.md`; CODING-STANDARD is now `.jinja` so web-only renders cite no postgres-only paths.
 
@@ -34,6 +35,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 **3. Needed from dev**
 - [ ] Go-ahead to push `feat/plan-3-core-api-db` and open the PR (Task 13 step 4).
 - [ ] Decide on the unmet spec item: `file_guard` asking before template-owned edits (see `docs/TODO.md`).
+- [ ] Decide how projects add env keys and error codes outside template-owned `packages/core` (spec section 4 line 88; see `docs/TODO.md`).
 
 **4. Next**
 - Plan 3 Task 13 step 4: PR, then tag `v0.3.0` after merge (owner go-ahead).

@@ -31,6 +31,18 @@ def test_web_only_coding_standard_has_no_plan_three_markers(render):
     assert "planned: plan 3" not in text
     assert "jobs (planned: plan 4)" in text
     assert "outbox.int.test.ts" not in text
+    assert "`file_guard` denies edits to committed migrations (every render)" in text
+    assert "statement_timeout" not in text
+
+
+def test_coding_standard_names_db_timeouts_and_dev_session_envs(render):
+    project = render(answers_set="full")
+    text = (project / "docs/CODING-STANDARD.md").read_text()
+    assert "15 s `statement_timeout`" in text
+    assert "dev sessions outside `local` and `test`" in text
+    api = (project / "docs/api.md").read_text()
+    assert "staging and prod never trust these headers" in api
+    assert "`statementTimeoutMs`" in (project / "db/README.md").read_text()
 
 
 def test_codeowners_lists_maintainers(render):
