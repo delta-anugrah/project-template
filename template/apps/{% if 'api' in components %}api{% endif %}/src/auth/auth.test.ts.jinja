@@ -1,11 +1,22 @@
-import { AppError, createLogger, isAppError, type Logger } from "@{{ project_slug }}/core";
-import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import {
+  AppError,
+  createLogger,
+  isAppError,
+  SAFE_MESSAGES,
+  type ErrorCode,
+  type Logger,
+} from "@{{ project_slug }}/core";
+import Fastify, {
+  type FastifyInstance,
+  type FastifyRequest,
+  type LightMyRequestResponse,
+} from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { registerErrorHandling } from "../plugins/errors.js";
 import { registerRequestContext, registerSessionResolution } from "../plugins/request-id.js";
 import { registerSecurity } from "../plugins/security.js";
 import { ROUTE_ALLOWLIST } from "../route-allowlist.js";
-import { permit } from "./permit.js";
+import { permit, sessionOf } from "./permit.js";
 import { registerRoutePolicies, type RoutePolicy } from "./policy.js";
 import { devSessionResolver, type Session, type SessionResolver } from "./session.js";
 
@@ -44,8 +55,10 @@ function readRoute(app: FastifyInstance): void {
   app.get("/things", { config: { policy: ORDERS_READ } }, () => ({ ok: true }));
 }
 
-function errorCode(body: string): string {
-  return (JSON.parse(body) as { error: { code: string } }).error.code;
+function expectEnvelope(res: LightMyRequestResponse, code: ErrorCode): void {
+  expect(res.json()).toEqual({
+    error: { code, message: SAFE_MESSAGES[code], requestId: res.headers["x-request-id"] },
+  });
 }
 
 describe("route policies", () => {
@@ -90,7 +103,30 @@ describe("route policies", () => {
     const app = await appWith(readRoute);
     const res = await app.inject({ method: "GET", url: "/things" });
     expect(res.statusCode).toBe(401);
-    expect(errorCode(res.body)).toBe("UNAUTHENTICATED");
+    expectEnvelope(res, "UNAUTHENTICATED");
+  });
+
+  it("permit runs before the route's own preHandlers", async () => {
+    let ran = 0;
+    const app = await appWith((routes) => {
+      const preHandler = (_request: FastifyRequest, _reply: unknown, done: () => void) => {
+        ran += 1;
+        done();
+      };
+      routes.get("/things", { config: { policy: ORDERS_READ }, preHandler }, () => ({ ok: true }));
+    });
+    const res = await app.inject({ method: "GET", url: "/things" });
+    expect(res.statusCode).toBe(401);
+    expect(ran).toBe(0);
+  });
+
+  it("a policy that is not an object fails startup", async () => {
+    for (const policy of [null, "public"]) {
+      const config = { policy } as unknown as { policy: RoutePolicy };
+      await expect(appWith((app) => app.get("/things", { config }, () => ({})))).rejects.toThrow(
+        "GET /things: policy must be a RoutePolicy object",
+      );
+    }
   });
 
   it("missing permission is 403", async () => {
@@ -105,11 +141,15 @@ describe("route policies", () => {
       },
     });
     expect(res.statusCode).toBe(403);
-    expect(errorCode(res.body)).toBe("FORBIDDEN");
+    expectEnvelope(res, "FORBIDDEN");
   });
 
   it("granted permission reaches the handler, HEAD included", async () => {
-    const app = await appWith(readRoute);
+    const app = await appWith((routes) => {
+      routes.get("/things", { config: { policy: ORDERS_READ } }, (request) => ({
+        ok: sessionOf(request).userId === "user-1",
+      }));
+    });
     const headers = {
       "x-dev-user": "user-1",
       "x-dev-tenant": "tenant-1",
@@ -155,6 +195,17 @@ describe("permit", () => {
     expect(codeOf(() => permit(null, "orders:read"))).toBe("UNAUTHENTICATED");
     expect(codeOf(() => permit(session, "orders:create"))).toBe("FORBIDDEN");
     expect(() => permit(null, "orders:read")).toThrow(AppError);
+  });
+
+  it("sessionOf returns the session, and is INTERNAL without one", () => {
+    expect(sessionOf({ session } as FastifyRequest)).toBe(session);
+    let code = "did not throw";
+    try {
+      sessionOf({ session: null } as FastifyRequest);
+    } catch (err) {
+      code = isAppError(err) ? err.code : "not an AppError";
+    }
+    expect(code).toBe("INTERNAL");
   });
 });
 

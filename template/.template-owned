@@ -8,6 +8,10 @@ packages/core/**
 apps/api/src/plugins/**
 apps/api/src/health/**
 apps/api/src/testing/**
+apps/api/src/auth/policy.ts
+apps/api/src/auth/permit.ts
+apps/api/src/auth/tenant.ts
+apps/api/src/route-coverage.int.test.ts
 Makefile
 make/**
 db/init/**

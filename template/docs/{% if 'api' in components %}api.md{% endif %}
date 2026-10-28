@@ -16,7 +16,7 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 | `apps/api/src/app.ts`                       | `buildApp(deps)`: the composition root. Takes config, logger, db, clock and the session resolver; never listens |
 | `apps/api/src/auth/session.ts`              | `Session`, `SessionResolver` (the seam for authentication) and `devSessionResolver`                             |
 | `apps/api/src/auth/policy.ts`               | `Permission`, `RoutePolicy` and the startup check that every route has a policy                                 |
-| `apps/api/src/auth/permit.ts`               | `permit(session, permission)`: 401 without a session, 403 without the permission                                |
+| `apps/api/src/auth/permit.ts`               | `permit(session, permission)`: 401 without a session, 403 without the permission; `sessionOf(request)`          |
 | `apps/api/src/auth/tenant.ts`               | `TenantScoped<T>`, a type for rows and inputs that belong to one tenant                                         |
 | `apps/api/src/route-allowlist.ts`           | `ROUTE_ALLOWLIST`: the routes without a policy, each with a reason                                              |
 | `apps/api/src/plugins/request-id.ts`        | Request ID, request context, the one log line per request                                                       |
@@ -27,7 +27,7 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 | `apps/api/src/health/health.routes.ts`      | The liveness and readiness probes                                                                               |
 | `apps/api/src/testing/error-leak.routes.ts` | Test-only routes, registered only when `APP_ENV=test`                                                           |
 
-Files under the plugins, health and testing folders of `apps/api/src` are template-owned: change them upstream.
+Files under the plugins, health and testing folders of `apps/api/src`, plus `apps/api/src/auth/policy.ts`, `apps/api/src/auth/permit.ts`, `apps/api/src/auth/tenant.ts` and `apps/api/src/route-coverage.int.test.ts`, are template-owned: change them upstream. `apps/api/src/auth/session.ts` and `apps/api/src/route-allowlist.ts` are yours to edit.
 
 ## Request ID
 
@@ -42,6 +42,8 @@ Every error response is `{ error: { code, message, requestId } }`; a validation 
 | Body, query or params fail the zod schema     | 400               | `VALIDATION`           |
 | Unknown key in a strict body                  | 400               | `VALIDATION`           |
 | Body larger than `API_BODY_LIMIT_BYTES`       | 413               | `PAYLOAD_TOO_LARGE`    |
+| No session on an `auth` route                 | 401               | `UNAUTHENTICATED`      |
+| Session without the route's permission        | 403               | `FORBIDDEN`            |
 | Over the rate limit                           | 429               | `RATE_LIMITED`         |
 | No such route                                 | 404               | `NOT_FOUND`            |
 | A thrown `AppError`                           | its code's status | its code               |
@@ -62,6 +64,8 @@ Every route sets `policy` in its route config, a `RoutePolicy`:
 - `{ kind: "auth", permission: "orders:read" }`: the caller needs a session that holds the permission. Before the handler, `permit` checks the request's `session` and answers 401 `UNAUTHENTICATED` without a session and 403 `FORBIDDEN` without the permission, both in the error envelope.
 
 A `Permission` is `<resource>:<action>` (type `` `${string}:${string}` ``); each module declares its own. An `onRoute` hook checks every route when it is registered, so the app fails to start when a route has no policy and no `ROUTE_ALLOWLIST` entry, a public policy has no valid `rateLimit`, a permission is not `resource:action`, or an auth route sets `skipSession`. `ROUTE_ALLOWLIST` in `apps/api/src/route-allowlist.ts` lists the routes without a policy, each with a `reason`: the CORS preflight (`OPTIONS *`) and the test-only `/__test/*` routes. The HEAD route Fastify adds for a GET carries the GET's policy, and a GET allowlist entry covers its HEAD. `apps/api/src/route-coverage.int.test.ts` checks that every registered route is covered and that every allowlist entry names a real route.
+
+In the handler of an `auth` route, `sessionOf(request)` from `apps/api/src/auth/permit.ts` returns the `Session` (not `Session | null`): `permit` has already run, so a null session there is a bug and `sessionOf` throws `INTERNAL`.
 
 Data that belongs to one tenant has the type `TenantScoped<T>` (`T & { tenantId: string }`). Take the tenant from the request's `session`, never from the body.
 
@@ -91,7 +95,7 @@ On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight req
 
 ## Module layering (MAINT-2)
 
-Feature code lives in `apps/api/src/modules/<name>/`: `<name>.routes.ts` imports `<name>.controller.ts`, which imports `<name>.service.ts`, which imports `<name>.repository.ts`. ESLint (`no-restricted-imports`, set in `packages/tooling/eslint.mjs`) rejects skipping a layer (a route importing a service or repository, a controller importing a repository), importing upward, and importing another module's repository from any file: other modules go through their service. A repository is imported only as a sibling (`./<name>.repository.js`). Tests and the composition root (`apps/api/src/app.ts`) are exempt.
+Feature code lives in `apps/api/src/modules/<name>/` (the lint covers `apps/*/src/modules/**`, so any app that adds modules gets it): `<name>.routes.ts` imports `<name>.controller.ts`, which imports `<name>.service.ts`, which imports `<name>.repository.ts`. ESLint (`no-restricted-imports`, set in `packages/tooling/eslint.mjs`) rejects skipping a layer (a route importing a service or repository, a controller importing a repository), importing upward, and importing another module's repository from any file: other modules go through their service. A repository is imported only as a sibling (`./<name>.repository.js`). Tests and the composition root (`apps/api/src/app.ts`) are exempt.
 
 ## Tests
 

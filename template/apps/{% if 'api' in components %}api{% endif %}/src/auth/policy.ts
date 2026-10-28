@@ -1,3 +1,4 @@
+// managed by project-template: change it upstream
 import type { FastifyInstance, RouteOptions } from "fastify";
 import { permit } from "./permit.js";
 
@@ -49,12 +50,17 @@ function checkAuth(route: RouteOptions, permission: unknown, label: string): voi
   if (route.config?.skipSession) throw new Error(`${label}: an auth route cannot skip the session`);
 }
 
-function checkPolicy(policy: RoutePolicy, route: RouteOptions, label: string): void {
+function checkPolicy(value: unknown, route: RouteOptions, label: string): RoutePolicy {
+  if (typeof value !== "object" || value === null)
+    throw new Error(`${label}: policy must be a RoutePolicy object`);
+  const policy = value as RoutePolicy;
   switch (policy.kind) {
     case "public":
-      return checkPublic(route, policy.rateLimit, label);
+      checkPublic(route, policy.rateLimit, label);
+      return policy;
     case "auth":
-      return checkAuth(route, policy.permission, label);
+      checkAuth(route, policy.permission, label);
+      return policy;
     default:
       throw new Error(`${label}: unknown policy kind`);
   }
@@ -69,12 +75,13 @@ function applyPolicy(route: RouteOptions, policy: RoutePolicy): void {
   }
   const { permission } = policy;
   const existing = route.preHandler === undefined ? [] : [route.preHandler].flat();
+  // First, so no route code runs for a caller who is not allowed (SEC-2).
   route.preHandler = [
-    ...existing,
     (request, _reply, done) => {
       permit(request.session, permission);
       done();
     },
+    ...existing,
   ];
 }
 
@@ -96,17 +103,20 @@ export function registerRoutePolicies(
   const covered: CoveredRoute[] = [];
   app.decorate("routeCoverage", covered);
   app.addHook("onRoute", (route) => {
-    const policy = route.config?.policy;
-    for (const method of [route.method].flat()) {
-      const label = `${method} ${route.url}`;
+    const methods = [route.method].flat();
+    const declared: unknown = route.config?.policy;
+    const policy =
+      declared === undefined
+        ? undefined
+        : checkPolicy(declared, route, `${methods.join(",")} ${route.url}`);
+    for (const method of methods) {
       if (policy !== undefined) {
-        checkPolicy(policy, route, label);
         covered.push({ method, url: route.url, policy });
         continue;
       }
       const reason = allowlistReason(allowlist, method, route.url);
       if (reason === undefined || reason.trim() === "")
-        throw new Error(`${label} has no policy and no ROUTE_ALLOWLIST entry`);
+        throw new Error(`${method} ${route.url} has no policy and no ROUTE_ALLOWLIST entry`);
       covered.push({ method, url: route.url, reason });
     }
     if (policy !== undefined) applyPolicy(route, policy);

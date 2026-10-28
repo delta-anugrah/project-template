@@ -39,7 +39,12 @@ TEMPLATE_OWNED_API = (
     "apps/api/src/plugins/**",
     "apps/api/src/health/**",
     "apps/api/src/testing/**",
+    "apps/api/src/auth/policy.ts",
+    "apps/api/src/auth/permit.ts",
+    "apps/api/src/auth/tenant.ts",
+    "apps/api/src/route-coverage.int.test.ts",
 )
+PROJECT_OWNED_API = ("apps/api/src/auth/session.ts", "apps/api/src/route-allowlist.ts")
 
 
 def make(project, *args):
@@ -102,6 +107,9 @@ def test_template_owned_api_files_have_the_header(render):
         for path in project.glob(glob):
             if path.is_file():
                 assert path.read_text().startswith(HEADER), path
+    for path in PROJECT_OWNED_API:
+        assert path not in owned, path
+        assert not (project / path).read_text().startswith(HEADER), path
 
 
 def test_test_routes_register_only_in_test_env(render):
