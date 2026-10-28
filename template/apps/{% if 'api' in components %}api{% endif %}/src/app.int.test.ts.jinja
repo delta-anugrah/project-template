@@ -40,14 +40,24 @@ class DownDriver extends DummyDriver {
   }
 }
 
-const downDb = new Kysely<DB>({
-  dialect: {
-    createAdapter: () => new PostgresAdapter(),
-    createDriver: () => new DownDriver(),
-    createIntrospector: (kysely) => new PostgresIntrospector(kysely),
-    createQueryCompiler: () => new PostgresQueryCompiler(),
-  },
-});
+class HangingDriver extends DummyDriver {
+  override acquireConnection(): Promise<never> {
+    return new Promise(() => undefined);
+  }
+}
+
+function stubDb(driver: DummyDriver): Kysely<DB> {
+  return new Kysely<DB>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => driver,
+      createIntrospector: (kysely) => new PostgresIntrospector(kysely),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
+}
+
+const downDb = stubDb(new DownDriver());
 
 const app = await buildApp({ config, logger, db, clock: systemClock, sessions });
 
@@ -87,6 +97,27 @@ describe("api", () => {
       expect(res.body).not.toContain("connection refused");
     } finally {
       await down.close();
+    }
+  });
+
+  it("ready is 503 within about a second when the db hangs", async () => {
+    const hanging = await buildApp({
+      config,
+      logger,
+      db: stubDb(new HangingDriver()),
+      clock: systemClock,
+      sessions,
+    });
+    try {
+      const started = performance.now();
+      const res = await hanging.inject({ method: "GET", url: "/health/ready" });
+      const elapsed = performance.now() - started;
+      expect(res.statusCode).toBe(503);
+      expectEnvelope(res.body, "UNAVAILABLE");
+      expect(elapsed).toBeGreaterThanOrEqual(900);
+      expect(elapsed).toBeLessThan(1500);
+    } finally {
+      await hanging.close();
     }
   });
 
@@ -173,6 +204,74 @@ describe("api", () => {
       expect((await limited.inject({ method: "GET", url: "/health" })).statusCode).toBe(200);
     } finally {
       await limited.close();
+    }
+  });
+
+  it("sessions resolve after the rate limit and never for probes", async () => {
+    const lines: Record<string, unknown>[] = [];
+    const capture = createLogger({
+      config,
+      source: "api",
+      destination: {
+        write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>),
+      },
+    });
+    let calls = 0;
+    const counting = {
+      resolve: () => {
+        calls += 1;
+        return Promise.resolve({ userId: "user-1", tenantId: "tenant-1" });
+      },
+    };
+    const counted = await buildApp({
+      config,
+      logger: capture,
+      db,
+      clock: systemClock,
+      sessions: counting,
+    });
+    try {
+      await counted.inject({ method: "GET", url: "/health" });
+      await counted.inject({ method: "HEAD", url: "/health/ready" });
+      await counted.inject({ method: "GET", url: "/no-such-route" });
+      expect(calls).toBe(0);
+      const echo = await counted.inject({
+        method: "POST",
+        url: "/__test/echo",
+        payload: { name: "ok" },
+      });
+      expect(calls).toBe(1);
+      const line = lines.find(
+        (entry) => entry.requestId === echo.headers["x-request-id"] && entry.msg === "request",
+      );
+      expect(line).toMatchObject({ userId: "user-1", tenantId: "tenant-1", status: 200 });
+      for (let i = 0; i < 300; i += 1)
+        await counted.inject({ method: "POST", url: "/__test/echo", payload: { name: "ok" } });
+      const before = calls;
+      const over = await counted.inject({
+        method: "POST",
+        url: "/__test/echo",
+        payload: { name: "ok" },
+      });
+      expect(over.statusCode).toBe(429);
+      expect(calls).toBe(before);
+    } finally {
+      await counted.close();
+    }
+
+    const failing = { resolve: () => Promise.reject(new Error("session store down")) };
+    const broken = await buildApp({ config, logger, db, clock: systemClock, sessions: failing });
+    try {
+      expect((await broken.inject({ method: "GET", url: "/health" })).statusCode).toBe(200);
+      expect((await broken.inject({ method: "GET", url: "/health/ready" })).statusCode).toBe(200);
+      const echo = await broken.inject({
+        method: "POST",
+        url: "/__test/echo",
+        payload: { name: "ok" },
+      });
+      expect(echo.statusCode).toBe(500);
+    } finally {
+      await broken.close();
     }
   });
 

@@ -50,6 +50,15 @@ def test_generated_docs_have_no_broken_links(render):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_web_only_docs_have_no_broken_links(render):
+    project = render(answers_set="web-only")
+    result = run(["node", "scripts/check-doc-links.mjs"], cwd=project)
+    assert result.returncode == 0, result.stdout + result.stderr
+    standard = (project / "docs/CODING-STANDARD.md").read_text()
+    assert "packages/core/src/outbox" not in standard
+    assert "core's outbox module (with postgres)" in standard
+
+
 def test_generated_scripts_obey_comment_rule(render):
     project = render(answers_set="full")
     result = run(["node", "scripts/check-comments.mjs", "scripts"], cwd=project)

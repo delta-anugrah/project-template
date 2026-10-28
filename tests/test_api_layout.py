@@ -142,8 +142,19 @@ def test_api_docs_are_mapped(render):
     for area in ("`apps/api/**`", "`packages/contracts/**`", "`make/api.mk`"):
         row = next(line for line in docs_map.splitlines() if area in line)
         assert "`docs/api.md`" in row, area
+    assert "- API: `docs/api.md`" in (project / "CLAUDE.md").read_text()
+    rule = (project / ".claude/rules/api.md").read_text()
+    assert "Details: `docs/api.md`" in rule
     api_doc = (project / "docs/api.md").read_text()
-    for term in ("x-request-id", "/health/ready", "make dev", "requestId"):
+    for term in (
+        "x-request-id",
+        "/health/ready",
+        "make dev",
+        "requestId",
+        "AUTH_DEV_SESSIONS",
+        "skipSession",
+        "exits 1",
+    ):
         assert term in api_doc, term
 
 

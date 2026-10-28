@@ -7,7 +7,7 @@ import { sql, type Kysely } from "kysely";
 import { withTimeout } from "../plugins/timeout.js";
 
 const READY_TIMEOUT_MS = 1000;
-const NO_RATE_LIMIT = { rateLimit: false } as const;
+const PROBE = { rateLimit: false, skipSession: true } as const;
 
 async function pingDatabase(db: Kysely<DB>): Promise<void> {
   try {
@@ -17,20 +17,19 @@ async function pingDatabase(db: Kysely<DB>): Promise<void> {
   }
 }
 
-/** GET and HEAD (Fastify adds HEAD for every GET); probes are exempt from the rate limit. */
+/** GET and HEAD (Fastify adds HEAD for every GET); probes skip the rate limit and the session lookup. */
 export function healthRoutes(
   app: FastifyInstance,
   deps: { release: string; db: Kysely<DB> },
 ): void {
   const routes = app.withTypeProvider<ZodTypeProvider>();
-  routes.get(
-    "/health",
-    { config: NO_RATE_LIMIT, schema: { response: { 200: healthSchema } } },
-    () => ({ status: "ok" as const, release: deps.release }),
-  );
+  routes.get("/health", { config: PROBE, schema: { response: { 200: healthSchema } } }, () => ({
+    status: "ok" as const,
+    release: deps.release,
+  }));
   routes.get(
     "/health/ready",
-    { config: NO_RATE_LIMIT, schema: { response: { 200: readySchema } } },
+    { config: PROBE, schema: { response: { 200: readySchema } } },
     async () => {
       await pingDatabase(deps.db);
       return { status: "ok" as const };

@@ -3,11 +3,11 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import { installShutdown, type ShutdownDeps } from "./shutdown.js";
 
-function fakes(close: () => Promise<void>) {
+function fakes(close: () => Promise<void>, destroy: () => Promise<void> = () => Promise.resolve()) {
   const steps: string[] = [];
   const deps: ShutdownDeps = {
     app: { close: () => close().then(() => void steps.push("app closed")) },
-    db: { destroy: () => Promise.resolve(void steps.push("db closed")) },
+    db: { destroy: () => destroy().then(() => void steps.push("db closed")) },
     logger: { info: () => undefined, error: () => void steps.push("logged error") },
     exit: (code) => void steps.push(`exit ${code}`),
     graceMs: 20,
@@ -37,6 +37,17 @@ describe("shutdown", () => {
     installShutdown(proc, deps);
     await signal(proc, "SIGTERM", steps);
     expect(steps).toEqual(["logged error", "db closed", "exit 1"]);
+  });
+
+  it("exits 1 and logs when closing the pool fails", async () => {
+    const proc = new EventEmitter();
+    const { steps, deps } = fakes(
+      () => Promise.resolve(),
+      () => Promise.reject(new Error("pool stuck")),
+    );
+    installShutdown(proc, deps);
+    await signal(proc, "SIGTERM", steps);
+    expect(steps).toEqual(["app closed", "logged error", "exit 1"]);
   });
 
   it("a second signal does not start a second shutdown", async () => {

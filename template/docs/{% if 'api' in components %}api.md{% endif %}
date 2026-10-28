@@ -1,10 +1,10 @@
 # API
 
-The backend lives in `apps/api` (Fastify). Shared request and response schemas live in `packages/contracts` (zod), so the web app and the tests check against the same shapes. Business logic stays in `packages/core`, which never imports Fastify.
+The backend lives in `apps/api` (Fastify). Shared request and response schemas live in `packages/contracts` (zod), so the web app and the tests check against the same shapes. Business logic stays in `packages/core`, which never imports Fastify. `packages/contracts/src/errors.ts` holds the error envelope schema, `packages/contracts/src/health.ts` the probe responses, and `packages/contracts/src/index.ts` exports both.
 
 ## Run it
 
-- `make dev`: starts the local Postgres (`make db-up`), then the api in watch mode with `tsx watch`. Env comes from your shell, then the .env file, then `.env.example`. Run `make db-migrate` once first on a fresh database.
+- `make dev`: starts the local Postgres (`make db-up`), then the api in watch mode with `tsx watch`. It listens on `API_PORT` (default 3000). Env comes from your shell, then the .env file, then `.env.example`. Run `make db-migrate` once first on a fresh database.
 - Build: `make typecheck` compiles every package to dist. Run the built api with `pnpm --dir apps/api start`, which uses `node --enable-source-maps` so err.at in the logs points at the src file, not at dist.
 - On `APP_ENV=local` the api listens on 127.0.0.1 only; elsewhere on every interface (a container needs that).
 
@@ -19,6 +19,7 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 | `apps/api/src/plugins/errors.ts`            | The global error and not-found handlers                                                                         |
 | `apps/api/src/plugins/security.ts`          | helmet headers, CORS, the rate limit                                                                            |
 | `apps/api/src/plugins/shutdown.ts`          | Graceful shutdown on `SIGTERM` and `SIGINT`                                                                     |
+| `apps/api/src/plugins/timeout.ts`           | `withTimeout`, used by the readiness probe and the shutdown grace period                                        |
 | `apps/api/src/health/health.routes.ts`      | The liveness and readiness probes                                                                               |
 | `apps/api/src/testing/error-leak.routes.ts` | Test-only routes, registered only when `APP_ENV=test`                                                           |
 
@@ -43,18 +44,22 @@ Every error response is `{ error: { code, message, requestId } }`; a validation 
 | A Postgres error (unique violation and so on) | mapped by core    | for example `CONFLICT` |
 | Anything else                                 | 500               | `INTERNAL`             |
 
-Throw `AppError` from core for expected failures. 5xx errors are logged at `error` with the full `err`; 4xx at `info` with `errorCode` only.
+Throw `AppError` from core for expected failures. 5xx errors are logged at `error` with `status` and the full `err`; 4xx (404 included) at `info` with `status` and `errorCode` only.
 
 ## Logs (PROD-2)
 
 The logger is core's `createLogger` with `source: "api"`. One `info` line per request (`msg: "request"`) carries `requestId`, `method`, `route` (the route pattern, absent on a 404), `status`, `durationMs`, and `userId` and `tenantId` when a session exists. Error lines add `errorCode` and `err`, whose `at` field names the source line. Fastify's own per-request lines are off; its other internal lines go through the same logger.
+
+## Sessions
+
+`buildApp` takes a `SessionResolver`. After the rate limit (in a `preHandler`), it resolves the caller's session for every matched route except those with `skipSession`, stores it on the request (`session`), and adds `userId` and `tenantId` to the request context so log lines carry them. 404s and rate-limited requests never reach the resolver. `apps/api/src/main.ts` passes a resolver that treats every request as anonymous for now. `AUTH_DEV_SESSIONS` (default `false`) is parsed by core's config and refused in prod; the dev resolver that reads it is not in the api yet.
 
 ## Health
 
 - `GET /health` (and `HEAD`): 200 `{ status: "ok", release }` while the process runs.
 - `GET /health/ready` (and `HEAD`): 200 `{ status: "ok" }` when `SELECT 1` answers within 1 s, else 503 with the error envelope (`UNAVAILABLE`).
 
-Both are exempt from the rate limit.
+Both are exempt from the rate limit and never look up a session (route config `skipSession: true`).
 
 ## Security (SEC-8)
 
@@ -65,7 +70,7 @@ Both are exempt from the rate limit.
 
 ## Shutdown
 
-On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight requests finish for up to 10 s, closes the DB pool and exits 0 (1 when requests outlast the 10 s).
+On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight requests finish for up to 10 s, closes the DB pool and exits 0. It exits 1 when requests outlast the 10 s grace period or the pool fails to close; the pool is closed either way.
 
 ## Tests
 

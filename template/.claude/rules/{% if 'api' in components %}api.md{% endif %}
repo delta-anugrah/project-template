@@ -8,6 +8,7 @@ paths:
 # API rules
 
 Full rules: `docs/CODING-STANDARD.md`. Cite the ID in reviews.
+Details: `docs/api.md` (error shape, request ID, health, security).
 
 - SEC-1: validate every input with a schema at the edge.
 - SEC-2: authz on the server, deny by default.

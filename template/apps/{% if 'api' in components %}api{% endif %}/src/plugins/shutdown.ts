@@ -24,7 +24,12 @@ async function shutDown(deps: ShutdownDeps): Promise<void> {
     logger.error({ err }, "in-flight requests did not finish in time");
     code = 1;
   }
-  await db.destroy();
+  try {
+    await db.destroy();
+  } catch (err) {
+    logger.error({ err }, "closing the database pool failed");
+    code = 1;
+  }
   exit(code);
 }
 

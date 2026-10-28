@@ -4,10 +4,11 @@ import {
   isAppError,
   toErrorResponse,
   type ErrorCode,
+  type ErrorResponse,
   type FieldError,
   type Logger,
 } from "@{{ project_slug }}/core";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { hasZodFastifySchemaValidationErrors } from "fastify-type-provider-zod";
 import { inRequestContext } from "./request-id.js";
 
@@ -51,22 +52,31 @@ export function toAppError(err: unknown): unknown {
   return new AppError(CODE_BY_STATUS[status] ?? "VALIDATION", "request rejected", { cause: err });
 }
 
+function logOutcome(
+  logger: Logger,
+  request: FastifyRequest,
+  response: ErrorResponse,
+  err: unknown,
+) {
+  inRequestContext(request, () => {
+    const { status } = response;
+    if (status >= FIRST_SERVER_ERROR) logger.error({ err, status }, "request failed");
+    else logger.info({ status, errorCode: response.body.error.code }, "request rejected");
+  });
+}
+
 /** Call after registerSecurity: the not-found handler uses its rate limit. */
 export function registerErrorHandling(app: FastifyInstance, logger: Logger): void {
   app.setErrorHandler((err, request, reply) => {
-    const { status, body } = toErrorResponse(toAppError(err), request.id);
-    inRequestContext(request, () => {
-      if (status >= FIRST_SERVER_ERROR) logger.error({ err }, "request failed");
-      else logger.info({ errorCode: body.error.code }, "request rejected");
-    });
-    return reply.code(status).send(body);
+    const response = toErrorResponse(toAppError(err), request.id);
+    logOutcome(logger, request, response, err);
+    return reply.code(response.status).send(response.body);
   });
   // Rate-limited too, or unknown paths would be a free way around the limit.
   app.setNotFoundHandler({ preHandler: app.rateLimit() }, (request, reply) => {
-    const { status, body } = toErrorResponse(
-      new AppError("NOT_FOUND", "no such route"),
-      request.id,
-    );
-    return reply.code(status).send(body);
+    const err = new AppError("NOT_FOUND", "no such route");
+    const response = toErrorResponse(err, request.id);
+    logOutcome(logger, request, response, err);
+    return reply.code(response.status).send(response.body);
   });
 }

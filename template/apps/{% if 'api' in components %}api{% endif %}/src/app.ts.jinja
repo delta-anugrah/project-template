@@ -5,7 +5,12 @@ import type { Kysely } from "kysely";
 import type { SessionResolver } from "./auth/session.js";
 import { healthRoutes } from "./health/health.routes.js";
 import { registerErrorHandling } from "./plugins/errors.js";
-import { RequestLogController, registerRequestContext, requestIdOf } from "./plugins/request-id.js";
+import {
+  RequestLogController,
+  registerRequestContext,
+  registerSessionResolution,
+  requestIdOf,
+} from "./plugins/request-id.js";
 import { registerSecurity } from "./plugins/security.js";
 import { errorLeakRoutes } from "./testing/error-leak.routes.js";
 
@@ -32,8 +37,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
-  registerRequestContext(app, { logger, sessions });
+  registerRequestContext(app, { logger });
   await registerSecurity(app, config);
+  registerSessionResolution(app, sessions);
   registerErrorHandling(app, logger);
   healthRoutes(app, { release: config.release, db });
   if (config.APP_ENV === "test") errorLeakRoutes(app, db);

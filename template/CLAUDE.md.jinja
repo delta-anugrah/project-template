@@ -114,4 +114,7 @@ Rules for the report:
 - History (newest first): `docs/PROGRESS.md`
 - Code area to docs map: `docs/DOCS-MAP.md`
 - Rules: `docs/CODING-STANDARD.md`
+{%- if 'api' in components %}
+- API: `docs/api.md`; `apps/api` (Fastify), `packages/contracts` (zod schemas)
+{%- endif %}
 - The Claude layer, explained for humans: `.claude/README.md`

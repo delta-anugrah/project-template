@@ -11,6 +11,10 @@ declare module "fastify" {
     ctx: RequestContext;
     session: Session | null;
   }
+  interface FastifyContextConfig {
+    /** Set on probes and other routes that never look at the caller. */
+    skipSession?: boolean;
+  }
 }
 
 /** Fastify's genReqId: a caller's id is kept only when it is a UUID, so logs never carry a hostile string. */
@@ -29,10 +33,7 @@ export function inRequestContext<T>(request: FastifyRequest, fn: () => T): T {
   return runWithContext(request.ctx ?? { requestId: request.id }, fn);
 }
 
-export function registerRequestContext(
-  app: FastifyInstance,
-  deps: { logger: Logger; sessions: SessionResolver },
-): void {
+export function registerRequestContext(app: FastifyInstance, deps: { logger: Logger }): void {
   app.decorateRequest("ctx", null as unknown as RequestContext);
   app.decorateRequest("session", null);
   app.addHook("onRequest", (request, _reply, done) => {
@@ -42,11 +43,6 @@ export function registerRequestContext(
       route: request.routeOptions.url,
     };
     runWithContext(request.ctx, done);
-  });
-  app.addHook("onRequest", async (request) => {
-    request.session = await deps.sessions.resolve(request);
-    request.ctx.userId = request.session?.userId;
-    request.ctx.tenantId = request.session?.tenantId;
   });
   // Body parsing runs outside the async context, so the handler re-enters it.
   app.addHook("preValidation", (request, _reply, done) => inRequestContext(request, done));
@@ -60,5 +56,15 @@ export function registerRequestContext(
         "request",
       ),
     );
+  });
+}
+
+/** Call after registerSecurity: preHandler runs after the rate limit, so a flood never reaches the resolver. */
+export function registerSessionResolution(app: FastifyInstance, sessions: SessionResolver): void {
+  app.addHook("preHandler", async (request) => {
+    if (request.is404 || request.routeOptions.config.skipSession) return;
+    request.session = await sessions.resolve(request);
+    request.ctx.userId = request.session?.userId;
+    request.ctx.tenantId = request.session?.tenantId;
   });
 }
