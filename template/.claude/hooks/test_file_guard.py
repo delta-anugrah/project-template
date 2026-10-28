@@ -33,6 +33,8 @@ class CheckPathTest(unittest.TestCase):
             "openapi.json",
             "src/schema.gen.ts",
             "db/migrations/0001_init.sql",
+            "../outside/.env",
+            "../outside/a.pem",
         ]
         for rel in paths:
             with self.subTest(rel=rel):
@@ -51,7 +53,8 @@ class CheckPathTest(unittest.TestCase):
             "db/migrations/0002_new.sql",
             "packages/core/src/clock.ts",
             "docs/env.md",
-            "../outside/.env",
+            "../outside/pnpm-lock.yaml",
+            "../outside/db/migrations/0001_init.sql",
             "",
         ]
         for rel in paths:
@@ -172,6 +175,51 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             result = self.run_hook({"tool_input": {"notebook_path": os.path.join(root, "uv.lock")}}, root)
         self.assertIn("deny", result.stdout)
+
+    def test_outside_secrets_are_denied_and_other_outside_files_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other:
+            for tool, path, denied in (
+                ("Read", os.path.join(other, ".env"), True),
+                ("Edit", os.path.join(other, "id.key"), True),
+                ("Read", os.path.join(other, ".ssh", "id_ed25519"), True),
+                ("Read", os.path.join(other, ".aws", "credentials"), True),
+                ("Edit", os.path.join(other, "pnpm-lock.yaml"), False),
+                ("Read", os.path.join(other, "notes.md"), False),
+            ):
+                with self.subTest(path=path):
+                    result = self.run_hook({"tool_name": tool, "tool_input": {"file_path": path}}, root)
+                    self.assertEqual("deny" in result.stdout, denied)
+
+    def test_outside_symlink_to_a_secret_is_denied(self) -> None:
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other:
+            secret = pathlib.Path(other) / ".env"
+            secret.write_text("X=1")
+            os.symlink(secret, pathlib.Path(other) / "notes.md")
+            event = {"tool_name": "Read", "tool_input": {"file_path": os.path.join(other, "notes.md")}}
+            self.assertIn("deny", self.run_hook(event, root).stdout)
+
+    def test_grep_and_glob(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            for tool, tool_input, denied in (
+                ("Grep", {"pattern": "TOKEN", "path": os.path.join(root, ".env")}, True),
+                ("Grep", {"pattern": "x", "path": "/home/u/.ssh"}, True),
+                ("Grep", {"pattern": "x", "path": os.path.expanduser("~/.aws")}, True),
+                ("Grep", {"pattern": "x", "path": root, "glob": ".env*"}, True),
+                ("Grep", {"pattern": "x", "glob": "**/*.pem"}, True),
+                ("Grep", {"pattern": ".env", "path": os.path.join(root, "docs")}, False),
+                ("Grep", {"pattern": "x", "path": os.path.join(root, "pnpm-lock.yaml")}, False),
+                ("Grep", {"pattern": "x", "glob": "*.ts"}, False),
+                ("Grep", {"pattern": "x"}, False),
+                ("Glob", {"pattern": "**/.env*"}, True),
+                ("Glob", {"pattern": "**/.env"}, True),
+                ("Glob", {"pattern": "*", "path": "/home/u/.ssh"}, True),
+                ("Glob", {"pattern": "**/*.ts", "path": root}, False),
+                ("Glob", {"pattern": ".env.example"}, False),
+            ):
+                with self.subTest(tool=tool, tool_input=tool_input):
+                    result = self.run_hook({"tool_name": tool, "tool_input": tool_input}, root)
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual("deny" in result.stdout, denied)
 
     def test_silent_for_a_normal_file_and_bad_input(self) -> None:
         with tempfile.TemporaryDirectory() as root:

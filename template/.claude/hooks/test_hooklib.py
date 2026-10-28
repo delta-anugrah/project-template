@@ -26,6 +26,28 @@ class ReadEventTest(unittest.TestCase):
         self.assertEqual(hooklib.read_event(io.StringIO('{"a": 1}')), {"a": 1})
 
 
+class SecretPathTest(unittest.TestCase):
+    def test_secret_paths(self) -> None:
+        for path in (".env", "a/.env.local", "/home/u/.ssh", "~/.ssh/id_ed25519", "/home/u/.aws/credentials", "x.PEM", "k.key"):
+            with self.subTest(path=path):
+                self.assertTrue(hooklib.is_secret_path(path))
+
+    def test_plain_paths(self) -> None:
+        for path in (".env.example", "src/a.ts", "docs/ssh.md", "a.keys.ts", "/home/u/notes", ""):
+            with self.subTest(path=path):
+                self.assertFalse(hooklib.is_secret_path(path))
+
+    def test_globs_that_target_secrets(self) -> None:
+        for pattern in (".e*", "**/.env*", ".en?", ".[e]nv", ".*", "*.pem", "deploy/*.KEY", "~/.ss*/id", "**/.env"):
+            with self.subTest(pattern=pattern):
+                self.assertTrue(hooklib.glob_targets_secret(pattern))
+
+    def test_globs_that_do_not(self) -> None:
+        for pattern in ("*", "**/*", "src/*.ts", "*.*", "$F", "**/*.md", ".env.example", "?"):
+            with self.subTest(pattern=pattern):
+                self.assertFalse(hooklib.glob_targets_secret(pattern))
+
+
 class ProjectDirTest(unittest.TestCase):
     def test_env_wins(self) -> None:
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "/p"}):

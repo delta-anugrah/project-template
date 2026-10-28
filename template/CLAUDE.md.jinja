@@ -64,6 +64,12 @@
 - `new-module`: scaffold a new module.
 - `template-update`: pull a new template version into this repo.
 - `write-skill`: capture a repeated procedure as a skill.
+{%- if database == 'postgres' %}
+- `new-migration`: add a database migration (expand-only, then types and the drift check).
+{%- endif %}
+{%- if 'api' in components %}
+- `remove-example`: remove the orders example module once you have your own.
+{%- endif %}
 - `rule-reviewer`: review a diff against the coding standard.
 - `security-reviewer`: review a diff or audit the repo for security problems.
 - `qa-runner`: run the checks and report RAN, NOT RUN and VERDICT.

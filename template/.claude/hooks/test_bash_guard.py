@@ -69,6 +69,25 @@ DENY = [
     "grep -A 3 TOKEN .env",
     "awk '{print}' .env.local",
     "cat api.key",
+    'grep "" .env',
+    "grep '' .env",
+    "grep -e x .env",
+    "grep -ex .env",
+    "grep -f pat .env",
+    "rg --regexp x .env",
+    "rg --regexp=x .env",
+    "sed -n p .env",
+    "awk 1 .env.local",
+    "grep -rn x ~/.ssh",
+    "cat .e*",
+    "cat .en?",
+    "cat .[e]nv",
+    "cat .*",
+    "head deploy/*.pem",
+    "grep TOKEN .e*",
+    "cp .e* /tmp/x",
+    "bash -c 'cat .e*'",
+    "cat ~/.ss*/id_ed25519",
 ]
 ASK = [
     "git push origin feat/x",
@@ -83,6 +102,15 @@ ASK = [
     "ssh host uptime",
     "scp a.txt host:b.txt",
     "make check && git push",
+    "cat $F",
+    'cat "$F"',
+    "head -n 1 ${FILE}",
+    "cat src/*.ts",
+    "cat src/?.ts",
+    "grep -n TODO *",
+    "grep TOKEN $(ls)",
+    "cat `ls`",
+    "jq . $F",
 ]
 ALLOW = [
     "git status",
@@ -108,9 +136,15 @@ ALLOW = [
     "git push-helper",
     'git commit -m "never run git push --force or cat .env"',
     "make release-notes",
-    "rg -n 'api.key' src",
+    "rg -n 'api\\.key' src",
     'grep -rn "\\.pem" .gitignore',
-    "grep -rn '.env' docs",
+    "grep -rn '\\.env' docs",
+    "grep -rn 'a.*b' src",
+    "rg -n '^export [$]' src",
+    "awk '{print $1}' a.txt",
+    "cat '*.ts'",
+    "git tag --list v*",
+    "ls src/*.ts",
     "git tag --contains HEAD",
     "git tag -n",
     "git tag --points-at HEAD",
@@ -140,6 +174,14 @@ class ClassifyTest(unittest.TestCase):
         decision, reason = bash_guard.classify("git push --force origin dev")
         self.assertEqual(decision, "deny")
         self.assertIn("force", reason)
+
+    def test_search_deny_says_how_to_search_for_the_name(self) -> None:
+        self.assertIn("\\.env", bash_guard.classify("grep -rn .env docs")[1])
+
+    def test_wildcard_ask_names_the_reason(self) -> None:
+        decision, reason = bash_guard.classify("cat src/*.ts")
+        self.assertEqual(decision, "ask")
+        self.assertIn("wildcard", reason)
 
     def test_extra_rules_are_anchored_at_a_command_start(self) -> None:
         rules = [("deny", r"make\s+nuke\b", "no nuking")]

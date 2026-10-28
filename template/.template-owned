@@ -56,4 +56,6 @@ CONTRIBUTING.md
 .claude/skills/new-module/**
 .claude/skills/template-update/**
 .claude/skills/write-skill/**
+.claude/skills/new-migration/**
+.claude/skills/remove-example/**
 .claude/rules/**

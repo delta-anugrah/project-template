@@ -6,7 +6,7 @@ import re
 import sys
 from typing import Callable
 
-from bash_guard import SECRET, expose, long_option
+from bash_guard import SECRET, expanded_args, expose, long_option
 from hooklib import pre_tool, read_event
 
 END = r"(?=\s|$)"
@@ -63,7 +63,10 @@ def segment_allowed(segment: str) -> bool:
 
 
 def first_blocked(command: str) -> str | None:
-    return next((s for s in segments(command) if not segment_allowed(s)), None)
+    blocked = next((s for s in segments(command) if not segment_allowed(s)), None)
+    if blocked is None:
+        blocked = next((f"{w} (a wildcard or variable in a file argument)" for w in expanded_args(command)), None)
+    return blocked
 
 
 def allowed(command: str) -> bool:

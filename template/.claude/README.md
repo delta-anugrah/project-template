@@ -13,8 +13,8 @@ This folder sets up Claude Code for this repo. It is a guard rail, not a securit
 
 ## What each hook does
 
-- `bash_guard`: blocks or asks before risky shell commands (force-push, `reset --hard`, deploys).
-- `file_guard`: stops edits to environment files, lockfiles, generated files and applied migrations, and stops reads of environment files (except `.env.example`) and `*.pem` and `*.key` files.
+- `bash_guard`: blocks or asks before risky shell commands (force-push, `reset --hard`, deploys). It denies reading or searching secret files, also through a wildcard aimed at them (`cat .e*`), and asks when a reader's file argument holds any other wildcard or variable (`cat src/*.ts`, `cat $F`). To search for a secret file's name, escape the dot (`grep -rn '\.env' docs`).
+- `file_guard`: stops edits to environment files, lockfiles, generated files and applied migrations, and stops reads, searches (`Grep`) and file listings (`Glob`) of environment files (except `.env.example`), `*.pem` and `*.key` files and `~/.ssh` and `~/.aws`, inside the project or outside it.
 - `readonly_bash`: limits the read-only agents to an allowlist of read-only shell commands.
 - `post_edit`: formats and lints a file right after Claude edits it.
 - `stop_gate`: runs typecheck and the affected tests before Claude says it is done. A retry with `stop_hook_active` set is not checked again, so it cannot loop.
@@ -43,6 +43,8 @@ This folder sets up Claude Code for this repo. It is a guard rail, not a securit
 - `new-module`: scaffolds a new module.
 - `template-update`: pulls a new template version into the repo.
 - `write-skill`: turns a repeated procedure into a skill.
+- `new-migration`: adds a database migration the safe way (only with Postgres).
+- `remove-example`: removes the orders example module (only with the api; run it on request).
 
 ## Add a local guard rule
 

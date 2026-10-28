@@ -41,6 +41,8 @@ class AllowedTest(unittest.TestCase):
             "pnpm exec tsc --noEmit",
             "pnpm exec playwright test",
             "cat .env.example",
+            "grep -rn 'a.*b' src",
+            "ls src/*.ts",
         ]:
             self.assertTrue(readonly_bash.allowed(command), command)
 
@@ -109,6 +111,13 @@ class AllowedTest(unittest.TestCase):
             "cat .env",
             "head .env",
             "tail -n 3 .env.local",
+            "cat .e*",
+            "cat $F",
+            "cat src/*.ts",
+            'grep -n x "$F"',
+            "head -n 1 ${F}",
+            "jq . src/*.json",
+            "grep -rn x ~/.ssh",
         ]:
             self.assertFalse(readonly_bash.allowed(command), command)
 
@@ -126,6 +135,11 @@ class MainTest(unittest.TestCase):
         output = json.loads(result.stdout)["hookSpecificOutput"]
         self.assertEqual(output["permissionDecision"], "deny")
         self.assertEqual(output["permissionDecisionReason"], "read-only agent: git push is not on the allowlist")
+
+    def test_wildcard_reason_names_the_word(self) -> None:
+        result = self.run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": "cat src/*.ts"}}))
+        reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("src/*.ts", reason)
 
     def test_invalid_json_is_denied(self) -> None:
         result = self.run_hook("{not json")

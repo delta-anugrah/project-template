@@ -1,6 +1,7 @@
 # managed by project-template: change it upstream
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import pathlib
@@ -11,6 +12,13 @@ import sys
 
 TIMED_OUT = 124
 NOT_FOUND = 127
+ENV_FILE = re.compile(r"^\.env(\..+)?$")
+SECRET_EXT = (".pem", ".key")
+SECRET_DIRS = (".ssh", ".aws")
+# A glob part that matches one of these names but none of the plain ones aims at a secret.
+SECRET_SAMPLES = (".env", ".env.local", ".env.production", "id.pem", "id.key") + SECRET_DIRS
+PLAIN_SAMPLES = ("a.ts", "readme.md")
+WILDCARD = re.compile(r"[*?[]")
 
 
 def read_event(stream=sys.stdin) -> dict:
@@ -21,6 +29,32 @@ def read_event(stream=sys.stdin) -> dict:
     if not isinstance(event, dict):
         raise ValueError("hook event is not a JSON object")
     return event
+
+
+def is_secret_name(name: str) -> bool:
+    name = name.lower()
+    return (bool(ENV_FILE.match(name)) and name != ".env.example") or name.endswith(SECRET_EXT)
+
+
+def _parts(path: str) -> list[str]:
+    return [p for p in path.replace("\\", "/").lower().split("/") if p]
+
+
+def is_secret_path(path: str) -> bool:
+    parts = _parts(path)
+    return bool(parts) and (is_secret_name(parts[-1]) or any(p in SECRET_DIRS for p in parts))
+
+
+def _glob_hits(part: str, names: tuple) -> bool:
+    # A shell or tool wildcard does not match a leading dot unless the glob part starts with one.
+    return any(fnmatch.fnmatchcase(n, part) for n in names if part.startswith(".") or not n.startswith("."))
+
+
+def glob_targets_secret(pattern: str) -> bool:
+    if is_secret_path(pattern):
+        return True
+    wild = [p for p in _parts(pattern) if WILDCARD.search(p)]
+    return any(_glob_hits(p, SECRET_SAMPLES) and not _glob_hits(p, PLAIN_SAMPLES) for p in wild)
 
 
 def project_dir(event: dict) -> pathlib.Path:
