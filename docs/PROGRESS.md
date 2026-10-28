@@ -2,7 +2,7 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
-## 2026-10-28 · template · Plan 3 Tasks 1-10: core, database, api skeleton, route policies, orders example (in progress, no PR yet)
+## 2026-10-28 · template · Plan 3 Tasks 1-11: core, database, api skeleton, route policies, orders example, api docs and coverage (in progress, no PR yet)
 
 **1. Result**
 - `packages/core`: config + `.env.example` check, ids, money, errors and request context, logger with the Grafana error fields, HTTP client with SSRF guard (redirect re-check, pinned DNS), Kysely, transactions, integration test project; idempotency store (`begin`/`complete`/`release`, 24h), transactional outbox, append-only audit log.
@@ -10,9 +10,11 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - Authorization (Task 9): every route declares `config.policy` (`public` with its own rate limit, or `auth` with a permission) or a `ROUTE_ALLOWLIST` reason, else startup fails; `permit`/`sessionOf`, `TenantScoped<T>`, dev session resolver only when `AUTH_DEV_SESSIONS`; ESLint layering for `apps/*/src/modules/*` (routes → controller → service → repository); `permit` runs before a route's own preHandlers, a non-object policy fails startup, and the coverage test reads routes from Fastify's router.
 - Example module `orders` (Task 10): `POST /orders` (Idempotency-Key, one transaction with outbox `order.created`, audit `order.create` and idempotency `complete`; `release` on failure), `GET /orders` (base64url cursor, limit 20/max 100), `GET /orders/:id` (another tenant's order is 404); zod contracts in `packages/contracts`; migration with least-privilege grants; shared `buildTestApp()` for int tests.
 - Database: compose Postgres 18.6 (digest-pinned), `migrator`/`app` roles, dbmate migrations, `make db-*` targets, DB safety script; `make ci` runs `db-check` and `test-integration` for postgres renders.
+- API docs and coverage (Task 11): `make api-docs` writes `packages/contracts/openapi.json` (@fastify/swagger 9.9.2) and a Postman v3 YAML collection (own deterministic converter, dev-session headers from env vars) plus user-owned `postman/environments/`; `make check-api-docs` fails on drift; `make coverage` gates 80% lines / 75% branches over unit + integration (@vitest/coverage-v8 5.0.5), run by `make ci` when postgres; repo skill `regen-api-docs`.
 - Docs: spec PROD-2 (owner decision 1), generated CODING-STANDARD, README, CONTRIBUTING, DOCS-MAP, `db/README.md`, `docs/api.md`; CODING-STANDARD is now `.jinja` so web-only renders cite no postgres-only paths.
 
 **Decisions**
+- Controller rulings (Task 11): Postman follows spec sec 15 (v3 YAML, one file per request, environments), not the plan's v2.1 JSON; own converter instead of `openapi-to-postmanv2` (random ids, faker bodies, 71 packages); coverage measured in `make coverage` (unit + integration) because unit-only gives 0% on DB code; openapi and collection are project-owned (`_skip_if_exists`).
 - Controller rulings (Task 10): orders table, `schema.sql` and `schema.gen.ts` include orders only with the api; idempotency scope `POST /orders <tenantId>` (tenant-wide); 409 in progress, 422 other body, replay with `idempotent-replayed: true`.
 - Controller rulings (Task 9): `Permission` is `${string}:${string}` and modules declare their own; health routes are `public` at 600/min per IP; `auth/policy.ts`, `permit.ts`, `tenant.ts` and the route-coverage test are template-owned, `session.ts` and `route-allowlist.ts` project-owned.
 - Controller rulings (Task 7-8): idempotency `complete` takes `{ status, body }` and only closes an open key; `release` frees a failed key; shutdown exits 1 when requests outlast the 10 s grace; rate limit behind a proxy (`trustProxy`) deferred.
@@ -21,8 +23,9 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 **2. Tests**
 | Check | Result |
 | --- | --- |
-| `make test` | pass: 196 (controller run, started at e6958af; follow-up 5130bcd ran focused render tests only) |
-| `make test-integration` in `.render/full` | pass: 42 (at 5130bcd, implementer run) |
+| `make test` | pass: 206, 2 fail in `tests/test_update.py` (copier clone flake; rerun alone 2/2) (Task 11, at 7635a8a) |
+| `make test-integration` (template repo, all 4 answer sets incl. `make ci`) | pass: 16 (at 511d61e, implementer run) |
+| `uv run pytest tests/test_api_contract.py` | pass (at 511d61e) |
 | `make check` in `.render/full` / web-only / worker+postgres | pass (full 205 unit tests); `make db-check` no drift |
 
 **3. Needed from dev**
