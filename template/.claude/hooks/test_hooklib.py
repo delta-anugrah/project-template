@@ -38,7 +38,7 @@ class SecretPathTest(unittest.TestCase):
                 self.assertFalse(hooklib.is_secret_path(path))
 
     def test_globs_that_target_secrets(self) -> None:
-        for pattern in (".e*", "**/.env*", ".en?", ".[e]nv", ".*", "*.pem", "deploy/*.KEY", "~/.ss*/id", "**/.env", "**/{.env,a}", "{.env,x}", "**/*.{pem,key}", ".e{n,}v", "**/.ENV*", ".{e,x}*"):
+        for pattern in (".e*", "**/.env*", ".en?", ".[e]nv", ".*", "*.pem", "deploy/*.KEY", "~/.ss*/id", "**/.env", "**/{.env,a}", "{.env,x}", "**/*.{pem,key}", ".e{n,}v", "**/.ENV*", ".{e,x}*", "{,x}" * 9 + ".{env,x}"):
             with self.subTest(pattern=pattern):
                 self.assertTrue(hooklib.glob_targets_secret(pattern))
 

@@ -73,7 +73,9 @@ def _glob_aims_at_secret(pattern: str) -> bool:
 
 
 def glob_targets_secret(pattern: str) -> bool:
-    return any(_glob_aims_at_secret(word) for word in expand_braces(pattern))
+    words = expand_braces(pattern)
+    # A word left unexpanded at the cap could still hide a secret name, so fail closed.
+    return any(BRACE.search(word) or _glob_aims_at_secret(word) for word in words)
 
 
 def project_dir(event: dict) -> pathlib.Path:
