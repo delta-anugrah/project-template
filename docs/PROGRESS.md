@@ -2,6 +2,17 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-11-01 · template · Owner decisions: template-owned edit guard and project extension files
+
+**1. Result**
+- `file_guard` asks before an edit to a path in `.template-owned` or to that list (last matching line wins, `!` excludes).
+- New project-owned `packages/core/src/config/project-schema.ts` and `errors/project-codes.ts`; core merges them with core last, and core tests fail on a name clash.
+- Plan 4 written: `docs/superpowers/plans/2026-11-01-plan-4-worker-web-e2e.md`.
+- Docs: spec section 4 and section 13, `template/.claude/README.md`, `template/README.md.jinja`, PROD-5, `docs/TODO.md`.
+
+**Decisions**
+- Owner approved (2026-10-31) implementing the guard and the two extension files; the spec now names them as the only exception to "never in `packages/core`".
+
 ## 2026-10-28 · release · v0.3.0 tagged (tag v0.3.0)
 
 **1. Result**

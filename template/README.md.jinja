@@ -12,7 +12,7 @@
 6. Run `make check` to run every check.{% if database != 'postgres' %} `make test` (part of it) enforces the coverage gate: 80% lines and 75% branches for `packages/core/src`.{% endif %}
 7. Open Claude Code in the repo and say "kickoff" for the first session.
 
-Every env var is listed in `.env.example` with a safe placeholder. Config is read and checked only in `packages/core/src/config/load.ts`, against the schema in `packages/core/src/config/schema.ts`; `make check` fails if the two lists differ.
+Every env var is listed in `.env.example` with a safe placeholder. Config is read and checked only in `packages/core/src/config/load.ts`, against the schema `load.ts` builds from `config/schema.ts` (core keys) and `config/project-schema.ts` (project keys); `make check` fails if the two lists differ. Add this project's own keys in `packages/core/src/config/project-schema.ts` and its own error codes in `packages/core/src/errors/project-codes.ts`: the rest of `packages/core` belongs to the template, and these two files survive `copier update`.
 
 Run `make configure` to change your answers later, for example when you know the domains and the deploy server.
 {%- if database == 'postgres' %}

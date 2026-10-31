@@ -36,7 +36,7 @@ const apiSchema = z.object({
   AUTH_DEV_SESSIONS: z.stringbool({ truthy: ["true"], falsy: ["false"] }).default(false),
 });
 {% endif %}
-export const envSchema = z.object({
+export const coreEnvSchema = z.object({
   ...baseSchema.shape,
 {%- if database == 'postgres' %}
   ...postgresSchema.shape,

@@ -1,5 +1,7 @@
 // managed by project-template: change it upstream
-export const ERROR_CODES = {
+import { PROJECT_ERROR_CODES } from "./project-codes.js";
+
+export const CORE_ERROR_CODES = {
   VALIDATION: 400,
   UNAUTHENTICATED: 401,
   FORBIDDEN: 403,
@@ -12,5 +14,8 @@ export const ERROR_CODES = {
   INTERNAL: 500,
   UNAVAILABLE: 503,
 } as const;
+
+// Core codes come last, so a project code can never change what a core code means.
+export const ERROR_CODES = { ...PROJECT_ERROR_CODES, ...CORE_ERROR_CODES } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

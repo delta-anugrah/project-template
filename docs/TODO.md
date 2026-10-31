@@ -13,9 +13,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 - [ ] P3/P5: more `bash_guard` reader gaps (`readonly_bash` denies them): a redirect before the command (`< .env cat`), `diff`, `cut`, `wc`, `paste`, `tr a b < .env`, `dd if=.env`, `git grep x -- .env`, `find -exec cat`, `mv .env n && cat n`; and `cat ".e"*` only asks (quoting hides the prefix) where `cat .e*` denies
 - [ ] P3: known limit: Claude Code's `Glob` and `Grep` may reach dotfiles through a bare `*` or a Grep over the project root (depends on the tool's hidden-file and ignore rules); `file_guard` only judges the names it is given
 - [ ] P3 (owner decision): `remove-example` leaves the template-owned `docs/CODING-STANDARD.md` and `.claude/rules/api.md` citing orders files, and `copier update` brings them back together with the skill itself and its lines in `CLAUDE.md` and `.claude/README.md`; decide an upstream fix (for example a copier answer that drops the example and its citations)
-- [ ] Owner (unmet spec item): spec section 4 (line 88) says `file_guard` asks before Claude edits a template-owned file, but no hook reads `.template-owned`; implement it or change the spec
 - [ ] Unplanned enforcers marked `(planned)` in the generated `docs/CODING-STANDARD.md`: SEC-3 raw-SQL lint ban, SEC-6 webhook example and tests, DATA-3 route policy requiring `Idempotency-Key`, DATA-4 float-money lint, EFF-1 N+1 integration test; assign each to a plan (this line names no plan yet)
-- [ ] Owner (spec conflict): projects cannot add an env key or an error code outside template-owned `packages/core` (`config/schema.ts` and `check-env-example` match exactly, `errors/codes.ts` is closed, `process.env` only in `config/load.ts`), against spec section 4 (line 88: project extensions never in `packages/core`); options: a project-owned `config/project-schema.ts` and extra error codes file that core spreads in (`_skip_if_exists`, `!` in `.template-owned`), or change the spec
 - [ ] P3/P5: more `bash_guard` gaps: interpreter reads (`python3 -c 'open(".env")'`, `node -e 'readFileSync(".env")'`) and `git show HEAD:.env` / `git show :.env` are allowed
 
 ### Plan 3 deferred minors
@@ -35,7 +33,7 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 - [ ] PROD-3: the fetch ban covers bare `fetch` in `apps/api` only, not `undici`'s `fetch`, `node:http(s)` or axios (the spec names axios); note the narrower scope in the CODING-STANDARD row until it lands
 - [ ] DB: `db-dump-schema.sh` takes the DB name from the URL tail and always dumps the compose container (ignores URL host and port); `db/schema.sql` has a stray double blank line
 - [ ] DB: the `forUpdate` generic rejects widened DB types; a `withRollback` rollback error masks the original error
-- [ ] DB: the `*.int.test.ts` glob is repeated in two vitest presets; the `.template-owned` `!` exclusion is honoured only by skill prose
+- [ ] DB: the `*.int.test.ts` glob is repeated in two vitest presets
 - [ ] DB: no automated worker+postgres `make ci` answer set (a manual run passed in the final review); add `worker-only` with plan 4
 - [ ] DB: `docs/DOCS-MAP.md` maps `db/**` to `db/README.md`, so every migration PR must touch it or say "Docs: not needed"; narrow the row or say so in `db/README.md`
 - [ ] Idempotency: the begin "keeps vanishing" throw is untested; the 24 h test compares a constant to itself
@@ -50,7 +48,7 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 - [ ] API docs and CI: one blanket 20 s integration `testTimeout`; `make ci` runs the unit tests twice
 - [ ] Guards: `cat .env\.example` is over-denied
 - [ ] Ownership: `scripts/*.test.ts` fall under template-owned `scripts/**` but carry no header; add it or note the exemption in `.claude/README.md`
-- [ ] Ownership: web-only and worker-only `.template-owned` list `apps/api/**`, `compose.yml` and `make/**` paths that never render there (matters once a hook reads the file)
+- [ ] Ownership: web-only and worker-only `.template-owned` list `apps/api/**`, `compose.yml` and `make/**` paths that never render there, so `file_guard` asks before creating a file on those paths
 
 ## Later
 
