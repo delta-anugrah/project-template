@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 (2026-10-28)
 
 - `packages/core`: config parsed once from a zod schema with the `.env.example` check, UUIDv7 ids, integer money, the error taxonomy and safe-message mapper, per-request context, and the pino logger with the Grafana error fields (`project`, `env`, `release`, `source`, `err.at`).
 - Core config refuses `AUTH_DEV_SESSIONS` unless `APP_ENV` is `local` or `test`, and refuses `change-me` values in prod; the DB pool waits at most 5 s for a connection and Postgres cancels statements after 15 s.
