@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import "./globals.css";
+import { ErrorReporter } from "@/components/error-reporter";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("meta");
@@ -17,6 +18,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang={locale}>
       <body className="bg-background text-foreground antialiased">
+        <ErrorReporter />
         <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>
     </html>

@@ -1,0 +1,43 @@
+import { join } from "node:path";
+import {
+  createLogger,
+  isUuid,
+  loadProcessConfig,
+  newId,
+  runWithContext,
+  systemClock,
+  type Logger,
+} from "@{{ project_slug }}/core";
+import { createRateLimiter } from "@/platform/rate-limit";
+import { handleClientError } from "@/platform/report-server";
+
+const REPORTS_PER_MINUTE = 30;
+const WINDOW_MS = 60_000;
+const SOURCE_MAPS_DIR = ".sourcemaps";
+const ROUTE = "/client-errors";
+
+const limiter = createRateLimiter({
+  limit: REPORTS_PER_MINUTE,
+  windowMs: WINDOW_MS,
+  clock: systemClock,
+});
+let logger: Logger | undefined;
+
+// Built on the first report, so `next build` never needs the runtime config.
+function frontendLogger(): Logger {
+  logger ??= createLogger({ config: loadProcessConfig(), source: "frontend" });
+  return logger;
+}
+
+/** Browser error reports (sendBeacon) land here; they are logged as source=frontend. */
+export function POST(request: Request): Promise<Response> {
+  const sent = request.headers.get("x-request-id") ?? "";
+  const requestId = isUuid(sent) ? sent : newId();
+  return runWithContext({ requestId, route: ROUTE, method: "POST" }, () =>
+    handleClientError(request, {
+      logger: frontendLogger(),
+      mapsDir: join(process.cwd(), SOURCE_MAPS_DIR),
+      limiter,
+    }),
+  );
+}

@@ -28,6 +28,12 @@ function firstAppFrame(stack: string, repoRoot: string): string | undefined {
   return undefined;
 }
 
+/** An error may carry its own `at` (even an undefined one) when its stack is not a Node stack, as a browser report's is. */
+function atOf(err: object, stack: unknown, repoRoot: string): unknown {
+  if ("at" in err) return err.at;
+  return typeof stack === "string" ? firstAppFrame(stack, repoRoot) : undefined;
+}
+
 function typeOf(err: object): string {
   if (isAppError(err)) return `AppError:${String(err.code)}`;
   return err.constructor?.name ?? "Object";
@@ -42,11 +48,9 @@ function serializeAt(err: unknown, repoRoot: string, depth: number): SerializedE
     type: typeOf(err),
     message: typeof message === "string" ? message : "",
   };
-  if (typeof stack === "string") {
-    out.stack = stack;
-    const at = firstAppFrame(stack, repoRoot);
-    if (at) out.at = at;
-  }
+  if (typeof stack === "string") out.stack = stack;
+  const at = atOf(err, stack, repoRoot);
+  if (typeof at === "string" && at) out.at = at;
   if (cause !== undefined && depth < MAX_CAUSE_DEPTH) {
     out.cause = serializeAt(cause, repoRoot, depth + 1);
   }

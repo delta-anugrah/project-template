@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev --port 3001",
-    "build": "next build",
+    "build": "next build && node scripts/move-source-maps.mjs",
     "start": "next start --port 3001",
     "typecheck": "next typegen && tsc --noEmit"
   },
@@ -13,6 +13,7 @@
 {%- if 'api' in components %}
     "@{{ project_slug }}/contracts": "workspace:*",
 {%- endif %}
+    "@{{ project_slug }}/core": "workspace:*",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "next": "16.4.3",
@@ -27,7 +28,6 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.3",
-    "@{{ project_slug }}/core": "workspace:*",
     "@types/node": "26.6.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",

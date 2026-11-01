@@ -1,8 +1,14 @@
 "use client";
 
 import { ErrorNotice } from "@/components/error-notice";
+import { ReportedError } from "@/components/error-reporter";
 import { errorDigest } from "@/lib/error-digest";
 
 export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
-  return <ErrorNotice digest={errorDigest(error)} onRetry={retry} />;
+  return (
+    <>
+      <ReportedError error={error} />
+      <ErrorNotice digest={errorDigest(error)} onRetry={retry} />
+    </>
+  );
 }

@@ -9,10 +9,13 @@ export NEXT_PUBLIC_API_URL ?= http://localhost:3000
 
 DEV_TARGETS += web-dev
 
+# The error reporter's logger needs APP_ENV; a value in the shell wins.
 web-dev: ## Start the web app in watch mode on port 3001
-	pnpm --dir apps/web run dev
+	APP_ENV="$${APP_ENV:-local}" pnpm --dir apps/web run dev
 
-web-build: ## Build the web app for production (next build)
+# The web app bundles packages/core from its built dist, so core is built first.
+web-build: ## Build the web app for production (next build), then move its source maps to apps/web/.sourcemaps
+	pnpm exec tsc -b packages/core
 	pnpm --dir apps/web run build
 
 check: web-build

@@ -12,6 +12,15 @@ WEB = "apps/web"
 WEB_SOURCE = ROOT / "template/apps/{% if 'web' in components %}web{% endif %}"
 PLATFORM = f"{WEB}/src/platform"
 ERROR_PAGES = (f"{WEB}/src/app/error.tsx", f"{WEB}/src/app/global-error.tsx")
+REPORT_SERVER = (
+    f"{PLATFORM}/report-server.ts",
+    f"{PLATFORM}/map-stack.ts",
+    f"{PLATFORM}/rate-limit.ts",
+    f"{PLATFORM}/scrub.ts",
+    f"{PLATFORM}/source-map-guard.ts",
+)
+# The browser reporter and its limits run in the browser, so they must not import server-only.
+BROWSER_MODULES = ("report-client.ts", "report-limits.ts")
 ERROR_UI = (
     *ERROR_PAGES,
     f"{WEB}/src/components/error-notice.tsx",
@@ -52,6 +61,12 @@ WEB_PATHS = (
     f"{WEB}/src/i18n/request.ts",
     f"{PLATFORM}/headers.ts",
     f"{PLATFORM}/headers.test.ts",
+    *REPORT_SERVER,
+    f"{PLATFORM}/report-client.ts",
+    f"{PLATFORM}/report-limits.ts",
+    f"{WEB}/src/components/error-reporter.tsx",
+    f"{WEB}/src/app/client-errors/route.ts",
+    f"{WEB}/scripts/move-source-maps.mjs",
     f"{WEB}/src/proxy.ts",
     "make/web.mk",
 )
@@ -159,7 +174,10 @@ def test_server_modules_import_server_only(render):
     for path in modules:
         lines = path.read_text().splitlines()
         assert lines[0] == HEADER, path
-        assert lines[1] == 'import "server-only";', path
+        if path.name in BROWSER_MODULES:
+            assert "server-only" not in path.read_text(), path
+        else:
+            assert lines[1] == 'import "server-only";', path
     deps, _ = web_package(project)
     assert deps["server-only"] == "0.0.1"
 
@@ -335,7 +353,9 @@ def test_web_typecheck_and_tests_are_wired(render):
     vitest = (project / "vitest.config.ts").read_text()
     assert 'unitProject("web", "apps/web"' in vitest
     _, package = web_package(project)
-    assert package["scripts"]["build"] == "next build"
+    assert package["scripts"]["build"] == (
+        "next build && node scripts/move-source-maps.mjs"
+    )
     assert package["scripts"]["typecheck"] == "next typegen && tsc --noEmit"
 
 
@@ -416,3 +436,94 @@ def test_readme_says_connect_src_allows_self_and_the_api(render):
     readme = (render(answers_set="full") / "README.md").read_text()
     assert "allows the web app itself and the api's origin" in readme
     assert "allows only its origin" not in readme
+
+
+def test_source_maps_are_moved_after_build(render):
+    project = render(answers_set="web-only")
+    config = (project / WEB / "next.config.ts").read_text()
+    assert "productionBrowserSourceMaps: true" in config
+    _, package = web_package(project)
+    assert package["scripts"]["build"].endswith("node scripts/move-source-maps.mjs")
+    script = (project / WEB / "scripts/move-source-maps.mjs").read_text()
+    assert "source maps are still served from" in script
+    assert ".next/static" in script and ".sourcemaps" in script
+    assert ".sourcemaps/" in (project / ".gitignore").read_text().splitlines()
+    assert (
+        "apps/web/scripts/**" in (project / ".template-owned").read_text().splitlines()
+    )
+    tests = (project / WEB / "scripts/move-source-maps.test.ts").read_text()
+    assert (
+        'it("moves every map out of the static folder and keeps its relative path"'
+        in tests
+    )
+    vitest = (project / "vitest.config.ts").read_text()
+    assert 'const WEB_TESTS = ["src/**/*.test.ts", "scripts/**/*.test.ts"];' in vitest
+    assert 'unitProject("web", "apps/web", WEB_TESTS,' in vitest
+
+
+def test_proxy_answers_404_for_source_maps(render):
+    project = render(answers_set="web-only")
+    proxy = (project / WEB / "src/proxy.ts").read_text()
+    assert "isSourceMapPath(request.nextUrl.pathname)" in proxy
+    assert '"/(.*)\\\\.map"' in proxy
+    guard = (project / PLATFORM / "source-map-guard.test.ts").read_text()
+    assert 'it("matches any path that ends in .map"' in guard
+
+
+def test_client_error_reporter_is_wired(render):
+    project = render(answers_set="web-only")
+    route = (project / WEB / "src/app/client-errors/route.ts").read_text()
+    assert "export function POST(" in route
+    assert 'source: "frontend"' in route and "loadProcessConfig()" in route
+    assert "@demo-shop/core" in route
+    server = (project / PLATFORM / "report-server.ts").read_text()
+    assert "export async function handleClientError(" in server
+    client = (project / PLATFORM / "report-client.ts").read_text()
+    assert "export function reportClientError(" in client
+    assert "navigator.sendBeacon(" in client
+    for name in ("error", "unhandledrejection"):
+        assert f'"{name}"' in client, name
+    reporter = (project / WEB / "src/components/error-reporter.tsx").read_text()
+    assert reporter.startswith('"use client";')
+    layout = (project / WEB / "src/app/layout.tsx").read_text()
+    assert "<ErrorReporter />" in layout
+    for path in ERROR_PAGES:
+        assert "<ReportedError error={error} />" in (project / path).read_text(), path
+    deps, _ = web_package(project)
+    assert deps["@demo-shop/core"] == "workspace:*"
+    package = json.loads((project / WEB / "package.json").read_text())
+    assert "@demo-shop/core" in package["dependencies"]
+
+
+def test_reporter_tests_cover_the_endpoint_limits(render):
+    project = render(answers_set="web-only")
+    server = (project / PLATFORM / "report-server.test.ts").read_text()
+    for title in (
+        "reporter rejects hostile input",
+        "scrubs emails and long digit runs from message and stack",
+    ):
+        assert f'it("{title}"' in server, title
+    maps = (project / PLATFORM / "map-stack.test.ts").read_text()
+    for title in (
+        "maps a minified frame to source file and line",
+        "missing map keeps the raw stack",
+    ):
+        assert f'it("{title}"' in maps, title
+    assert (
+        'it("logs the plan 3 fields"'
+        in (project / PLATFORM / "report-server.log.test.ts").read_text()
+    )
+    assert (
+        'it("scrubs emails and long digit runs"'
+        in (project / PLATFORM / "scrub.test.ts").read_text()
+    )
+
+
+def test_web_make_targets_prepare_the_reporter(render):
+    project = render(answers_set="web-only")
+    dev = make(project, "-n", "web-dev").stdout
+    assert 'APP_ENV="${APP_ENV:-local}" pnpm --dir apps/web run dev' in dev
+    build = make(project, "-n", "web-build").stdout
+    assert build.index("tsc -b packages/core") < build.index(
+        "pnpm --dir apps/web run build"
+    )
