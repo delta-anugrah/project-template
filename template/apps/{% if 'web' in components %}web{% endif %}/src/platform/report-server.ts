@@ -23,7 +23,7 @@ export interface ClientErrorDeps {
   logger: ReportLogger;
   mapsDir: string;
   limiter: Limiter;
-  /** Checked before the per-client limiter, under one key for every client. */
+  /** One key for every client, charged only for well-formed reports that passed the per-client limit. */
   globalLimiter: Limiter;
 }
 
@@ -135,12 +135,12 @@ export async function handleClientError(
   request: Request,
   deps: ClientErrorDeps,
 ): Promise<Response> {
-  if (!deps.globalLimiter.allow(GLOBAL_KEY)) return reply(STATUS.tooMany);
   if (!deps.limiter.allow(clientKey(request))) return reply(STATUS.tooMany);
   const text = await readCapped(request);
   if (text === null) return reply(STATUS.tooLarge);
   const report = parseReport(text);
   if (!report) return reply(STATUS.badRequest);
+  if (!deps.globalLimiter.allow(GLOBAL_KEY)) return reply(STATUS.tooMany);
   await logReport(report, deps);
   return reply(STATUS.accepted);
 }

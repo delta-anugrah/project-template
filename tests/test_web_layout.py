@@ -538,7 +538,7 @@ def test_reporter_tests_cover_the_endpoint_limits(render):
     )
     for title in (
         "names only native error types and calls every other type FrontendError",
-        "caps reports across all clients before the per-client limit",
+        "caps well-formed reports across all clients after the per-client limit",
     ):
         assert f'it("{title}"' in server, title
     assert (
@@ -776,7 +776,7 @@ def test_server_errors_are_logged_by_instrumentation(render):
     )
     readme = (project / "README.md").read_text()
     assert "`apps/web/src/instrumentation.ts`" in readme
-    assert "120 a minute across all clients" in readme
+    assert "120 well-formed reports a minute across all clients" in readme
 
 
 def test_vitest_refuses_web_tsx_tests(render):

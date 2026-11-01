@@ -8,6 +8,7 @@ import {
   MAX_BODY_BYTES,
   MAX_STACK_CHARS,
   REPORT_WINDOW_MS,
+  REPORTS_PER_MINUTE_PER_CLIENT,
   REPORTS_PER_MINUTE_TOTAL,
 } from "./report-limits";
 import { handleClientError, type ReportFields, type ReportLogger } from "./report-server";
@@ -95,23 +96,24 @@ describe("handleClientError", () => {
     ]);
   });
 
-  it("caps reports across all clients before the per-client limit", async () => {
+  it("caps well-formed reports across all clients after the per-client limit", async () => {
     const clock = { now: () => new Date(0) };
-    const total = createRateLimiter({
-      limit: REPORTS_PER_MINUTE_TOTAL,
-      windowMs: REPORT_WINDOW_MS,
-      clock,
-    });
+    const limits = (limit: number) =>
+      createRateLimiter({ limit, windowMs: REPORT_WINDOW_MS, clock });
+    const perClient = limits(REPORTS_PER_MINUTE_PER_CLIENT);
+    const total = limits(REPORTS_PER_MINUTE_TOTAL);
     const body = JSON.stringify({ message: "m" });
+    const from = (address: string) => ({ "x-forwarded-for": address });
+    for (let i = 0; i < 200; i += 1) await run(post(body, from("192.0.2.1")), perClient, total);
+    await run(post("{bad", from("192.0.2.3")), perClient, total);
+    expect(logged).toHaveLength(REPORTS_PER_MINUTE_PER_CLIENT);
+    expect((await run(post(body, from("192.0.2.2")), perClient, total)).status).toBe(204);
+    expect(logged).toHaveLength(REPORTS_PER_MINUTE_PER_CLIENT + 1);
     for (let i = 0; i < REPORTS_PER_MINUTE_TOTAL; i += 1) {
-      const from = { "x-forwarded-for": `192.0.2.${i % 250}` };
-      expect((await run(post(body, from), open, total)).status).toBe(204);
+      await run(post(body, from(`198.51.100.${i}`)), perClient, total);
     }
-    let perClientChecked = false;
-    const perClient: Limiter = { allow: () => ((perClientChecked = true), true) };
-    expect((await run(post(body), perClient, total)).status).toBe(429);
-    expect(perClientChecked).toBe(false);
     expect(logged).toHaveLength(REPORTS_PER_MINUTE_TOTAL);
+    expect((await run(post(body, from("203.0.113.9")), perClient, total)).status).toBe(429);
   });
 
   it("falls back to FrontendError when the stack names no usable type", async () => {
