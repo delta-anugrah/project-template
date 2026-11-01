@@ -34,7 +34,6 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 - [ ] DB: `db-dump-schema.sh` takes the DB name from the URL tail and always dumps the compose container (ignores URL host and port); `db/schema.sql` has a stray double blank line
 - [ ] DB: the `forUpdate` generic rejects widened DB types; a `withRollback` rollback error masks the original error
 - [ ] DB: the `*.int.test.ts` glob is repeated in two vitest presets
-- [ ] DB: no automated worker+postgres `make ci` answer set (a manual run passed in the final review); add `worker-only` with plan 4
 - [ ] DB: `docs/DOCS-MAP.md` maps `db/**` to `db/README.md`, so every migration PR must touch it or say "Docs: not needed"; narrow the row or say so in `db/README.md`
 - [ ] Idempotency: the begin "keeps vanishing" throw is untested; the 24 h test compares a constant to itself
 - [ ] Idempotency: `store.ts` puts the client's key and the scope (tenant id) into thrown `Error` messages that reach the logs; log the scope only or a hash of the key

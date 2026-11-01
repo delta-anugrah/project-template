@@ -35,6 +35,19 @@ CREATE TABLE public.audit_log (
 );
 
 --
+-- Name: dead_letter_jobs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dead_letter_jobs (
+    id uuid NOT NULL,
+    queue text NOT NULL,
+    payload jsonb NOT NULL,
+    error text NOT NULL,
+    request_id uuid,
+    failed_at timestamp with time zone NOT NULL
+);
+
+--
 -- Name: idempotency_keys; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -95,6 +108,13 @@ ALTER TABLE ONLY public.audit_log
     ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
 
 --
+-- Name: dead_letter_jobs dead_letter_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dead_letter_jobs
+    ADD CONSTRAINT dead_letter_jobs_pkey PRIMARY KEY (id);
+
+--
 -- Name: idempotency_keys idempotency_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -129,6 +149,12 @@ ALTER TABLE ONLY public.schema_migrations
 CREATE INDEX audit_log_tenant_created_idx ON public.audit_log USING btree (tenant_id, created_at DESC, id DESC);
 
 --
+-- Name: dead_letter_jobs_failed_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX dead_letter_jobs_failed_at_idx ON public.dead_letter_jobs USING btree (failed_at DESC, id DESC);
+
+--
 -- Name: idempotency_keys_expires_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -156,5 +182,6 @@ CREATE INDEX outbox_unpublished_idx ON public.outbox USING btree (created_at, id
 --
 
 INSERT INTO public.schema_migrations (version) VALUES
-    ('20261027000000'){% if 'api' in components %},
-    ('20261028000000'){% endif %};
+    ('20261027000000'),{% if 'api' in components %}
+    ('20261028000000'),{% endif %}
+    ('20261101000000');

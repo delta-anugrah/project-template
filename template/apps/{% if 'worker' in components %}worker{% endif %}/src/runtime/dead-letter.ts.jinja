@@ -1,0 +1,41 @@
+// managed by project-template: change it upstream
+import type { Clock, DB } from "@{{ project_slug }}/core";
+import type { Kysely } from "kysely";
+import type { JobWithMetadata } from "pg-boss";
+import { requestIdOf } from "./run-job.js";
+
+export type DeadLetterDeps = { db: Kysely<DB>; clock: Clock };
+
+type FailureOutput = { name?: unknown; message?: unknown };
+
+function describeFailure(output: object | null): string {
+  if (output === null) return "unknown error";
+  const { name, message } = output as FailureOutput;
+  if (typeof name === "string" && typeof message === "string") return `${name}: ${message}`;
+  return JSON.stringify(output);
+}
+
+function toRow(job: JobWithMetadata, failedAt: Date) {
+  return {
+    id: job.sourceId ?? job.id,
+    queue: job.sourceName ?? job.name,
+    payload: JSON.stringify(job.data),
+    error: describeFailure(job.sourceOutput),
+    request_id: requestIdOf(job.data),
+    failed_at: failedAt,
+  };
+}
+
+/** Stores jobs that landed in a `<queue>.dead` queue; a redelivered one is stored once. */
+export async function recordDeadLetters(
+  deps: DeadLetterDeps,
+  jobs: JobWithMetadata[],
+): Promise<void> {
+  if (jobs.length === 0) return;
+  const failedAt = deps.clock.now();
+  await deps.db
+    .insertInto("dead_letter_jobs")
+    .values(jobs.map((job) => toRow(job, failedAt)))
+    .onConflict((conflict) => conflict.column("id").doNothing())
+    .execute();
+}

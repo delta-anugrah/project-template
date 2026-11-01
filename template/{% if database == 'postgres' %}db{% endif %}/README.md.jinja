@@ -17,6 +17,14 @@ Postgres 18, plain SQL migrations run by [dbmate](https://github.com/amacneil/db
 
 Locally, `compose.yml` creates both roles with the placeholder password `change-me` and the databases for the app and for the tests. In staging and prod the roles come from `infra` (ROOM-6) or the managed database, with real secrets; nothing in this repo creates them there.
 
+`dead_letter_jobs` holds the jobs the worker gave up on: the table exists with or without the worker, so adding the worker later needs no migration.
+{%- if 'worker' in components %}
+
+## Job queue
+
+The queue is [pg-boss](https://github.com/timgit/pg-boss). Its tables live in the `pgboss` schema, which dbmate never sees: `make db-check`, `db/schema.sql` and `make db-types` leave it out. `scripts/boss-migrate.mjs` installs it. `make db-migrate`, `make db-reset`, `make test-integration` and `make coverage` run the script right after dbmate, as `migrator`, and it gives `app` row access only (`SELECT`, `INSERT`, `UPDATE`, `DELETE`). The worker starts pg-boss with `migrate: false`, so the app role never creates or changes a table there. A pg-boss upgrade is a new `pg-boss` version in `package.json` followed by `make db-migrate`. The role is named `app`, as in the base migration; rename it in `scripts/boss-migrate.mjs` if yours differs.
+{%- endif %}
+
 ## Make targets
 
 | Target                         | What it does                                                                                            |

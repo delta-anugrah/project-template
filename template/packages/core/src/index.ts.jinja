@@ -39,5 +39,7 @@ export { serializeError } from "./logger/err-serializer.js";
 export type { Logger, LoggerConfig, LoggerOptions, LogSource } from "./logger/logger.js";
 export { createLogger } from "./logger/logger.js";
 export { REDACT_PATHS } from "./logger/redact.js";
+export type { ShutdownPlan, ShutdownStep, SignalSource } from "./shutdown.js";
+export { installShutdownSteps } from "./shutdown.js";
 export type { Minor } from "./money.js";
 export { toMinor } from "./money.js";

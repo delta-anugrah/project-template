@@ -23,6 +23,9 @@ export default defineConfig({
       unitProject("contracts", "packages/contracts"),
       unitProject("api", "apps/api"),
 {%- endif %}
+{%- if 'worker' in components %}
+      unitProject("worker", "apps/worker"),
+{%- endif %}
       unitProject("scripts", ".", ["scripts/**/*.test.ts"]),
       unitProject("tooling", "packages/tooling", ["*.test.mjs"]),
 {%- if database == 'postgres' %}
@@ -30,6 +33,9 @@ export default defineConfig({
 {%- endif %}
 {%- if 'api' in components %}
       integrationProject("api", "apps/api"),
+{%- endif %}
+{%- if 'worker' in components %}
+      integrationProject("worker", "apps/worker"),
 {%- endif %}
     ],
   },

@@ -7,7 +7,8 @@ out="${1:?usage: scripts/db-dump-schema.sh <output>}"
 db="${MIGRATOR_DATABASE_URL##*/}"
 db="${db%%\?*}"
 
-dump="$(docker compose exec -T postgres pg_dump --username=postgres --schema-only --no-owner --no-privileges --dbname="$db")"
+# pg-boss owns the pgboss schema, so the dump leaves it out.
+dump="$(docker compose exec -T postgres pg_dump --username=postgres --schema-only --no-owner --no-privileges --exclude-schema=pgboss --dbname="$db")"
 versions="$(docker compose exec -T postgres psql --username=postgres --dbname="$db" -Atc \
   "SELECT string_agg(format('    (%L)', version), E',\n' ORDER BY version) FROM public.schema_migrations")"
 

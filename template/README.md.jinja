@@ -19,7 +19,7 @@ Run `make configure` to change your answers later, for example when you know the
 
 ## Database
 
-`compose.yml` runs a local Postgres that listens on localhost only (Docker needed). Run `make db-up` to start it, `make db-migrate` to apply the migrations and `make test-integration` to run the integration tests. `make coverage` runs unit and integration tests in one run with the coverage gate (80% lines and 75% branches for `packages/core/src` and every `*.service.ts` in `apps/*/src/modules`); `make ci` runs it. `db/README.md` covers the roles, the migration rules and every `db-*` target.
+`compose.yml` runs a local Postgres that listens on localhost only (Docker needed). Run `make db-up` to start it, `make db-migrate` to apply the migrations and `make test-integration` to run the integration tests. `make coverage` runs unit and integration tests in one run with the coverage gate (80% lines and 75% branches for `packages/core/src` and every `*.service.ts` in `apps/*/src/modules`); `make ci` runs it. `db/README.md` covers the roles, the migration rules and every `db-*` target.{% if 'worker' in components %} With the worker, `make db-migrate` also installs the pg-boss schema as the migrator (`scripts/boss-migrate.mjs`); `db/README.md` explains why the app role never owns it.{% endif %}
 {%- endif %}
 {%- if 'api' in components %}
 

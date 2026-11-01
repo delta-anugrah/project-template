@@ -1,0 +1,54 @@
+// managed by project-template: change it upstream
+import { pathToFileURL } from "node:url";
+import { PgBoss } from "pg-boss";
+import { BOSS_SCHEMA } from "../apps/worker/src/runtime/boss.ts";
+
+const APP_ROLE = "app";
+const DML = "SELECT, INSERT, UPDATE, DELETE";
+
+/** @param {string} schema @param {string} role @returns {string[]} the app role gets row access only, never DDL */
+export function grantStatements(schema, role) {
+  return [
+    `GRANT USAGE ON SCHEMA ${schema} TO ${role}`,
+    `GRANT ${DML} ON ALL TABLES IN SCHEMA ${schema} TO ${role}`,
+    `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO ${role}`,
+    `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ${schema} TO ${role}`,
+    `ALTER DEFAULT PRIVILEGES IN SCHEMA ${schema} GRANT ${DML} ON TABLES TO ${role}`,
+    `ALTER DEFAULT PRIVILEGES IN SCHEMA ${schema} GRANT USAGE, SELECT ON SEQUENCES TO ${role}`,
+    `ALTER DEFAULT PRIVILEGES IN SCHEMA ${schema} GRANT EXECUTE ON FUNCTIONS TO ${role}`,
+  ];
+}
+
+/** @param {string | undefined} url the migrator URL @returns {Promise<number>} */
+async function main(url) {
+  if (!url) {
+    process.stderr.write("boss-migrate: MIGRATOR_DATABASE_URL is not set\n");
+    return 1;
+  }
+  const boss = new PgBoss({
+    connectionString: url,
+    schema: BOSS_SCHEMA,
+    supervise: false,
+    schedule: false,
+  });
+  try {
+    await boss.start();
+    for (const statement of grantStatements(BOSS_SCHEMA, APP_ROLE)) {
+      await boss.getDb().executeSql(statement);
+    }
+    process.stdout.write(`boss-migrate: ok (${BOSS_SCHEMA})\n`);
+    return 0;
+  } catch (error) {
+    process.stderr.write(
+      `boss-migrate: failed: ${error instanceof Error ? error.message : "unknown error"}\n`,
+    );
+    return 1;
+  } finally {
+    await boss.stop({ graceful: false }).catch(() => undefined);
+  }
+}
+
+const [, entry = ""] = process.argv;
+// eslint-disable-next-line no-restricted-properties -- CLI entry reads the migrator URL that db-env.mjs puts in the environment
+const url = process.env["MIGRATOR_DATABASE_URL"];
+if (import.meta.url === pathToFileURL(entry).href) process.exitCode = await main(url);

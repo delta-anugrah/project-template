@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { grantStatements } from "./boss-migrate.mjs";
+
+describe("grantStatements", () => {
+  it("gives the app role row access to the pg-boss schema and no DDL", () => {
+    const statements = grantStatements("pgboss", "app");
+    expect(statements).toContain("GRANT USAGE ON SCHEMA pgboss TO app");
+    expect(statements).toContain(
+      "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA pgboss TO app",
+    );
+    expect(statements.join("\n")).not.toMatch(/\b(CREATE|ALL PRIVILEGES|OWNER)\b/);
+  });
+
+  it("covers the objects the migrator creates later", () => {
+    const defaults = grantStatements("pgboss", "app").filter((s) => s.startsWith("ALTER DEFAULT"));
+    expect(defaults).toHaveLength(3);
+    for (const statement of defaults) expect(statement).toContain("IN SCHEMA pgboss");
+  });
+});

@@ -1,0 +1,19 @@
+// managed by project-template: change it upstream
+import { installShutdownSteps, type SignalSource } from "@{{ project_slug }}/core";
+
+export type ShutdownDeps = {
+  worker: { stop(): Promise<void> };
+  db: { destroy(): Promise<void> };
+  logger: { info(msg: string): void; error(obj: object, msg: string): void };
+  exit: (code: number) => void;
+};
+
+/** On SIGTERM or SIGINT: take no new jobs, let the running ones finish, close the pool, exit. */
+export function installShutdown(source: SignalSource, deps: ShutdownDeps): void {
+  const { worker, db, logger, exit } = deps;
+  const steps = [
+    { run: () => worker.stop(), failure: "running jobs did not finish in time" },
+    { run: () => db.destroy(), failure: "closing the database pool failed" },
+  ];
+  installShutdownSteps(source, { steps, logger, exit });
+}

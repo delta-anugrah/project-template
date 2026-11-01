@@ -16,6 +16,7 @@ apps/api/src/auth/policy.ts
 apps/api/src/auth/permit.ts
 apps/api/src/auth/tenant.ts
 apps/api/src/route-coverage.int.test.ts
+apps/worker/src/runtime/**
 Makefile
 make/**
 db/init/**

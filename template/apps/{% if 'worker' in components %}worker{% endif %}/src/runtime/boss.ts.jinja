@@ -1,0 +1,15 @@
+// managed by project-template: change it upstream
+import type { AppConfig } from "@{{ project_slug }}/core";
+import { PgBoss } from "pg-boss";
+
+export const BOSS_SCHEMA = "pgboss";
+
+/** The app role only reads and writes rows; scripts/boss-migrate.mjs, run as the migrator, owns the schema. */
+export function createBoss(config: AppConfig): PgBoss {
+  return new PgBoss({
+    connectionString: config.DATABASE_URL,
+    schema: BOSS_SCHEMA,
+    migrate: false,
+    createSchema: false,
+  });
+}

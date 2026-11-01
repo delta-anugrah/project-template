@@ -38,6 +38,9 @@
 {%- if database == 'postgres' %}
     "pg": "8.23.1",
 {%- endif %}
+{%- if 'worker' in components %}
+    "pg-boss": "12.38.0",
+{%- endif %}
     "prettier": "3.9.10",
     "typescript": "6.0.3",
     "vite": "8.3.5",

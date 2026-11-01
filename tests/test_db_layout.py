@@ -33,7 +33,12 @@ DB_TARGETS = (
 )
 
 
-STUBS = ("DB_SAFETY=printenv MIGRATOR_DATABASE_URL", "DBMATE=true", "DB_DUMP=true")
+STUBS = (
+    "DB_SAFETY=printenv MIGRATOR_DATABASE_URL",
+    "DBMATE=true",
+    "BOSS_MIGRATE=true",
+    "DB_DUMP=true",
+)
 DOTENV_URL = (
     "postgres://migrator:p@localhost:5432/demo-shop?sslmode=disable&connect_timeout=5"
 )

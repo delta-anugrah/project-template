@@ -1,0 +1,194 @@
+// managed by project-template: change it upstream
+import { createDatabase, createLogger, loadProcessConfig, newId } from "@{{ project_slug }}/core";
+import { sql } from "kysely";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { createBoss } from "./boss.js";
+import { defineJob, toEnvelope, type JobDefinition } from "./run-job.js";
+import { startWorker, type Worker } from "./start-worker.js";
+
+const config = loadProcessConfig();
+const db = createDatabase(config.DATABASE_URL, {
+  onPoolError: (error) => {
+    throw error;
+  },
+});
+const POLL_SECONDS = 0.5;
+const WAIT = { timeout: 15_000, interval: 100 };
+const queues: string[] = [];
+const workers: Worker[] = [];
+
+type Line = Record<string, unknown>;
+
+function capture() {
+  const lines: Line[] = [];
+  const destination = { write: (msg: string) => void lines.push(JSON.parse(msg) as Line) };
+  return { lines, logger: createLogger({ config, source: "worker", destination }) };
+}
+
+function newQueue(): string {
+  const queue = `test.${newId()}`;
+  queues.push(queue);
+  return queue;
+}
+
+async function launch(jobs: JobDefinition<unknown>[]) {
+  const { lines, logger } = capture();
+  const boss = createBoss(config);
+  const worker = await startWorker({
+    boss,
+    db,
+    logger,
+    jobs,
+    pollingIntervalSeconds: POLL_SECONDS,
+  });
+  workers.push(worker);
+  return { boss, worker, lines };
+}
+
+function deadLetter(id: string) {
+  return db.selectFrom("dead_letter_jobs").selectAll().where("id", "=", id).executeTakeFirst();
+}
+
+async function jobState(id: string): Promise<string | undefined> {
+  const { rows } = await sql<{
+    state: string;
+  }>`select state from pgboss.job where id = ${id}`.execute(db);
+  return rows[0]?.state;
+}
+
+afterEach(async () => {
+  await Promise.all(workers.splice(0).map((worker) => worker.stop()));
+  const names = queues.flatMap((queue) => [queue, `${queue}.dead`]);
+  await db.deleteFrom("dead_letter_jobs").where("queue", "in", queues).execute();
+  await sql`delete from pgboss.job where name = any(${names})`.execute(db);
+  await sql`delete from pgboss.queue where name = any(${queues})`.execute(db);
+  await sql`delete from pgboss.queue where name = any(${names})`.execute(db);
+  queues.length = 0;
+});
+
+afterAll(async () => {
+  await db.destroy();
+});
+
+describe("worker runtime", () => {
+  it("runs a job with its request id in the logs", async () => {
+    const queue = newQueue();
+    const requestId = newId();
+    const seen: string[] = [];
+    const job = defineJob({
+      queue,
+      schema: z.object({ n: z.number() }),
+      handler: (_data, ctx) => {
+        seen.push(ctx.requestId);
+        ctx.logger.info("inside the handler");
+        return Promise.resolve();
+      },
+    });
+    const { boss, lines } = await launch([job]);
+    await boss.send(queue, toEnvelope({ n: 1 }, requestId));
+    await vi.waitFor(() => expect(lines.some((line) => line.msg === "job done")).toBe(true), WAIT);
+    expect(seen).toEqual([requestId]);
+    const ours = lines.filter((line) => line.requestId === requestId);
+    expect(ours.map((line) => line.msg)).toEqual(["inside the handler", "job done"]);
+    expect(ours[1]).toMatchObject({ source: "worker", queue, attempt: 0 });
+  });
+
+  it("invalid payload goes to dead letter without retries", async () => {
+    const queue = newQueue();
+    const requestId = newId();
+    const calls: number[] = [];
+    const job = defineJob({
+      queue,
+      retryLimit: 3,
+      schema: z.object({ n: z.number() }),
+      handler: () => Promise.resolve(void calls.push(1)),
+    });
+    const { boss, lines } = await launch([job]);
+    const id = await boss.send(queue, toEnvelope({ n: "not a number" }, requestId));
+    if (id === null) throw new Error("the job was not queued");
+    await vi.waitFor(async () => expect(await deadLetter(id)).toBeDefined(), WAIT);
+    const row = await deadLetter(id);
+    expect(row).toMatchObject({ queue, request_id: requestId });
+    expect(row?.error).toContain("InvalidPayloadError");
+    expect(row?.payload).toEqual({ requestId, data: { n: "not a number" } });
+    expect(calls).toEqual([]);
+    expect(await jobState(id)).toBe("failed");
+    expect(lines.filter((line) => line.queue === queue).map((line) => line.msg)).toEqual([
+      "job payload is invalid",
+    ]);
+  });
+
+  it("exhausted job lands in dead_letter_jobs", async () => {
+    const queue = newQueue();
+    const requestId = newId();
+    const job = defineJob({
+      queue,
+      retryLimit: 0,
+      schema: z.object({ n: z.number() }),
+      handler: () => Promise.reject(new Error("boom")),
+    });
+    const { boss, lines } = await launch([job]);
+    const id = await boss.send(queue, toEnvelope({ n: 1 }, requestId));
+    if (id === null) throw new Error("the job was not queued");
+    await vi.waitFor(async () => expect(await deadLetter(id)).toBeDefined(), WAIT);
+    expect(await deadLetter(id)).toMatchObject({
+      queue,
+      request_id: requestId,
+      error: "Error: boom",
+    });
+    const failed = lines.filter((line) => line.msg === "job failed" && line.queue === queue);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ level: "error", requestId, errorCode: "INTERNAL" });
+  });
+
+  it("a failing job is retried with backoff before it dead-letters", async () => {
+    const queue = newQueue();
+    const attempts: number[] = [];
+    const job = defineJob({
+      queue,
+      retryLimit: 1,
+      schema: z.object({ n: z.number() }),
+      handler: (_data, ctx) => Promise.reject(new Error(`attempt ${attempts.push(ctx.attempt)}`)),
+    });
+    const { boss } = await launch([job]);
+    const id = await boss.send(queue, toEnvelope({ n: 1 }));
+    if (id === null) throw new Error("the job was not queued");
+    await vi.waitFor(async () => expect(await deadLetter(id)).toBeDefined(), {
+      timeout: 25_000,
+      interval: 250,
+    });
+    expect(attempts).toEqual([0, 1]);
+    expect((await deadLetter(id))?.error).toBe("Error: attempt 2");
+  }, 30_000);
+
+  it("stop waits for the running job", async () => {
+    const queue = newQueue();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let started = () => {};
+    const running = new Promise<void>((resolve) => (started = resolve));
+    const finished: string[] = [];
+    const job = defineJob({
+      queue,
+      schema: z.object({ n: z.number() }),
+      handler: async () => {
+        started();
+        await gate;
+        finished.push("done");
+      },
+    });
+    const { boss, worker } = await launch([job]);
+    const id = await boss.send(queue, toEnvelope({ n: 1 }));
+    if (id === null) throw new Error("the job was not queued");
+    await running;
+    let stopped = false;
+    const stopping = worker.stop().then(() => (stopped = true));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    expect(finished).toEqual(["done"]);
+    expect(await jobState(id)).toBe("completed");
+  });
+});

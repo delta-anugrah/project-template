@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        answers: [full, api-only, web-only, free]
+        answers: [full, api-only, web-only, worker-only, free]
     env:
       GITLEAKS_VERSION: 8.30.1
     steps:
