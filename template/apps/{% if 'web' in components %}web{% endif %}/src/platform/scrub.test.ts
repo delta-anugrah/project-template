@@ -38,6 +38,11 @@ describe("scrubText", () => {
     );
   });
 
+  it("scrubs a top-level domain with combining marks whole", () => {
+    expect(scrubText("me@x.भारत")).toBe("[email]");
+    expect(scrubText("me@x.இந்தியா now")).toBe("[email] now");
+  });
+
   it("scrubs a punycode domain whole", () => {
     expect(scrubText("me@x.xn--p1ai")).toBe("[email]");
     expect(scrubText("me@xn--e1afmkfd.xn--p1ai now")).toBe("[email] now");

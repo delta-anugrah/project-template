@@ -1,9 +1,9 @@
 // managed by project-template: change it upstream
 import "server-only";
 
-// Fails closed (any non-space local part, any script in the domain) with bounded repeats, so it stays linear.
+// Fails closed (any non-space local part, any script and its combining marks in the domain) with bounded repeats, so it stays linear.
 export const EMAIL_PATTERN =
-  /[^\s@<>()"`,;]{1,64}@[^\s@<>()./:]{1,63}(?:\.[^\s@<>()./:]{1,63}){0,8}\.(?=[\p{L}\d-]{0,62}\p{L})[\p{L}\d-]{2,63}/gu;
+  /[^\s@<>()"`,;]{1,64}@[^\s@<>()./:]{1,63}(?:\.[^\s@<>()./:]{1,63}){0,8}\.(?=[\p{L}\p{M}\d-]{0,62}\p{L})[\p{L}\p{M}\d-]{2,63}/gu;
 const LONG_DIGIT_RUN = /\d{8,}/g;
 const LINE_BREAK = /\r\n|\r|\n/g;
 // Control characters other than the line feed; the pattern exists to match them.
