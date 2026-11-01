@@ -15,6 +15,7 @@ RUNTIME_FILES = (
     "run-job.ts",
     "start-worker.ts",
     "dead-letter.ts",
+    "dead-letter.test.ts",
     "shutdown.ts",
     "shutdown.test.ts",
     "run-job.int.test.ts",
@@ -225,3 +226,9 @@ def test_worker_only_set_joins_template_ci():
         "worker-only"
         in workflow["jobs"]["integration"]["strategy"]["matrix"]["answers"]
     )
+
+
+def test_failed_dead_letter_write_is_logged_and_rethrown(render):
+    text = (render(answers_set="worker-only") / f"{RUNTIME}/dead-letter.ts").read_text()
+    assert '"dead letter write failed"' in text
+    assert "throw err" in text

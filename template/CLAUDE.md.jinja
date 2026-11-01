@@ -126,4 +126,7 @@ Rules for the report:
 {%- if 'api' in components %}
 - API: `docs/api.md`; `apps/api` (Fastify), `packages/contracts` (zod schemas)
 {%- endif %}
+{%- if 'worker' in components %}
+- Worker: `apps/worker` (pg-boss); add jobs in `apps/worker/src/main.ts` with `defineJob`; `apps/worker/src/runtime/**` is template-owned; `db/README.md` covers the queue schema
+{%- endif %}
 - The Claude layer, explained for humans: `.claude/README.md`

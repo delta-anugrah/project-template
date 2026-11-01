@@ -21,6 +21,12 @@ Run `make configure` to change your answers later, for example when you know the
 
 `compose.yml` runs a local Postgres that listens on localhost only (Docker needed). Run `make db-up` to start it, `make db-migrate` to apply the migrations and `make test-integration` to run the integration tests. `make coverage` runs unit and integration tests in one run with the coverage gate (80% lines and 75% branches for `packages/core/src` and every `*.service.ts` in `apps/*/src/modules`); `make ci` runs it. `db/README.md` covers the roles, the migration rules and every `db-*` target.{% if 'worker' in components %} With the worker, `make db-migrate` also installs the pg-boss schema as the migrator (`scripts/boss-migrate.mjs`); `db/README.md` explains why the app role never owns it.{% endif %}
 {%- endif %}
+{%- if 'worker' in components %}
+
+## Worker
+
+`apps/worker` runs background jobs on pg-boss (Postgres, no Redis). Run `make db-migrate` first (it installs the queue schema), then `pnpm --filter @{{ project_slug }}/worker dev`. Add jobs in `apps/worker/src/main.ts`: `defineJob({ queue, schema, handler })` and put it in the `jobs` list. Every job retries with backoff and lands in the `dead_letter_jobs` table when exhausted. `apps/worker/src/runtime/**` is template-owned: change it upstream, not here.
+{%- endif %}
 {%- if 'api' in components %}
 
 ## API

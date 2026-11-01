@@ -4,7 +4,11 @@ import type { Kysely } from "kysely";
 import type { JobWithMetadata } from "pg-boss";
 import { requestIdOf } from "./run-job.js";
 
-export type DeadLetterDeps = { db: Kysely<DB>; clock: Clock };
+export type DeadLetterDeps = {
+  db: Kysely<DB>;
+  clock: Clock;
+  logger: { error(obj: object, msg: string): void };
+};
 
 type FailureOutput = { name?: unknown; message?: unknown };
 
@@ -26,16 +30,30 @@ function toRow(job: JobWithMetadata, failedAt: Date) {
   };
 }
 
-/** Stores jobs that landed in a `<queue>.dead` queue; a redelivered one is stored once. */
-export async function recordDeadLetters(
-  deps: DeadLetterDeps,
-  jobs: JobWithMetadata[],
-): Promise<void> {
-  if (jobs.length === 0) return;
+async function insertRows(deps: DeadLetterDeps, jobs: JobWithMetadata[]): Promise<void> {
   const failedAt = deps.clock.now();
   await deps.db
     .insertInto("dead_letter_jobs")
     .values(jobs.map((job) => toRow(job, failedAt)))
     .onConflict((conflict) => conflict.column("id").doNothing())
     .execute();
+}
+
+/** Stores jobs that landed in a `<queue>.dead` queue; a redelivered one is stored once, a failed write is logged and rethrown so pg-boss retries. */
+export async function recordDeadLetters(
+  deps: DeadLetterDeps,
+  jobs: JobWithMetadata[],
+): Promise<void> {
+  if (jobs.length === 0) return;
+  try {
+    await insertRows(deps, jobs);
+  } catch (err) {
+    for (const job of jobs) {
+      deps.logger.error(
+        { err, queue: job.sourceName ?? job.name, jobId: job.sourceId ?? job.id },
+        "dead letter write failed",
+      );
+    }
+    throw err;
+  }
 }

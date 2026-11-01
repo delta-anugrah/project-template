@@ -54,7 +54,8 @@ async function registerQueue(deps: WorkerDeps, job: JobDefinition<unknown>): Pro
   await boss.work(
     dead,
     { includeMetadata: true, pollingIntervalSeconds },
-    (jobs: JobWithMetadata[]) => recordDeadLetters({ db, clock: deps.clock ?? systemClock }, jobs),
+    (jobs: JobWithMetadata[]) =>
+      recordDeadLetters({ db, clock: deps.clock ?? systemClock, logger }, jobs),
   );
   await boss.work(job.queue, { perJobResults: true, pollingIntervalSeconds }, (jobs: Job[]) =>
     Promise.all(jobs.map((pgJob) => settle(job, pgJob, logger))),

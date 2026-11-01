@@ -1,0 +1,27 @@
+// managed by project-template: change it upstream
+import { fixedClock, type DB } from "@{{ project_slug }}/core";
+import type { Kysely } from "kysely";
+import type { JobWithMetadata } from "pg-boss";
+import { describe, expect, it } from "vitest";
+import { recordDeadLetters } from "./dead-letter.js";
+
+const JOB = { id: "dead-1", name: "mail.dead", sourceName: "mail", sourceId: "src-1", data: {} };
+
+describe("recordDeadLetters", () => {
+  it("failed dead-letter write is logged with queue and job id, then rethrown so pg-boss retries", async () => {
+    const lines: { obj: object; msg: string }[] = [];
+    const db = {
+      insertInto: () => {
+        throw new Error("db down");
+      },
+    } as unknown as Kysely<DB>;
+    const logger = { error: (obj: object, msg: string) => void lines.push({ obj, msg }) };
+    const deps = { db, clock: fixedClock("2026-11-01T00:00:00Z"), logger };
+    await expect(recordDeadLetters(deps, [JOB as unknown as JobWithMetadata])).rejects.toThrow(
+      "db down",
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.msg).toBe("dead letter write failed");
+    expect(lines[0]?.obj).toMatchObject({ queue: "mail", jobId: "src-1" });
+  });
+});

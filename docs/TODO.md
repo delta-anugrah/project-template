@@ -47,7 +47,7 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 - [ ] API docs and CI: one blanket 20 s integration `testTimeout`; `make ci` runs the unit tests twice
 - [ ] Guards: `cat .env\.example` is over-denied
 - [ ] Ownership: `scripts/*.test.ts` fall under template-owned `scripts/**` but carry no header; add it or note the exemption in `.claude/README.md`
-- [ ] Ownership: web-only and worker-only `.template-owned` list `apps/api/**`, `compose.yml` and `make/**` paths that never render there, so `file_guard` asks before creating a file on those paths
+- [ ] Ownership: web-only and worker-only `.template-owned` list `apps/api/**`, `compose.yml` and `make/**` paths that never render there, and web-only and api-only list `apps/worker/**`, so `file_guard` asks before creating a file on those paths
 
 ## Later
 
