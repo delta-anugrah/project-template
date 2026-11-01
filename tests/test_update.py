@@ -20,6 +20,13 @@ def git(cwd, *args):
     return result
 
 
+def init_repo(cwd):
+    git(cwd, "init", "-b", "main")
+    # Background auto-maintenance can repack objects while copier clones the repo.
+    git(cwd, "config", "gc.auto", "0")
+    git(cwd, "config", "maintenance.auto", "false")
+
+
 def commit_all(cwd, message):
     git(cwd, "add", "-A")
     git(
@@ -37,7 +44,7 @@ def commit_all(cwd, message):
 def update_with_conflicting_edits(tmp_path, template_file, project_file, project_edit):
     tpl = tmp_path / "tpl"
     shutil.copytree(ROOT, tpl, symlinks=True, ignore=shutil.ignore_patterns(*IGNORED))
-    git(tpl, "init", "-b", "main")
+    init_repo(tpl)
     commit_all(tpl, "init")
     git(tpl, "tag", "v0.0.1")
 
@@ -51,7 +58,7 @@ def update_with_conflicting_edits(tmp_path, template_file, project_file, project
         vcs_ref="v0.0.1",
         quiet=True,
     )
-    git(proj, "init", "-b", "main")
+    init_repo(proj)
     commit_all(proj, "init")
 
     path_tpl = tpl / "template" / template_file
