@@ -20,7 +20,11 @@ def test_pnpm_release_age(render):
         (render(answers_set="full") / "pnpm-workspace.yaml").read_text()
     )
     assert ws["minimumReleaseAge"] == 4320
-    assert ws["allowBuilds"] == {"esbuild": False}
+    assert ws["allowBuilds"] == {
+        "esbuild": False,
+        "@parcel/watcher": False,
+        "@swc/core": False,
+    }
     assert ws["saveExact"] is True
 
 

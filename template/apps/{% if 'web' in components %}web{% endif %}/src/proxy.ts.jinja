@@ -1,10 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
+{%- if 'api' in components %}
+import { publicApiUrl } from "./lib/public-env";
+{%- endif %}
 import { securityHeaders } from "./platform/headers";
 
 export function proxy(request: NextRequest): NextResponse {
   const nonce = btoa(crypto.randomUUID());
   // eslint-disable-next-line no-restricted-properties -- Next inlines NODE_ENV at build time; it is not runtime config.
-  const headers = securityHeaders(nonce, { development: process.env.NODE_ENV === "development" });
+  const development = process.env.NODE_ENV === "development";
+  const headers = securityHeaders(nonce, {
+    development,
+{%- if 'api' in components %}
+    apiUrl: publicApiUrl(),
+{%- endif %}
+  });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   // Next reads the nonce from the request CSP and puts it on its own scripts.

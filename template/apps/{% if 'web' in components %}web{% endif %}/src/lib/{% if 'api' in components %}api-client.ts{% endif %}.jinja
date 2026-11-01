@@ -1,0 +1,18 @@
+import createClient from "openapi-fetch";
+import type { paths } from "@{{ project_slug }}/contracts";
+
+export interface ApiClientOptions {
+  baseUrl: string;
+  /** Sent as x-request-id so the api logs and the error envelope carry the caller's id. */
+  requestId?: string;
+}
+
+export type ApiClient = ReturnType<typeof createApiClient>;
+
+/** A client typed by the generated OpenAPI types; `make api-docs` keeps `paths` current. */
+export function createApiClient({ baseUrl, requestId }: ApiClientOptions) {
+  return createClient<paths>({
+    baseUrl,
+    ...(requestId === undefined ? {} : { headers: { "x-request-id": requestId } }),
+  });
+}

@@ -6,4 +6,7 @@ minimumReleaseAge: 4320
 allowBuilds:
   # tsx works without esbuild's postinstall, which only re-checks its platform binary.
   esbuild: false
+  # next-intl installs these for its message extractor only; the template does not use the extractor.
+  "@parcel/watcher": false
+  "@swc/core": false
 saveExact: true

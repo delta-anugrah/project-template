@@ -124,7 +124,8 @@ function webConfig() {
 /** @param {% raw %}{{ tsconfigRootDir: string }}{% endraw %} options @returns {import("eslint").Linter.Config[]} */
 export function baseConfig({ tsconfigRootDir }) {
   return [
-    { ignores: ["**/dist/", "**/coverage/", "**/.next/", "**/next-env.d.ts"] },
+    // Generated files are rewritten by their tools, so lint cannot fix them.
+    { ignores: ["**/dist/", "**/coverage/", "**/.next/", "**/next-env.d.ts", "**/*.gen.ts"] },
     { linterOptions: { reportUnusedDisableDirectives: "error" } },
     js.configs.recommended,
     ...tseslint.configs.recommendedTypeChecked,

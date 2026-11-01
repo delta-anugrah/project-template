@@ -35,6 +35,12 @@ const apiSchema = z.object({
   API_BODY_LIMIT_BYTES: z.coerce.number().int().min(1).default(DEFAULT_BODY_LIMIT_BYTES),
   AUTH_DEV_SESSIONS: z.stringbool({ truthy: ["true"], falsy: ["false"] }).default(false),
 });
+{% endif %}{% if 'web' in components and 'api' in components %}
+const webSchema = z.object({
+  NEXT_PUBLIC_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .default(`http://localhost:${DEFAULT_API_PORT}`),
+});
 {% endif %}
 export const coreEnvSchema = z.object({
   ...baseSchema.shape,
@@ -42,5 +48,7 @@ export const coreEnvSchema = z.object({
   ...postgresSchema.shape,
 {%- endif %}{% if 'api' in components %}
   ...apiSchema.shape,
+{%- endif %}{% if 'web' in components and 'api' in components %}
+  ...webSchema.shape,
 {%- endif %}
 });

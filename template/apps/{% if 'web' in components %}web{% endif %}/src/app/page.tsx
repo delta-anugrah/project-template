@@ -1,11 +1,13 @@
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 
 export default function HomePage() {
+  const t = useTranslations("home");
   return (
     <main className="mx-auto flex min-h-screen max-w-2xl flex-col items-center justify-center gap-6 p-6 text-center">
-      <h1 className="text-3xl font-semibold">It works</h1>
-      <p className="text-muted-foreground">Edit apps/web/src/app/page.tsx to start building.</p>
-      <Button>Get started</Button>
+      <h1 className="text-3xl font-semibold">{t("title")}</h1>
+      <p className="text-muted-foreground">{t("description")}</p>
+      <Button>{t("start")}</Button>
     </main>
   );
 }

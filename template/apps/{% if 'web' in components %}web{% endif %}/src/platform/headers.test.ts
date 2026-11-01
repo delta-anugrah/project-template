@@ -40,6 +40,25 @@ describe("securityHeaders", () => {
     expect(policy.get("style-src")).toBe("'self' 'unsafe-inline'");
   });
 
+  it("connect-src is self only without an api url", () => {
+    const policy = directives(securityHeaders(NONCE)["Content-Security-Policy"]);
+    expect(policy.get("connect-src")).toBe("'self'");
+    const empty = directives(securityHeaders(NONCE, { apiUrl: "" })["Content-Security-Policy"]);
+    expect(empty.get("connect-src")).toBe("'self'");
+  });
+
+  it("connect-src adds the origin of the api url, never its path", () => {
+    const csp = securityHeaders(NONCE, { apiUrl: "https://api.example.test:8443/v1/" });
+    expect(directives(csp["Content-Security-Policy"]).get("connect-src")).toBe(
+      "'self' https://api.example.test:8443",
+    );
+  });
+
+  it("rejects an api url that is not http or https", () => {
+    expect(() => securityHeaders(NONCE, { apiUrl: "ftp://api.example.test" })).toThrow(/http/);
+    expect(() => securityHeaders(NONCE, { apiUrl: "not a url" })).toThrow();
+  });
+
   it("uses a fresh nonce per call", () => {
     const first = securityHeaders("a")["Content-Security-Policy"];
     expect(securityHeaders("b")["Content-Security-Policy"]).not.toBe(first);

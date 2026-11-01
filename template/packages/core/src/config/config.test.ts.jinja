@@ -79,6 +79,19 @@ describe("loadConfig", () => {
     expect(placeholder.message).not.toContain(LOCAL_DB);
   });
 {%- endif %}
+{%- if 'web' in components and 'api' in components %}
+  it("the web app's api url defaults to the local api and must be http or https", () => {
+    expect(loadConfig(MINIMAL_ENV).NEXT_PUBLIC_API_URL).toBe("http://localhost:3000");
+    expect(
+      loadConfig({ ...MINIMAL_ENV, NEXT_PUBLIC_API_URL: "https://api.example.test" }),
+    ).toMatchObject({
+      NEXT_PUBLIC_API_URL: "https://api.example.test",
+    });
+    expect(configError({ ...MINIMAL_ENV, NEXT_PUBLIC_API_URL: "ftp://x.test" }).keys).toEqual([
+      "NEXT_PUBLIC_API_URL",
+    ]);
+  });
+{%- endif %}
 {%- if 'api' in components %}
   it("staging refuses dev sessions but allows local defaults", () => {
     const staging = { ...MINIMAL_ENV, APP_ENV: "staging" };

@@ -20,7 +20,7 @@ The orders module shows every API pattern on one table. Remove it once a real mo
    - `apps/api/src/openapi-document.test.ts`: the orders paths and the create test; assert on one of your own routes instead.
    - `postman/environments/local.yaml`: set `devPermissions` to your own permissions.
 4. Drop the table with a new migration. Never delete or edit `db/migrations/20261028000000_orders.sql`: it is applied, and every database that ran it would drift (DATA-7). Run `make db-new-migration NAME=drop_orders` and write `DROP TABLE orders;` under `-- migrate:up`. On a deployed database this deletes the rows: check with the owner that none are needed. Then run `make db-migrate` and `make db-types` (it rewrites `packages/core/src/db/schema.gen.ts` without the table).
-5. Run `make api-docs`. It regenerates `packages/contracts/openapi.json` and the Postman collection under `postman/collections/`, which drops the orders folder.
+5. Run `make api-docs`. It regenerates `packages/contracts/openapi.json`, the Postman collection under `postman/collections/` and `packages/contracts/src/api-types.gen.ts`, which drops the orders folder and types.
 6. Update the docs:
    - `docs/api.md`: the "Example module: orders" section, the module row in the layout table and the other orders mentions (dev permissions, tests).
    - `README.md` and `db/README.md`: the sentences about the example module and the orders table.

@@ -1,3 +1,4 @@
+export type { components, operations, paths } from "./api-types.gen.js";
 export type { ErrorEnvelope } from "./errors.js";
 export { errorEnvelopeSchema, fieldErrorSchema } from "./errors.js";
 export type { Health } from "./health.js";
