@@ -13,9 +13,8 @@ DEV_TARGETS += web-dev
 web-dev: ## Start the web app in watch mode on port 3001
 	APP_ENV="$${APP_ENV:-local}" pnpm --dir apps/web run dev
 
-# The web app bundles packages/core from its built dist, so core is built first.
-web-build: ## Build the web app for production (next build), then move its source maps to apps/web/.sourcemaps
-	pnpm exec tsc -b packages/core
+# The web app's build script builds packages/core first (Next bundles its dist), then moves the source maps.
+web-build: ## Build the web app for production (next build), then move its source maps out of the served folder
 	pnpm --dir apps/web run build
 
 check: web-build

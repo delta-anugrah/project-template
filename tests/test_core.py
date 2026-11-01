@@ -166,6 +166,7 @@ def test_prod2_names_the_grafana_log_fields(render):
     row = next(line for line in text.splitlines() if line.startswith("| PROD-2 |"))
     for field in ("`project`", "`env`", "`release`", "`source`", "`at`", "`errorCode`"):
         assert field in row
+    assert "or the error's own `at` when it carries one" in row
     assert "`service`" not in row and "`version`" not in row
 
 

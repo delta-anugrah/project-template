@@ -33,7 +33,8 @@ export const config = {
   matcher: [
     "/(.*)\\.map",
     {
-      source: "/((?!_next/static|_next/image|favicon.ico).*)",
+      // client-errors is left out: the proxy would buffer its body up to 10 MB before the route's own 16 KiB cap.
+      source: "/((?!_next/static|_next/image|favicon.ico|client-errors$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

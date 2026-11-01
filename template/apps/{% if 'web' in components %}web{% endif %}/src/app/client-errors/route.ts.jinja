@@ -2,19 +2,28 @@ import { join } from "node:path";
 import {
   createLogger,
   isUuid,
-  loadProcessConfig,
+  loadProcessLoggerConfig,
   newId,
+  PROJECT,
   runWithContext,
   systemClock,
   type Logger,
+  type LoggerConfig,
 } from "@{{ project_slug }}/core";
-import { createRateLimiter } from "@/platform/rate-limit";
-import { handleClientError } from "@/platform/report-server";
+import { createRateLimiter } from "../../platform/rate-limit";
+import { CLIENT_ERRORS_PATH } from "../../platform/report-limits";
+import { handleClientError } from "../../platform/report-server";
 
 const REPORTS_PER_MINUTE = 30;
 const WINDOW_MS = 60_000;
 const SOURCE_MAPS_DIR = ".sourcemaps";
-const ROUTE = "/client-errors";
+// Used only when the env is invalid, so a report is logged (with a warning) instead of lost to a 500.
+const FALLBACK_CONFIG: LoggerConfig = {
+  project: PROJECT,
+  APP_ENV: "local",
+  release: "unknown",
+  LOG_LEVEL: "info",
+};
 
 const limiter = createRateLimiter({
   limit: REPORTS_PER_MINUTE,
@@ -23,9 +32,15 @@ const limiter = createRateLimiter({
 });
 let logger: Logger | undefined;
 
-// Built on the first report, so `next build` never needs the runtime config.
+// Built on the first report, so `next build` never needs the runtime config; only the logger's keys are read.
 function frontendLogger(): Logger {
-  logger ??= createLogger({ config: loadProcessConfig(), source: "frontend" });
+  if (logger) return logger;
+  try {
+    logger = createLogger({ config: loadProcessLoggerConfig(), source: "frontend" });
+  } catch (error) {
+    logger = createLogger({ config: FALLBACK_CONFIG, source: "frontend" });
+    logger.warn({ err: error }, "invalid logger config, frontend reports use default settings");
+  }
   return logger;
 }
 
@@ -33,7 +48,7 @@ function frontendLogger(): Logger {
 export function POST(request: Request): Promise<Response> {
   const sent = request.headers.get("x-request-id") ?? "";
   const requestId = isUuid(sent) ? sent : newId();
-  return runWithContext({ requestId, route: ROUTE, method: "POST" }, () =>
+  return runWithContext({ requestId, route: CLIENT_ERRORS_PATH, method: "POST" }, () =>
     handleClientError(request, {
       logger: frontendLogger(),
       mapsDir: join(process.cwd(), SOURCE_MAPS_DIR),

@@ -8,7 +8,7 @@ import {
   MAX_MESSAGE_CHARS,
   MAX_STACK_CHARS,
 } from "./report-limits";
-import { oneLine, scrubText } from "./scrub";
+import { SCRUB_MARGIN, scrubLine, scrubText } from "./scrub";
 
 export interface ReportFields {
   err: Error & { at?: string };
@@ -101,11 +101,12 @@ function namedError(
 }
 
 async function logReport(report: Report, deps: ClientErrorDeps): Promise<void> {
-  const rawStack = report.stack?.slice(0, MAX_STACK_CHARS);
+  // The margin keeps an email that crosses the stack limit whole until it is scrubbed.
+  const rawStack = report.stack?.slice(0, MAX_STACK_CHARS + SCRUB_MARGIN);
   const mapped = rawStack === undefined ? undefined : await mapStack(rawStack, deps.mapsDir);
   const stack = mapped && scrubText(mapped.stack, MAX_STACK_CHARS);
-  const message = scrubText(oneLine(report.message), MAX_MESSAGE_CHARS);
-  const digest = report.digest && scrubText(oneLine(report.digest), MAX_DIGEST_CHARS);
+  const message = scrubLine(report.message, MAX_MESSAGE_CHARS);
+  const digest = report.digest && scrubLine(report.digest, MAX_DIGEST_CHARS);
   deps.logger.error(
     { err: namedError(stack, message, mapped?.at), ...(digest ? { digest } : {}) },
     "client error",

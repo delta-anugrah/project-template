@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { MAX_BODY_BYTES } from "./report-limits";
+import { MAX_BODY_BYTES, MAX_STACK_CHARS } from "./report-limits";
 import type { Limiter } from "./rate-limit";
 import { handleClientError, type ReportFields, type ReportLogger } from "./report-server";
 
@@ -62,6 +62,12 @@ describe("handleClientError", () => {
     await run(post(JSON.stringify({ message: "me@mail.example.test 123456789012", stack })));
     const text = `${logged[0]?.err.message}\n${logged[0]?.err.stack}`;
     expect(text).not.toMatch(/mail\.example\.test|123456789012/);
+  });
+
+  it("scrubs an email that crosses the stack limit", async () => {
+    const stack = `${"x".repeat(MAX_STACK_CHARS - 5)}ana@mail.example.test`;
+    await run(post(JSON.stringify({ message: "m", stack })));
+    expect(logged[0]?.err.stack).not.toContain("ana");
   });
 
   it("keeps the raw stack and sets no at when a path climbs out of the maps directory", async () => {

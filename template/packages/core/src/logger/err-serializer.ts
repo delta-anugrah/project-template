@@ -30,7 +30,7 @@ function firstAppFrame(stack: string, repoRoot: string): string | undefined {
 
 /** An error may carry its own `at` (even an undefined one) when its stack is not a Node stack, as a browser report's is. */
 function atOf(err: object, stack: unknown, repoRoot: string): unknown {
-  if ("at" in err) return err.at;
+  if (Object.hasOwn(err, "at")) return (err as { at?: unknown }).at;
   return typeof stack === "string" ? firstAppFrame(stack, repoRoot) : undefined;
 }
 

@@ -3,6 +3,7 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import { SourceMap, type SourceMapPayload } from "node:module";
 import { resolve, sep } from "node:path";
+import { createByteLru } from "./byte-lru";
 
 export interface MappedStack {
   stack: string;
@@ -18,8 +19,9 @@ interface MappedFrame {
 const CHUNK_FRAME =
   /(?:https?:\/\/[^\s()@/]*)?\/_next\/static\/(?<rel>[^\s()?#:]+\.js)(?:[?#][^\s():]*)?:(?<line>\d+):(?<column>\d+)/;
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\/\/?/i;
-const MAX_CACHED_MAPS = 64;
-const cache = new Map<string, SourceMap>();
+const MAX_MAPPED_LINES = 50;
+const MAX_CACHED_MAP_BYTES = 33_554_432;
+const cache = createByteLru<SourceMap>(MAX_CACHED_MAP_BYTES);
 
 function mapFile(mapsDir: string, rel: string): string | undefined {
   let decoded: string;
@@ -33,14 +35,6 @@ function mapFile(mapsDir: string, rel: string): string | undefined {
   return file.startsWith(`${root}${sep}`) ? file : undefined;
 }
 
-function remember(file: string, map: SourceMap): void {
-  if (cache.size >= MAX_CACHED_MAPS) {
-    const oldest = cache.keys().next();
-    if (!oldest.done) cache.delete(oldest.value);
-  }
-  cache.set(file, map);
-}
-
 async function loadMap(mapsDir: string, rel: string): Promise<SourceMap | undefined> {
   const file = mapFile(mapsDir, rel);
   if (!file) return undefined;
@@ -50,7 +44,7 @@ async function loadMap(mapsDir: string, rel: string): Promise<SourceMap | undefi
     // The path is checked to stay inside the maps folder, so Turbopack must not trace the project for it.
     const text = await readFile(/* turbopackIgnore: true */ file, "utf8");
     const map = new SourceMap(JSON.parse(text) as SourceMapPayload);
-    remember(file, map);
+    cache.set(file, map, Buffer.byteLength(text));
     return map;
   } catch {
     return undefined;
@@ -88,10 +82,12 @@ async function mapFrame(text: string, mapsDir: string): Promise<MappedFrame> {
   return { text: mapped, location: place };
 }
 
-/** Rewrites the frames of a browser stack to source files using the private maps; frames without a map stay as they were. */
+/** Rewrites the first 50 lines of a browser stack to source files using the private maps; other lines stay as they were. */
 export async function mapStack(stack: string, mapsDir: string): Promise<MappedStack> {
   const frames: MappedFrame[] = [];
-  for (const line of stack.split("\n")) frames.push(await mapFrame(line, mapsDir));
+  for (const [index, line] of stack.split("\n").entries()) {
+    frames.push(index < MAX_MAPPED_LINES ? await mapFrame(line, mapsDir) : { text: line });
+  }
   const at = frames.find(
     (frame) => frame.location && !frame.location.includes("node_modules"),
   )?.location;

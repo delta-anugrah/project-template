@@ -1,6 +1,6 @@
 // managed by project-template: change it upstream
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig } from "./load.js";
+import { ConfigError, loadConfig, loadLoggerConfig } from "./load.js";
 import { PROJECT } from "./project.js";
 import { projectEnvSchema } from "./project-schema.js";
 import { coreEnvSchema } from "./schema.js";
@@ -108,6 +108,30 @@ describe("loadConfig", () => {
     }
   });
 {%- endif %}
+});
+
+describe("loadLoggerConfig", () => {
+  it("needs only the base keys, never database or api settings", () => {
+    expect(
+      loadLoggerConfig({ APP_ENV: "staging", APP_VERSION: "1.2.3", GIT_SHA: "abcdef0123456" }),
+    ).toEqual({
+      project: PROJECT,
+      APP_ENV: "staging",
+      LOG_LEVEL: "info",
+      release: "1.2.3+abcdef0",
+    });
+  });
+  it("lists a missing or bad base key without values", () => {
+    expect(() => loadLoggerConfig({})).toThrow(ConfigError);
+    expect.assertions(4);
+    try {
+      loadLoggerConfig({ APP_ENV: "local", LOG_LEVEL: SECRET });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).keys).toEqual(["LOG_LEVEL"]);
+      expect((error as ConfigError).message).not.toContain(SECRET);
+    }
+  });
 });
 
 describe("project env keys", () => {

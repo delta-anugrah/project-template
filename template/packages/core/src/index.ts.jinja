@@ -2,7 +2,14 @@
 export type { Clock } from "./clock.js";
 export { fixedClock, systemClock } from "./clock.js";
 export type { AppConfig } from "./config/load.js";
-export { ConfigError, envSchema, loadConfig, loadProcessConfig } from "./config/load.js";
+export {
+  ConfigError,
+  envSchema,
+  loadConfig,
+  loadLoggerConfig,
+  loadProcessConfig,
+  loadProcessLoggerConfig,
+} from "./config/load.js";
 export { PROJECT } from "./config/project.js";
 export type { RequestContext } from "./context.js";
 export { currentContext, requestContext, runWithContext } from "./context.js";

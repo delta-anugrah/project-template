@@ -4,7 +4,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] P4 Worker, web, e2e (`v0.4.0`), including the frontend error reporter with server-side source maps; tasks 1 to 3 done on `feat/plan-4-worker-web-e2e`, task 4 next
+- [ ] P4 Worker, web, e2e (`v0.4.0`), including the frontend error reporter with server-side source maps; tasks 1 to 5 done on `feat/plan-4-worker-web-e2e`, task 6 (Playwright e2e) next
 
 ## Next
 
@@ -15,7 +15,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 - [ ] P3 (owner decision): `remove-example` leaves the template-owned `docs/CODING-STANDARD.md` and `.claude/rules/api.md` citing orders files, and `copier update` brings them back together with the skill itself and its lines in `CLAUDE.md` and `.claude/README.md`; decide an upstream fix (for example a copier answer that drops the example and its citations)
 - [ ] Unplanned enforcers marked `(planned)` in the generated `docs/CODING-STANDARD.md`: SEC-3 raw-SQL lint ban, SEC-6 webhook example and tests, DATA-3 route policy requiring `Idempotency-Key`, DATA-4 float-money lint, EFF-1 N+1 integration test; assign each to a plan (this line names no plan yet)
 - [ ] P3/P5: more `bash_guard` gaps: interpreter reads (`python3 -c 'open(".env")'`, `node -e 'readFileSync(".env")'`) and `git show HEAD:.env` / `git show :.env` are allowed
-- [ ] P5: the web Dockerfile and deploy must ship `apps/web/.sourcemaps/` (private, never served) next to the build, and the reporter needs `APP_ENV` in the runtime env
+- [ ] P5: the web Dockerfile and deploy must ship the private source-maps folder `apps/web/.sourcemaps` (never served) next to the build, build `packages/core` before `next build`, and set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; without a valid env it logs with defaults and a warning)
 
 ### Plan 3 deferred minors
 

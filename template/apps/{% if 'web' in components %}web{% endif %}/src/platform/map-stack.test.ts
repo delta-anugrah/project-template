@@ -2,8 +2,15 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import type * as FsPromises from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mapStack } from "./map-stack";
+
+vi.mock("node:fs/promises", async (importActual) => {
+  const actual = await importActual<typeof FsPromises>();
+  return { ...actual, readFile: vi.fn(actual.readFile) };
+});
 
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const SOURCE = "turbopack:///[project]/apps/web/src/app/page.tsx";
@@ -43,6 +50,7 @@ const frame = (path: string, line = 1, column = 100) =>
 let mapsDir = "";
 beforeEach(() => {
   const base = mkdtempSync(join(tmpdir(), "maps-"));
+  vi.mocked(readFile).mockClear();
   mapsDir = join(base, "maps");
   mkdirSync(mapsDir);
 });
@@ -82,6 +90,24 @@ describe("mapStack", () => {
     writeFileSync(join(mapsDir, "..", "outside.js.map"), mapJson(SOURCE));
     const stack = ["Error: x", frame("../outside.js"), frame("%2e%2e/outside.js")].join("\n");
     expect(await mapStack(stack, mapsDir)).toEqual({ stack });
+  });
+
+  it("reads at most 50 maps for a stack of many frames and leaves the rest raw", async () => {
+    const count = 120;
+    const frames = Array.from({ length: count }, (_, i) => frame(`chunks/c${i}.js`));
+    for (let i = 0; i < count; i += 1) writeMap(mapsDir, `c${i}`);
+    const mapped = await mapStack(["Error: x", ...frames].join("\n"), mapsDir);
+    expect(vi.mocked(readFile).mock.calls.length).toBeLessThanOrEqual(50);
+    const lines = mapped.stack.split("\n");
+    expect(lines[10]).toContain("apps/web/src/app/page.tsx:42:7");
+    expect(lines[100]).toBe(frames[99]);
+  });
+
+  it("reads a map once however many frames use it", async () => {
+    writeMap(mapsDir, "abc");
+    const frames = Array.from({ length: 30 }, () => frame("chunks/abc.js"));
+    await mapStack(["Error: x", ...frames].join("\n"), mapsDir);
+    expect(vi.mocked(readFile)).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the raw stack when the map file is not valid", async () => {

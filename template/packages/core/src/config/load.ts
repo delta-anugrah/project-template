@@ -1,8 +1,9 @@
 // managed by project-template: change it upstream
 import { z } from "zod";
+import type { LoggerConfig } from "../logger/logger.js";
 import { PROJECT } from "./project.js";
 import { projectEnvSchema } from "./project-schema.js";
-import { coreEnvSchema } from "./schema.js";
+import { baseSchema, coreEnvSchema } from "./schema.js";
 
 // Core keys come last, so a project key can never weaken a core one.
 export const envSchema = z.object({ ...projectEnvSchema.shape, ...coreEnvSchema.shape });
@@ -40,21 +41,34 @@ function unsafeKeys(parsed: ParsedEnv): string[] {
     .map(([key]) => key);
 }
 
+function badKeys(error: z.ZodError): string[] {
+  return [...new Set(error.issues.map((issue) => String(issue.path[0])))];
+}
+
+function releaseOf({ APP_VERSION, GIT_SHA }: { APP_VERSION: string; GIT_SHA: string }): string {
+  return `${APP_VERSION}+${GIT_SHA.slice(0, SHORT_SHA_LENGTH)}`;
+}
+
 export function loadConfig(env: Env): AppConfig {
   const result = envSchema.safeParse(env);
-  if (!result.success) {
-    throw new ConfigError([...new Set(result.error.issues.map((issue) => String(issue.path[0])))]);
-  }
+  if (!result.success) throw new ConfigError(badKeys(result.error));
   const unsafe = unsafeKeys(result.data);
   if (unsafe.length > 0) throw new ConfigError(unsafe);
-  const { APP_VERSION, GIT_SHA } = result.data;
-  return {
-    ...result.data,
-    project: PROJECT,
-    release: `${APP_VERSION}+${GIT_SHA.slice(0, SHORT_SHA_LENGTH)}`,
-  };
+  return { ...result.data, project: PROJECT, release: releaseOf(result.data) };
+}
+
+/** Only what the logger needs, so a process without database or api settings (the web app) can still log. */
+export function loadLoggerConfig(env: Env): LoggerConfig {
+  const result = baseSchema.safeParse(env);
+  if (!result.success) throw new ConfigError(badKeys(result.error));
+  const { APP_ENV, LOG_LEVEL } = result.data;
+  return { project: PROJECT, APP_ENV, LOG_LEVEL, release: releaseOf(result.data) };
 }
 
 export function loadProcessConfig(): AppConfig {
   return loadConfig(process.env);
+}
+
+export function loadProcessLoggerConfig(): LoggerConfig {
+  return loadLoggerConfig(process.env);
 }

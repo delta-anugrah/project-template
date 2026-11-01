@@ -1,6 +1,6 @@
 // managed by project-template: change it upstream
 import { describe, expect, it } from "vitest";
-import { oneLine, scrubText } from "./scrub";
+import { EMAIL_PATTERN, oneLine, scrubLine, scrubText } from "./scrub";
 
 describe("scrubText", () => {
   it("scrubs emails and long digit runs", () => {
@@ -14,6 +14,47 @@ describe("scrubText", () => {
 
   it("cuts text to the limit", () => {
     expect(scrubText("abcdef", 3)).toBe("abc");
+  });
+
+  it("leaves stack frames alone: fn@url, fn@path:line:col and pkg@1.2.3 paths", () => {
+    const frames = [
+      "run@http://web.test/_next/static/chunks/abc.js:1:100",
+      "run@apps/web/src/app/page.tsx:42:7",
+      "at run (node_modules/.pnpm/next@16.4.3_react@19.3.1/node_modules/next/dist/x.js:1:2)",
+      "at render (node_modules/react-dom@19.3.1/index.js:3:4)",
+    ].join("\n");
+    expect(scrubText(frames)).toBe(frames);
+  });
+
+  it("still scrubs real emails, also inside a sentence", () => {
+    expect(scrubText("write to me@x.test, or Ana.B+tag@mail.example.co.id.")).toBe(
+      "write to [email], or [email].",
+    );
+  });
+
+  it("scrubs an email or a digit run that crosses the cut", () => {
+    const email = scrubText(`${"x".repeat(10)} ana@mail.example.test`, 15);
+    expect(email).not.toContain("ana");
+    const digits = scrubText(`${"x".repeat(10)} 1234567890123456`, 15);
+    expect(digits).not.toMatch(/\d{3}/);
+  });
+
+  it("has no unbounded repeat after a group or a class in the email pattern", () => {
+    expect(EMAIL_PATTERN.source).not.toMatch(/[\])][*+]/);
+  });
+
+  it("handles pathological input of the largest size", () => {
+    const size = 16_384;
+    for (const unit of ["a", "a.", "a@", "a@a.", "1", "@", ".a@"]) {
+      const text = unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
+      expect(scrubText(text).length).toBeLessThanOrEqual(size);
+    }
+  });
+});
+
+describe("scrubLine", () => {
+  it("bounds, escapes and scrubs one field", () => {
+    expect(scrubLine("me@x.test\nline two", 12)).toBe("[email]\\nlin");
   });
 });
 

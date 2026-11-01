@@ -17,6 +17,7 @@ REPORT_SERVER = (
     f"{PLATFORM}/map-stack.ts",
     f"{PLATFORM}/rate-limit.ts",
     f"{PLATFORM}/scrub.ts",
+    f"{PLATFORM}/byte-lru.ts",
     f"{PLATFORM}/source-map-guard.ts",
 )
 # The browser reporter and its limits run in the browser, so they must not import server-only.
@@ -354,7 +355,10 @@ def test_web_typecheck_and_tests_are_wired(render):
     assert 'unitProject("web", "apps/web"' in vitest
     _, package = web_package(project)
     assert package["scripts"]["build"] == (
-        "next build && node scripts/move-source-maps.mjs"
+        "tsc -b ../../packages/core && next build && node scripts/move-source-maps.mjs"
+    )
+    assert package["scripts"]["dev"] == (
+        "tsc -b ../../packages/core && next dev --port 3001"
     )
     assert package["scripts"]["typecheck"] == "next typegen && tsc --noEmit"
 
@@ -466,6 +470,7 @@ def test_proxy_answers_404_for_source_maps(render):
     proxy = (project / WEB / "src/proxy.ts").read_text()
     assert "isSourceMapPath(request.nextUrl.pathname)" in proxy
     assert '"/(.*)\\\\.map"' in proxy
+    assert "favicon.ico|client-errors$" in proxy
     guard = (project / PLATFORM / "source-map-guard.test.ts").read_text()
     assert 'it("matches any path that ends in .map"' in guard
 
@@ -474,7 +479,8 @@ def test_client_error_reporter_is_wired(render):
     project = render(answers_set="web-only")
     route = (project / WEB / "src/app/client-errors/route.ts").read_text()
     assert "export function POST(" in route
-    assert 'source: "frontend"' in route and "loadProcessConfig()" in route
+    assert 'source: "frontend"' in route and "loadProcessLoggerConfig()" in route
+    assert "loadProcessConfig" not in route
     assert "@demo-shop/core" in route
     server = (project / PLATFORM / "report-server.ts").read_text()
     assert "export async function handleClientError(" in server
@@ -524,6 +530,26 @@ def test_web_make_targets_prepare_the_reporter(render):
     dev = make(project, "-n", "web-dev").stdout
     assert 'APP_ENV="${APP_ENV:-local}" pnpm --dir apps/web run dev' in dev
     build = make(project, "-n", "web-build").stdout
-    assert build.index("tsc -b packages/core") < build.index(
-        "pnpm --dir apps/web run build"
-    )
+    assert "pnpm --dir apps/web run build" in build
+
+
+def test_web_dev_and_build_compile_core_first(render):
+    _, package = web_package(render(answers_set="web-only"))
+    for name in ("dev", "build"):
+        assert package["scripts"][name].startswith(
+            "tsc -b ../../packages/core && next "
+        )
+
+
+@pytest.mark.parametrize("answers_set", ["web-only", "full"])
+def test_reporter_route_logs_with_only_the_logger_keys(render, answers_set):
+    project = render(answers_set=answers_set)
+    tests = (project / WEB / "src/app/client-errors/route.test.ts").read_text()
+    for title in (
+        "logs a report when only APP_ENV is set, with no database settings",
+        "still logs the report, plus a warning, when the env is invalid",
+    ):
+        assert f'it("{title}"' in tests, title
+    config = (project / "packages/core/src/config/load.ts").read_text()
+    assert "export function loadLoggerConfig(" in config
+    assert "baseSchema.safeParse(env)" in config
