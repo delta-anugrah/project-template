@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { systemClock, withTransaction, type Clock, type DB } from "@{{ project_slug }}/core";
 import { CompiledQuery, sql, type Kysely, type Transaction } from "kysely";
 import type { Db, SendOptions } from "pg-boss";
+import { BOSS_SCHEMA } from "./boss.js";
 import { toEnvelope } from "./run-job.js";
 
 export const DEFAULT_BATCH_SIZE = 100;
@@ -17,7 +18,9 @@ export type RelayDeps = {
   boss: RelayBoss;
   clock: Clock;
   batchSize: number;
-  logger: { error(obj: object, msg: string): void };
+  logger: { error(obj: object, msg: string): void; warn(obj: object, msg: string): void };
+  /** Types already warned about; the relay loop keeps one so a type is reported once per process. */
+  warnedTypes?: Set<string>;
 };
 
 export type OutboxRelay = { stop(): Promise<void> };
@@ -34,17 +37,41 @@ function joinTransaction(trx: Transaction<DB>): Db {
   };
 }
 
+const QUEUE_EXISTS = sql<boolean>`exists (select 1 from ${sql.id(BOSS_SCHEMA, "queue")} q where q.name = outbox.type)`;
+const QUEUE_MISSING = sql<boolean>`not ${QUEUE_EXISTS}`;
+
+/** Only events whose queue exists: an event waits, unlocked and unlogged, until a job with that queue name is registered. */
 function lockUnpublished(trx: Transaction<DB>, batchSize: number): Promise<OutboxRow[]> {
   return trx
     .selectFrom("outbox")
     .select(["id", "type", "payload", "request_id"])
     .where("published_at", "is", null)
+    .where(QUEUE_EXISTS)
     .orderBy("created_at")
     .orderBy("id")
     .limit(batchSize)
     .forUpdate()
     .skipLocked()
     .execute();
+}
+
+/** One warning per type that has waiting events but no queue; a type that gets its queue can be warned about again later. */
+async function warnUnroutable(deps: RelayDeps): Promise<void> {
+  const warned = deps.warnedTypes ?? new Set<string>();
+  const rows = await deps.db
+    .selectFrom("outbox")
+    .select("type")
+    .distinct()
+    .where("published_at", "is", null)
+    .where(QUEUE_MISSING)
+    .execute();
+  const waiting = new Set(rows.map((row) => row.type));
+  for (const type of warned) if (!waiting.has(type)) warned.delete(type);
+  for (const type of waiting) {
+    if (warned.has(type)) continue;
+    warned.add(type);
+    deps.logger.warn({ type }, "outbox event has no queue");
+  }
 }
 
 /** The event ID is the job ID, so a second send of the same row is ignored by pg-boss and consumers see one job. */
@@ -67,10 +94,10 @@ async function publishRow(deps: RelayDeps, trx: Transaction<DB>, row: OutboxRow)
   }
 }
 
-/** Sends the oldest unpublished rows as jobs on the queue named by the event type; a row that cannot be sent is logged and stays unpublished. */
+/** Sends the oldest unpublished rows whose queue exists as jobs on that queue; a failed send is logged and the row stays unpublished. */
 export async function relayOutboxBatch(deps: RelayDeps): Promise<number> {
   const { db, clock, batchSize } = deps;
-  return withTransaction(db, async (trx) => {
+  const count = await withTransaction(db, async (trx) => {
     const published: string[] = [];
     for (const row of await lockUnpublished(trx, batchSize)) {
       if (await publishRow(deps, trx, row)) published.push(row.id);
@@ -84,6 +111,8 @@ export async function relayOutboxBatch(deps: RelayDeps): Promise<number> {
     }
     return published.length;
   });
+  await warnUnroutable(deps);
+  return count;
 }
 
 export type OutboxRelayDeps = Omit<RelayDeps, "clock" | "batchSize"> & {
@@ -113,6 +142,7 @@ async function pause(intervalMs: number, signal: AbortSignal): Promise<void> {
 export function startOutboxRelay(deps: OutboxRelayDeps): OutboxRelay {
   const batchDeps = {
     ...deps,
+    warnedTypes: deps.warnedTypes ?? new Set<string>(),
     clock: deps.clock ?? systemClock,
     batchSize: deps.batchSize ?? DEFAULT_BATCH_SIZE,
   };

@@ -127,6 +127,6 @@ Rules for the report:
 - API: `docs/api.md`; `apps/api` (Fastify), `packages/contracts` (zod schemas)
 {%- endif %}
 {%- if 'worker' in components %}
-- Worker: `apps/worker` (pg-boss); add jobs in `apps/worker/src/main.ts` with `defineJob`; the outbox relay turns each `enqueueOutbox` event into a job on the queue named by its `type`; `apps/worker/src/runtime/**` is template-owned; `db/README.md` covers the queue schema
+- Worker: `apps/worker` (pg-boss); add jobs in `apps/worker/src/main.ts` with `defineJob`; the outbox relay turns each `enqueueOutbox` event into a job on the queue named by its `type` and holds an event until a job with that queue name exists; `apps/worker/src/runtime/**` is template-owned; `db/README.md` covers the queue schema
 {%- endif %}
 - The Claude layer, explained for humans: `.claude/README.md`

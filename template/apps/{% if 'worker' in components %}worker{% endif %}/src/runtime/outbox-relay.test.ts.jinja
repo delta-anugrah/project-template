@@ -17,7 +17,7 @@ describe("startOutboxRelay", () => {
       db,
       boss: { send: () => Promise.resolve(null) },
       clock: fixedClock("2026-11-01T00:00:00Z"),
-      logger: { error: (obj, msg) => void lines.push({ obj, msg }) },
+      logger: { error: (obj, msg) => void lines.push({ obj, msg }), warn: () => undefined },
       intervalMs: 5,
     });
     await expect.poll(() => lines.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
@@ -36,7 +36,7 @@ describe("startOutboxRelay", () => {
     const relay = startOutboxRelay({
       db,
       boss: { send: () => Promise.resolve(null) },
-      logger: { error: () => undefined },
+      logger: { error: () => undefined, warn: () => undefined },
       intervalMs: 60_000,
     });
     await relay.stop();

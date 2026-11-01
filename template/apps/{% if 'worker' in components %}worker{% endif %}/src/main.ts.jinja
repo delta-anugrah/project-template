@@ -15,7 +15,7 @@ const db = createDatabase(config.DATABASE_URL, {
 });
 const boss = createBoss(config);
 const worker = await startWorker({ boss, db, logger, jobs });
-// Every outbox event type needs a job with the same queue name, or the relay logs the event and keeps it.
+// Every outbox event type needs a job with the same queue name, or the event waits (one warning) until it does.
 const relay = startOutboxRelay({ boss, db, logger });
 installShutdown(process, { relay, worker, db, logger, exit: (code) => process.exit(code) });
 logger.info({ queues: jobs.map((job) => job.queue) }, "worker started");

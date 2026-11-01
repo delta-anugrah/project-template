@@ -253,6 +253,9 @@ def test_relay_publishes_inside_one_locked_transaction_with_the_request_id(rende
         "toEnvelope(row.payload, row.request_id)",
         "published_at: clock.now()",
         '"outbox event not published"',
+        '"outbox event has no queue"',
+        "QUEUE_EXISTS",
+        'sql.id(BOSS_SCHEMA, "queue")',
         "DEFAULT_BATCH_SIZE = 100",
         "DEFAULT_INTERVAL_MS = 1000",
     ):
