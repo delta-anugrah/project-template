@@ -12,6 +12,8 @@ on:
       - "apps/web/**"
       - "e2e/**"
       - "playwright.config.ts"
+      - "packages/core/**"
+      - "pnpm-lock.yaml"
 
 permissions: {}
 

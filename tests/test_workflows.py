@@ -88,6 +88,8 @@ def test_e2e_job_triggers(render):
         "apps/web/**",
         "e2e/**",
         "playwright.config.ts",
+        "packages/core/**",
+        "pnpm-lock.yaml",
     ]
     assert workflow["permissions"] == {}
     assert workflow["concurrency"]["group"] == (
