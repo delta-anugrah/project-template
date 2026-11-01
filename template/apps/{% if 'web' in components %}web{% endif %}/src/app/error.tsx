@@ -2,7 +2,7 @@
 
 import { ErrorNotice } from "@/components/error-notice";
 import { ReportedError } from "@/components/error-reporter";
-import { errorDigest } from "@/lib/error-digest";
+import { errorDigest } from "@/platform/error-digest";
 
 export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
   return (

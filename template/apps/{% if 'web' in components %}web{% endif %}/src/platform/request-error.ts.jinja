@@ -2,7 +2,7 @@
 import "server-only";
 import { runWithContext } from "@{{ project_slug }}/core";
 import type { Instrumentation } from "next";
-import { errorDigest } from "../lib/error-digest";
+import { errorDigest } from "./error-digest";
 import { frontendLogger, requestIdFrom } from "./frontend-log";
 
 export interface RequestErrorLogger {

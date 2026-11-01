@@ -6,7 +6,7 @@ import { ErrorNotice } from "@/components/error-notice";
 import { ErrorReporter, ReportedError } from "@/components/error-reporter";
 import { DEFAULT_LOCALE } from "@/i18n/default-locale";
 import { MESSAGES } from "@/i18n/messages";
-import { errorDigest } from "@/lib/error-digest";
+import { errorDigest } from "@/platform/error-digest";
 
 export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
   // This page replaces the root layout, so it brings its own provider and the default locale's messages.

@@ -24,11 +24,16 @@ REPORT_SERVER = (
     f"{PLATFORM}/source-map-guard.ts",
 )
 # The browser reporter and its limits run in the browser, so they must not import server-only.
-BROWSER_MODULES = ("report-client.ts", "report-limits.ts", "test-switches.ts")
+BROWSER_MODULES = (
+    "report-client.ts",
+    "report-limits.ts",
+    "test-switches.ts",
+    "error-digest.ts",
+)
 ERROR_UI = (
     *ERROR_PAGES,
     f"{WEB}/src/components/error-notice.tsx",
-    f"{WEB}/src/lib/error-digest.ts",
+    f"{PLATFORM}/error-digest.ts",
 )
 TRANSLATED_UI = (
     f"{WEB}/src/app/page.tsx",
@@ -798,3 +803,16 @@ def test_vitest_has_no_web_guard_without_the_web(render):
     vitest = (render(answers_set="api-only") / "vitest.config.ts").read_text()
     assert vitest.startswith('import { defineConfig } from "vitest/config";')
     assert "globSync" not in vitest
+
+
+def test_platform_never_imports_project_owned_lib(render):
+    project = render(answers_set="full")
+    platform = sorted((project / PLATFORM).rglob("*.ts"))
+    assert (project / PLATFORM / "error-digest.ts").exists()
+    assert not (project / WEB / "src/lib/error-digest.ts").exists()
+    lib_import = re.compile(r"""from\s+["'](?:\.\./lib/|@/lib/)""")
+    for path in platform:
+        assert not lib_import.search(path.read_text()), path
+    for page in ERROR_PAGES:
+        text = (project / page).read_text()
+        assert 'import { errorDigest } from "@/platform/error-digest";' in text, page

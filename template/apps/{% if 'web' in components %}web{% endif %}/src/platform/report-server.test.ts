@@ -116,6 +116,17 @@ describe("handleClientError", () => {
     expect((await run(post(body, from("203.0.113.9")), perClient, total)).status).toBe(429);
   });
 
+  it("charges the global cap neither for a too large nor for a bad report", async () => {
+    let charged = 0;
+    const total: Limiter = { allow: () => ((charged += 1), true) };
+    const tooBig = JSON.stringify({ message: "x".repeat(MAX_BODY_BYTES) });
+    expect((await run(post(tooBig), open, total)).status).toBe(413);
+    expect((await run(post("{bad"), open, total)).status).toBe(400);
+    expect(charged).toBe(0);
+    expect((await run(post(JSON.stringify({ message: "m" })), open, total)).status).toBe(204);
+    expect(charged).toBe(1);
+  });
+
   it("falls back to FrontendError when the stack names no usable type", async () => {
     await run(post(JSON.stringify({ message: "m", stack: "run@http://web.test/a.js:1:1" })));
     await run(post(JSON.stringify({ message: "m" })));

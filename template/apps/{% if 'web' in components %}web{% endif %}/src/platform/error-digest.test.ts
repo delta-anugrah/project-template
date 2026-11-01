@@ -1,3 +1,4 @@
+// managed by project-template: change it upstream
 import { describe, expect, it } from "vitest";
 import { errorDigest } from "./error-digest";
 
