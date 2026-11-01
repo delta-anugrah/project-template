@@ -9,12 +9,12 @@ from conftest import (
     git,
     init_repo,
     load_answers,
+    make,
     run,
     tagged_template_repo,
     update_after_edits,
 )
 
-OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
 LOAD_SCRIPTS = ("health", "orders")
 K6_IMAGE = re.compile(r"grafana/k6:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}")
 STAGING = "https://staging.example.test"
@@ -25,33 +25,58 @@ EXTENSION_FILES = (
 FULL_COMPONENTS = {"components": ["web", "api", "worker"], "database": "postgres"}
 
 
-def make(project, *args):
-    env = {k: v for k, v in os.environ.items() if k not in OUTER_MAKE_VARS}
-    return run(["make", "--no-print-directory", *args], cwd=project, env=env)
+FAKE_DOCKER = '#!/bin/sh\necho "docker $* BASE_URL=$BASE_URL RATE=$RATE"\n'
+
+
+def load(project, *args, base_url_env=None):
+    """Runs make load with a fake docker that prints what k6 would get; BASE_URL comes only from base_url_env."""
+    bin_dir = project / ".fake-bin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "docker").write_text(FAKE_DOCKER)
+    (bin_dir / "docker").chmod(0o755)
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    if base_url_env:
+        env["BASE_URL"] = base_url_env
+    return make(project, "load", *args, extra_env=env, drop=("BASE_URL",))
 
 
 def test_load_refuses_without_base_url(render):
     project = render(answers_set="api-only")
-    result = make(project, "load", "SCRIPT=health")
+    result = load(project, "SCRIPT=health")
     assert result.returncode != 0
-    assert "BASE_URL" in result.stderr
+    assert "BASE_URL on the command line" in result.stderr
+    assert "docker" not in result.stdout
+
+
+def test_load_ignores_an_exported_base_url(render):
+    project = render(answers_set="api-only")
+    result = load(project, "SCRIPT=health", base_url_env=STAGING)
+    assert result.returncode != 0
+    assert "an exported BASE_URL is ignored" in result.stderr
     assert "docker" not in result.stdout
 
 
 def test_load_refuses_an_unknown_script(render):
     project = render(answers_set="api-only")
-    result = make(project, "load", "SCRIPT=nope", f"BASE_URL={STAGING}")
+    result = load(project, "SCRIPT=nope", f"BASE_URL={STAGING}")
     assert result.returncode != 0
     assert "tests/load/nope.js" in result.stderr
 
 
 def test_load_runs_the_pinned_k6_image_against_base_url(render):
     project = render(answers_set="api-only")
-    result = make(project, "-n", "load", "SCRIPT=orders", f"BASE_URL={STAGING}")
+    result = load(
+        project,
+        "SCRIPT=orders",
+        f"BASE_URL={STAGING}",
+        "RATE=3",
+        base_url_env="https://elsewhere.example.test",
+    )
     assert result.returncode == 0, result.stderr
     assert K6_IMAGE.search(result.stdout)
-    assert f'BASE_URL="{STAGING}"' in result.stdout
+    assert "-e BASE_URL -e RATE -e DURATION" in result.stdout
     assert "/scripts/orders.js" in result.stdout
+    assert f"BASE_URL={STAGING} RATE=3" in result.stdout
 
 
 def test_k6_scripts_have_thresholds(render):
@@ -66,6 +91,19 @@ def test_k6_scripts_have_thresholds(render):
     assert "__ENV.BASE_URL" in shared and "throw new Error" in shared
     assert not re.search(r"https?://(?!staging\.example\.com)", shared)
     assert "make load" in (project / "tests/load/README.md").read_text()
+
+
+def test_load_docs_are_mapped_and_removed_with_the_example(render):
+    project = render(answers_set="full")
+    docs_map = (project / "docs/DOCS-MAP.md").read_text()
+    row = next(line for line in docs_map.splitlines() if "`tests/load/**`" in line)
+    assert "`tests/load/README.md`" in row
+    assert "`tests/load/README.md`" in (project / "docs/api.md").read_text()
+    assert "COPIER_ARGS" in (project / "CONTRIBUTING.md").read_text()
+    skill = (project / ".claude/skills/remove-example/SKILL.md").read_text()
+    assert (
+        "`tests/load/orders.js`" in skill and "- e2e/orders.spec.ts (only when" in skill
+    )
 
 
 def test_load_scripts_lint_without_types(render):
@@ -129,7 +167,7 @@ def test_web_only_upgrades_to_full(tmp_path):
     configure = make(proj, "configure", f"COPIER_ARGS=--defaults --data-file {answers}")
     assert configure.returncode == 0, configure.stdout + configure.stderr
     assert no_rejects(proj) == []
-    markers = git(proj, "grep", "-n", "^<<<<<<< ")
+    markers = git(proj, "grep", "--untracked", "-n", "^<<<<<<< ")
     assert markers.stdout == "", markers.stdout
     assert (proj / "apps/api").is_dir() and (proj / "apps/worker").is_dir()
     setup = make(proj, "setup")

@@ -1,12 +1,10 @@
 import fnmatch
 import json
-import os
 
 import pytest
 import yaml
-from conftest import ROOT, git, run
+from conftest import ROOT, git, make
 
-OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
 OPENAPI = "packages/contracts/openapi.json"
 API_TYPES = "packages/contracts/src/api-types.gen.ts"
 COLLECTION = "postman/collections/demo-shop"
@@ -31,11 +29,6 @@ API_DOCS_PATHS = (
 )
 COVERAGE_GLOBS = ("packages/core/src/**", "apps/*/src/modules/**/*.service.ts")
 FILE_GUARD_GENERATED = ("postman/collections/**", "**/openapi.json", "**/*.gen.ts")
-
-
-def make(project, *args):
-    env = {k: v for k, v in os.environ.items() if k not in OUTER_MAKE_VARS}
-    return run(["make", "--no-print-directory", *args], cwd=project, env=env)
 
 
 def load(path):

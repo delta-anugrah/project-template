@@ -1,10 +1,8 @@
 import json
-import os
 import re
 
-from conftest import run
+from conftest import make
 
-OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
 HEADER = "// managed by project-template: change it upstream"
 EXACT = re.compile(r"^\d+\.\d+\.\d+$")
 ORDERS = "apps/api/src/modules/orders"
@@ -70,11 +68,6 @@ PROJECT_OWNED_API = (
     "apps/api/src/route-allowlist.ts",
     *(f"{ORDERS}/{name}" for name in ORDERS_FILES),
 )
-
-
-def make(project, *args):
-    env = {k: v for k, v in os.environ.items() if k not in OUTER_MAKE_VARS}
-    return run(["make", "--no-print-directory", *args], cwd=project, env=env)
 
 
 def test_api_files_only_with_api(render):
@@ -196,7 +189,9 @@ def test_dev_target_starts_db_then_api_in_watch_mode(render):
     project = render(answers_set="full")
     mk = (project / "make/api.mk").read_text()
     assert mk.startswith("# managed by project-template: change it upstream")
-    assert re.search(r"^\.PHONY: api-dev api-docs check-api-docs$", mk, re.MULTILINE)
+    assert re.search(
+        r"^\.PHONY: api-dev api-docs check-api-docs load$", mk, re.MULTILINE
+    )
     assert re.search(r"^api-dev: db-up ## ", mk, re.MULTILINE)
     assert "DEV_TARGETS += api-dev" in mk
     help_text = make(project, "help").stdout

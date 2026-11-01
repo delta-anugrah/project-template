@@ -17,6 +17,6 @@ find . -name '*.rej' -not -path './node_modules/*'
 git grep -n '^<<<<<<< '
 ```
 
-4. Run `pnpm install --no-frozen-lockfile` (the template may have changed dependencies, and `make setup` refuses a stale pnpm lockfile), then `make check`. Fix what breaks.
+4. Run `pnpm install --no-frozen-lockfile` (the template may have changed dependencies, and `make setup` refuses a stale pnpm lockfile), then `make check`. Fix what breaks, and review the lockfile diff before you commit it.
 5. Read the template changelog entries between the two versions. Check that new answers and new files fit this project.
 6. Commit as `chore: update template to <version>`. Open the PR with the same title, using the `pre-pr` skill for the body. Ask the owner before pushing.

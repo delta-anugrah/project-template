@@ -1,3 +1,4 @@
+import os
 import pathlib
 import shutil
 import subprocess
@@ -24,6 +25,20 @@ def git(project, *args):
 def git_commit(project, message, allow_empty=False):
     cmd = ["commit", "-m", message] + (["--allow-empty"] if allow_empty else [])
     return git(project, *cmd)
+
+
+OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
+
+
+def make(project, *args, extra_env=None, drop=()):
+    """Runs make in a rendered project without the outer make's variables or the `drop` env vars."""
+    hidden = (*OUTER_MAKE_VARS, *drop)
+    env = {k: v for k, v in os.environ.items() if k not in hidden}
+    return run(
+        ["make", "--no-print-directory", *args],
+        cwd=project,
+        env={**env, **(extra_env or {})},
+    )
 
 
 TEMPLATE_COPY_IGNORE = (

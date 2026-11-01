@@ -30,8 +30,10 @@ check-api-docs: api-docs ## Fail if the committed OpenAPI, Postman or type files
 
 check: check-api-docs
 
-# BASE_URL has no default, so a run never hits a host by accident; host.docker.internal reaches a server on this machine.
+# BASE_URL counts only from the command line, so an exported shell value never picks the target silently.
+load: export BASE_URL := $(if $(filter command line,$(origin BASE_URL)),$(BASE_URL))
+# host.docker.internal reaches a server on this machine from inside the container.
 load: ## Run a k6 script against BASE_URL, for example make load SCRIPT=orders BASE_URL=https://staging.example.com (needs Docker)
-	@test -n "$(BASE_URL)" || { echo "make load: set BASE_URL, for example BASE_URL=https://staging.example.com (there is no default host)" >&2; exit 1; }
+	@test -n "$$BASE_URL" || { echo "make load: give BASE_URL on the command line, for example make load SCRIPT=health BASE_URL=https://staging.example.com (there is no default host, and an exported BASE_URL is ignored)" >&2; exit 1; }
 	@test -f "$(LOAD_DIR)/$(SCRIPT).js" || { echo "make load: no script $(LOAD_DIR)/$(SCRIPT).js; set SCRIPT to one of: $(LOAD_SCRIPTS)" >&2; exit 1; }
-	docker run --rm --add-host=host.docker.internal:host-gateway -v "$(CURDIR)/$(LOAD_DIR)":/scripts:ro -e BASE_URL="$(BASE_URL)" -e RATE -e DURATION $(K6) run /scripts/$(SCRIPT).js
+	docker run --rm --add-host=host.docker.internal:host-gateway -v "$(CURDIR)/$(LOAD_DIR)":/scripts:ro -e BASE_URL -e RATE -e DURATION $(K6) run /scripts/$(SCRIPT).js

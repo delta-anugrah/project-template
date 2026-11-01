@@ -14,7 +14,7 @@
 
 Every env var is listed in `.env.example` with a safe placeholder. Config is read and checked only in `packages/core/src/config/load.ts`, against the schema that file builds from `packages/core/src/config/schema.ts` (core keys) and `packages/core/src/config/project-schema.ts` (project keys); `make check` fails if the two lists differ. Add this project's own keys in `packages/core/src/config/project-schema.ts` and its own error codes in `packages/core/src/errors/project-codes.ts`: the rest of `packages/core` belongs to the template, and these two files survive `copier update`.{% if 'web' in components %} Each new error code also needs a message under `errors` in every `apps/web/messages/<locale>.json`.{% endif %}
 
-Run `make configure` to change your answers later, for example when you know the domains and the deploy server, or to add a component (web, api, worker): it then runs `pnpm install` so the pnpm lockfile picks up the new dependencies; commit both.
+Run `make configure` to change your answers later, for example when you know the domains and the deploy server, or to add a component (web, api, worker): it then runs `pnpm install` so the pnpm lockfile picks up the new dependencies; review that diff and commit both.
 {%- if database == 'postgres' %}
 
 ## Database
