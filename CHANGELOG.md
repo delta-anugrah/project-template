@@ -8,12 +8,14 @@
 - `make e2e`: Playwright on a production build, desktop and mobile, a page guard that blocks other origins and fails on console errors, axe on the key pages; the generated `e2e.yml` runs it nightly and on web PRs.
 - `tests/load/` k6 scripts and `make load` (with `api`), `make dev` starting every app (`api-dev`, `web-dev`), `make web-build`, and the web-only to full upgrade path tested in template CI.
 - Lint: literal JSX text in `apps/web` is an error (MAINT-1), as are `dangerouslySetInnerHTML`, skipped or focused e2e tests and fixed sleeps; web tests must be `.test.ts`.
+- Ownership: `.template-owned` lists the template-owned paths, and `file_guard` asks before Claude edits one of them. Projects add their own env keys in `packages/core/src/config/project-schema.ts` and error codes in `packages/core/src/errors/project-codes.ts`.
 - Template CI: the `worker-only` answer set and an `e2e` job join, and each integration test runs in exactly one matrix entry (`make test-integration ANSWERS=other` runs the tests no answer set selects).
 
 Upgrade notes:
 
 - Postgres projects run `make db-migrate && make db-types` after updating: the update adds the `dead_letter_jobs` migration, `make db-migrate` now also installs the pg-boss schema when the project has a worker, and `packages/core/src/db/schema.gen.ts` is skip-if-exists, so it must be regenerated.
 - `make configure` now runs `pnpm install --no-frozen-lockfile` after `copier update`, because new answers can add dependencies; commit the refreshed `pnpm-lock.yaml`.
+- `copier update` creates `project-schema.ts` and `project-codes.ts` when missing and never overwrites them afterwards; move any project env keys or error codes you added to template-owned core files into them.
 - New env key `NEXT_PUBLIC_API_URL` (web with api) in `.env.example`; set it for deployed web builds.
 
 ## v0.3.0 (2026-10-28)

@@ -13,7 +13,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - `make lint`: pass, 25 files already formatted.
 - `make test`: 335 passed, 18 deselected.
 - `make test-integration`: 18 passed, 335 deselected.
-- `make e2e` in rendered `web-only` and `full`: 20 and 26 passed (fix wave run).
+- `make e2e` in rendered `web-only` and `full`: 20 and 26 passed (run on b883fa4, after the digest move).
 
 **3. Needed from dev**
 - [ ] Approve pushing the branch, the PR (assignee `marcoabelz`, reviewer `supportusahaai`), the squash merge and the `v0.4.0` tag.

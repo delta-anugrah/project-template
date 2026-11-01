@@ -807,10 +807,14 @@ def test_vitest_has_no_web_guard_without_the_web(render):
 
 def test_platform_never_imports_project_owned_lib(render):
     project = render(answers_set="full")
-    platform = sorted((project / PLATFORM).rglob("*.ts"))
+    platform = sorted(
+        path
+        for path in (project / PLATFORM).rglob("*")
+        if path.suffix in {".ts", ".tsx", ".mjs"}
+    )
     assert (project / PLATFORM / "error-digest.ts").exists()
     assert not (project / WEB / "src/lib/error-digest.ts").exists()
-    lib_import = re.compile(r"""from\s+["'](?:\.\./lib/|@/lib/)""")
+    lib_import = re.compile(r"""["'](?:(?:\.\./)+|@/)lib\b""")
     for path in platform:
         assert not lib_import.search(path.read_text()), path
     for page in ERROR_PAGES:
