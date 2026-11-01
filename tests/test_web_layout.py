@@ -385,3 +385,34 @@ def test_docs_skip_the_web_without_it(render, answers_set):
     project = render(answers_set=answers_set)
     assert "apps/web" not in (project / "docs/DOCS-MAP.md").read_text()
     assert "## Web" not in (project / "README.md").read_text()
+
+
+def test_error_code_messages_are_documented_with_the_web(render):
+    hint = "needs a message under `errors` in every"
+    full = render(answers_set="full")
+    assert hint in (full / "README.md").read_text()
+    assert hint in (full / "CLAUDE.md").read_text()
+
+
+@pytest.mark.parametrize("answers_set", ["api-only", "worker-only"])
+def test_error_code_message_hint_needs_the_web(render, answers_set):
+    project = render(answers_set=answers_set)
+    for name in ("README.md", "CLAUDE.md"):
+        assert "apps/web/messages" not in (project / name).read_text(), name
+
+
+def test_api_url_comment_names_what_reaches_next_build(render):
+    env = (render(answers_set="full") / ".env.example").read_text()
+    assert "Only the shell or the make/web.mk default reach next build" in env
+    assert "Read by the web app at build time" not in env
+
+
+def test_web_only_env_example_has_no_api_url_comment(render):
+    env = (render(answers_set="web-only") / ".env.example").read_text()
+    assert "next build" not in env
+
+
+def test_readme_says_connect_src_allows_self_and_the_api(render):
+    readme = (render(answers_set="full") / "README.md").read_text()
+    assert "allows the web app itself and the api's origin" in readme
+    assert "allows only its origin" not in readme
