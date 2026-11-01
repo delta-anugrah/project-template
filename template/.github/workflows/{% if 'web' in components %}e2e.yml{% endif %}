@@ -1,7 +1,7 @@
 # managed by project-template: change it upstream
 name: e2e
 
-# A schedule runs on the default branch, which is dev; promote.yml calls this before staging.
+# A schedule runs on the default branch, which is dev; the promote workflow (added in a later release) can call this.
 on:
   workflow_call:
   schedule:
@@ -16,7 +16,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  group: e2e-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

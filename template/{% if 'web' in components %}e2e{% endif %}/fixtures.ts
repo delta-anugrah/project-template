@@ -13,6 +13,7 @@ export interface E2EOptions {
 }
 
 const CANCELLED = "net::ERR_ABORTED";
+const PREFETCH_HEADER = "next-router-prefetch";
 
 function originOf(url: string | undefined): string | undefined {
   return url ? new URL(url).origin : undefined;
@@ -40,8 +41,8 @@ export const test = base.extend<E2EOptions>({
     page.on("pageerror", (error) => problems.push(`uncaught error: ${error.message}`));
     page.on("requestfailed", (request) => {
       const reason = request.failure()?.errorText ?? "";
-      // The page itself cancelled it (a prefetch cut short by navigation); a blocked request has its own reason.
-      if (reason === CANCELLED) return;
+      // Next's router cancelled its own prefetch when the page moved on; a blocked request has its own reason.
+      if (reason === CANCELLED && request.headers()[PREFETCH_HEADER] !== undefined) return;
       problems.push(`failed request: ${request.url()} (${reason})`);
     });
     await use(page);

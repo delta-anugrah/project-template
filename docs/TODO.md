@@ -43,7 +43,7 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 - [ ] API: the 5xx `status` and the 404 `request rejected` lines have no direct test; the 429 test depends on the 300/min count
 - [ ] API: a GET allowlist entry also covers a hand-declared HEAD; the layering lint has no dynamic `import()` check; the route-coverage test parses the `printRoutes` format
 - [ ] API: `testing/test-app.ts` compiles into `dist`; the `forUpdate` parallel test flaked once at 5 s
-- [ ] API: `ROUTE_ALLOWLIST` keeps the three `/__test/*` entries in every build and nothing refuses `APP_ENV=test` on a deployed host, where those routes register; add one line to `docs/api.md`
+- [ ] API and web: `ROUTE_ALLOWLIST` keeps the three `/__test/*` entries in every build, and the web's `test-only/throw` route and the layout-throw header (`x-test-throw-layout`) ship in every build too; all of them work whenever `APP_ENV=test`, and nothing refuses `APP_ENV=test` on a deployed host; add one line to `docs/api.md`
 - [ ] API docs and CI: `exampleOf` ignores `$ref`/`anyOf`/`oneOf`/`allOf`; the OpenAPI document lists only success responses (no error envelope, no 4xx)
 - [ ] API docs and CI: one blanket 20 s integration `testTimeout`; `make ci` runs the unit tests twice
 - [ ] Guards: `cat .env\.example` is over-denied

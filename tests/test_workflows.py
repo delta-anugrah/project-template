@@ -90,6 +90,9 @@ def test_e2e_job_triggers(render):
         "playwright.config.ts",
     ]
     assert workflow["permissions"] == {}
+    assert workflow["concurrency"]["group"] == (
+        "e2e-${{ github.event_name }}-${{ github.ref }}"
+    )
     job = workflow["jobs"]["e2e"]
     assert job["timeout-minutes"] and job["permissions"] == {"contents": "read"}
     runs = "\n".join(step.get("run", "") for step in job["steps"])

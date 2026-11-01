@@ -651,6 +651,12 @@ def test_playwright_forbids_only(render):
     assert "waitForTimeout" in eslint and "(only|skip|fixme)" in eslint
 
 
+def test_outside_test_port_never_meets_the_api_port(render):
+    config = (render(answers_set="full") / "playwright.config.ts").read_text()
+    assert "if (apiPort === webPort) throw new Error(" in config
+    assert "webPort + 1 === apiPort ? apiPort + 1 : webPort + 1" in config
+
+
 def test_web_only_e2e_starts_no_api(render):
     config = (render(answers_set="web-only") / "playwright.config.ts").read_text()
     assert "apps/api" not in config and "apiURL" not in config
@@ -665,6 +671,7 @@ def test_page_guard_blocks_outbound_requests_and_fails_on_errors(render):
         "route.abort(",
         'page.route("**/*"',
         "allowedConsoleErrors",
+        'PREFETCH_HEADER = "next-router-prefetch"',
     ):
         assert text in fixtures, text
 
@@ -675,6 +682,9 @@ def test_axe_checks_the_key_pages(render):
     assert "new AxeBuilder(" in home
     for page in ('"/"', "/test-only/throw", "/missing"):
         assert page in home, page
+    home_axe = home.split('test("key pages pass axe"')[1].split("\n});")[0]
+    assert "allowedConsoleErrors" not in home.split("test.describe(")[0]
+    assert '"/missing"' not in home_axe
 
 
 def test_test_route_answers_404_outside_the_test_env(render):

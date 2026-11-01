@@ -10,12 +10,19 @@ if (!E2E_WEB_PORT{% if 'api' in components %} || !E2E_API_PORT{% endif %}) {
   throw new Error("run the e2e tests with make e2e: it builds the app and sets the ports");
 }
 const webPort = Number(E2E_WEB_PORT);
+{%- if 'api' in components %}
+const apiPort = Number(E2E_API_PORT);
+if (apiPort === webPort) throw new Error("E2E_API_PORT and E2E_WEB_PORT must differ");
+// The same build again without APP_ENV=test, on the next port that is neither of them.
+const outsideTestPort = webPort + 1 === apiPort ? apiPort + 1 : webPort + 1;
+{%- else %}
 // The same build again, one port up, without APP_ENV=test.
 const outsideTestPort = webPort + 1;
+{%- endif %}
 const baseURL = `http://127.0.0.1:${webPort}`;
 const outsideTestURL = `http://127.0.0.1:${outsideTestPort}`;
 {%- if 'api' in components %}
-const apiURL = `http://127.0.0.1:${E2E_API_PORT}`;
+const apiURL = `http://127.0.0.1:${apiPort}`;
 {%- endif %}
 
 /** One production web server (next start) on loopback; its output goes to a log file the specs can read. */
@@ -55,7 +62,7 @@ export default defineConfig<E2EOptions>({
       command: "pnpm --dir apps/api run start",
       url: `${apiURL}/health/ready`,
       env: {
-        API_PORT: E2E_API_PORT,
+        API_PORT: String(apiPort),
         APP_ENV: "local",
         AUTH_DEV_SESSIONS: "true",
         API_CORS_ORIGINS: baseURL,

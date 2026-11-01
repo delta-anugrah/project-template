@@ -135,7 +135,7 @@ Added by this plan:
 
 **Files:**
 - Create: `template/{% if 'web' in components %}e2e{% endif %}/fixtures.ts`, `home.spec.ts`, `errors.spec.ts`, `security.spec.ts`, `orders.spec.ts.jinja` (with api), `template/playwright.config.ts` conditionally
-- Create under `apps/web`: `src/app/__test/throw/page.tsx`, rendered into the build only when `APP_ENV=test`
+- Create under `apps/web`: `src/app/test-only/throw/page.tsx`, always in the build; it answers 404 unless `APP_ENV=test`
 - Create: `.github/workflows` change in `template/.github/workflows/` for the e2e job
 - Modify: `template/make/{% if 'web' in components %}web.mk{% endif %}` (`e2e`), `tests/test_web_layout.py`, `tests/test_workflows.py`, `template/docs/CODING-STANDARD.md.jinja`
 
