@@ -8,6 +8,8 @@ import { toEnvelope } from "./run-job.js";
 
 export const DEFAULT_BATCH_SIZE = 100;
 export const DEFAULT_INTERVAL_MS = 1000;
+/** The unroutable-event scan reads every unpublished row, so a process runs it at most once in this interval. */
+export const UNROUTABLE_SCAN_INTERVAL_MS = 300_000;
 
 export type RelayBoss = {
   send(name: string, data: object, options: SendOptions): Promise<string | null>;
@@ -19,9 +21,12 @@ export type RelayDeps = {
   clock: Clock;
   batchSize: number;
   logger: { error(obj: object, msg: string): void; warn(obj: object, msg: string): void };
-  /** Types already warned about; the relay loop keeps one so a type is reported once per process. */
-  warnedTypes?: Set<string>;
+  /** Kept by the relay loop between batches; without it every batch scans and warns. */
+  unroutable?: UnroutableScan;
 };
+
+/** The types already warned about (each is reported once per process) and when the next scan may run. */
+export type UnroutableScan = { warned: Set<string>; nextScanAt: number };
 
 export type OutboxRelay = { stop(): Promise<void> };
 
@@ -55,9 +60,18 @@ function lockUnpublished(trx: Transaction<DB>, batchSize: number): Promise<Outbo
     .execute();
 }
 
+/** True when the unroutable scan may run now; it then books the next one an interval later. */
+export function claimUnroutableScan(scan: UnroutableScan, now: Date): boolean {
+  if (now.getTime() < scan.nextScanAt) return false;
+  scan.nextScanAt = now.getTime() + UNROUTABLE_SCAN_INTERVAL_MS;
+  return true;
+}
+
 /** One warning per type that has waiting events but no queue; a type that gets its queue can be warned about again later. */
 async function warnUnroutable(deps: RelayDeps): Promise<void> {
-  const warned = deps.warnedTypes ?? new Set<string>();
+  const scan = deps.unroutable ?? { warned: new Set<string>(), nextScanAt: 0 };
+  if (!claimUnroutableScan(scan, deps.clock.now())) return;
+  const { warned } = scan;
   const rows = await deps.db
     .selectFrom("outbox")
     .select("type")
@@ -142,7 +156,7 @@ async function pause(intervalMs: number, signal: AbortSignal): Promise<void> {
 export function startOutboxRelay(deps: OutboxRelayDeps): OutboxRelay {
   const batchDeps = {
     ...deps,
-    warnedTypes: deps.warnedTypes ?? new Set<string>(),
+    unroutable: deps.unroutable ?? { warned: new Set<string>(), nextScanAt: 0 },
     clock: deps.clock ?? systemClock,
     batchSize: deps.batchSize ?? DEFAULT_BATCH_SIZE,
   };

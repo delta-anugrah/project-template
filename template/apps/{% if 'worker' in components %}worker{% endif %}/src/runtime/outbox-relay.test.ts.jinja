@@ -2,7 +2,11 @@
 import { fixedClock, type DB } from "@{{ project_slug }}/core";
 import type { Kysely } from "kysely";
 import { describe, expect, it } from "vitest";
-import { startOutboxRelay } from "./outbox-relay.js";
+import {
+  claimUnroutableScan,
+  startOutboxRelay,
+  UNROUTABLE_SCAN_INTERVAL_MS,
+} from "./outbox-relay.js";
 
 describe("startOutboxRelay", () => {
   it("a failed batch is logged and the loop keeps going", async () => {
@@ -41,5 +45,15 @@ describe("startOutboxRelay", () => {
     });
     await relay.stop();
     await relay.stop();
+  });
+
+  it("scans for events without a queue at most once every 5 minutes", () => {
+    const scan = { warned: new Set<string>(), nextScanAt: 0 };
+    const at = (ms: number) => new Date(Date.UTC(2026, 10, 1) + ms);
+    expect(claimUnroutableScan(scan, at(0))).toBe(true);
+    expect(claimUnroutableScan(scan, at(0))).toBe(false);
+    expect(claimUnroutableScan(scan, at(UNROUTABLE_SCAN_INTERVAL_MS - 1))).toBe(false);
+    expect(claimUnroutableScan(scan, at(UNROUTABLE_SCAN_INTERVAL_MS))).toBe(true);
+    expect(UNROUTABLE_SCAN_INTERVAL_MS).toBe(5 * 60_000);
   });
 });

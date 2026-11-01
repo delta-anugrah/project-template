@@ -274,8 +274,8 @@ describe("outbox relay", () => {
     );
     const good = await seed({ type, createdAt: new Date(Date.UTC(2020, 0, 2)) });
     const { lines, logger } = capture();
-    const warnedTypes = new Set<string>();
-    const batch = { ...deps(boss, logger, 2), warnedTypes };
+    const unroutable = { warned: new Set<string>(), nextScanAt: 0 };
+    const batch = { ...deps(boss, logger, 2), unroutable };
     expect(await relayOutboxBatch(batch)).toBe(1);
     expect((await outboxRow(good)).published_at).toEqual(clock.now());
     expect(await relayOutboxBatch(batch)).toBe(0);

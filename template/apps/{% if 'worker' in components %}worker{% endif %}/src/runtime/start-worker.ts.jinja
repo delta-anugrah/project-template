@@ -66,6 +66,7 @@ async function registerQueue(deps: WorkerDeps, job: JobDefinition<unknown>): Pro
 export async function startWorker(deps: WorkerDeps): Promise<Worker> {
   const { boss, logger, jobs } = deps;
   boss.on("error", (err) => logger.error({ err }, "pg-boss error"));
+  boss.on("warning", (warning) => logger.warn({ warning }, "pg-boss warning"));
   await boss.start();
   for (const job of jobs) await registerQueue(deps, job);
   const timeout = deps.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;

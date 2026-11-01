@@ -14,6 +14,7 @@ RUNTIME_FILES = (
     "boss.ts",
     "run-job.ts",
     "start-worker.ts",
+    "start-worker.test.ts",
     "dead-letter.ts",
     "dead-letter.test.ts",
     "shutdown.ts",
@@ -180,6 +181,7 @@ def test_queues_get_retries_backoff_and_a_dead_letter_queue(render):
         "retryBackoff: true",
         "deadLetter: dead,",
         "deadLetterQueue(job.queue)",
+        'boss.on("warning", (warning) => logger.warn({ warning }, "pg-boss warning"));',
     ):
         assert needle in text, needle
     runtime = (render(answers_set="worker-only") / f"{RUNTIME}/run-job.ts").read_text()
@@ -258,6 +260,8 @@ def test_relay_publishes_inside_one_locked_transaction_with_the_request_id(rende
         'sql.id(BOSS_SCHEMA, "queue")',
         "DEFAULT_BATCH_SIZE = 100",
         "DEFAULT_INTERVAL_MS = 1000",
+        "UNROUTABLE_SCAN_INTERVAL_MS = 300_000",
+        "if (!claimUnroutableScan(scan, deps.clock.now())) return;",
     ):
         assert needle in text, needle
     assert "new Date(" not in text and "Date.now" not in text
