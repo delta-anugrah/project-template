@@ -4,7 +4,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] P4 Worker, web, e2e (`v0.4.0`), including the frontend error reporter with server-side source maps; tasks 1 to 7 done on `feat/plan-4-worker-web-e2e`, task 8 next
+- [ ] P5 Docker and supply chain (`v0.5.0`)
 
 ## Next
 
@@ -53,7 +53,6 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 
 ## Later
 
-- [ ] P5 Docker and supply chain (`v0.5.0`)
 - [ ] P6 Release and deploy (`v0.6.0`), including the `release` skill and 🚀 DEPLOY notifications to `#<project>-deploy`
 - [ ] Flaky test: `flow-guard` exited with git status 128 once in a test run; capture output next time
 - [ ] Flaky test: prettier/eslint failed once in a test run and passed on rerun; capture output next time

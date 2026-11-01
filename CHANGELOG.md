@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.4.0 (2026-11-02)
+
+- `apps/worker` (with `worker`, needs postgres): pg-boss 12.38.0 jobs with `defineJob`, retries with backoff, dead letters stored in the dbmate table `dead_letter_jobs`, graceful shutdown, and the outbox relay that turns `enqueueOutbox` events into jobs (`FOR UPDATE SKIP LOCKED`, one job per event ID, the request ID restored while a job runs). The migrator installs the pg-boss schema with `scripts/boss-migrate.mjs`, and the app runs pg-boss with `migrate: false` and row access only.
+- `apps/web` (with `web`): Next 16.4.3, React 19.3.1, Tailwind 4 and shadcn/ui, a nonce-based CSP and the security headers in `src/proxy.ts`, error pages that show only a translated message and the digest, next-intl messages (`en`, `id`) in one `default_locale`, and with `api` the typed `createApiClient` and `NEXT_PUBLIC_API_URL`.
+- Frontend errors: browser errors go to `POST /client-errors` (16 KiB body, 30 a minute per IP, 120 well-formed reports a minute in total, emails and long digit runs scrubbed, native error types only) and server errors go through `onRequestError`; both log `source=frontend`. Source maps move to the private `apps/web/.sourcemaps/` and are never served.
+- `make e2e`: Playwright on a production build, desktop and mobile, a page guard that blocks other origins and fails on console errors, axe on the key pages; the generated `e2e.yml` runs it nightly and on web PRs.
+- `tests/load/` k6 scripts and `make load` (with `api`), `make dev` starting every app (`api-dev`, `web-dev`), `make web-build`, and the web-only to full upgrade path tested in template CI.
+- Lint: literal JSX text in `apps/web` is an error (MAINT-1), as are `dangerouslySetInnerHTML`, skipped or focused e2e tests and fixed sleeps; web tests must be `.test.ts`.
+- Template CI: the `worker-only` answer set and an `e2e` job join, and each integration test runs in exactly one matrix entry (`make test-integration ANSWERS=other` runs the tests no answer set selects).
+
+Upgrade notes:
+
+- Postgres projects run `make db-migrate && make db-types` after updating: the update adds the `dead_letter_jobs` migration, `make db-migrate` now also installs the pg-boss schema when the project has a worker, and `packages/core/src/db/schema.gen.ts` is skip-if-exists, so it must be regenerated.
+- `make configure` now runs `pnpm install --no-frozen-lockfile` after `copier update`, because new answers can add dependencies; commit the refreshed `pnpm-lock.yaml`.
+- New env key `NEXT_PUBLIC_API_URL` (web with api) in `.env.example`; set it for deployed web builds.
+
 ## v0.3.0 (2026-10-28)
 
 - `packages/core`: config parsed once from a zod schema with the `.env.example` check, UUIDv7 ids, integer money, the error taxonomy and safe-message mapper, per-request context, and the pino logger with the Grafana error fields (`project`, `env`, `release`, `source`, `err.at`).
