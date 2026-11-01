@@ -1,6 +1,11 @@
+import re
+
 import pytest
 import yaml
 from conftest import TEMPLATE_ROOT, run
+
+# A conditional file name such as `{% if 'web' in components %}e2e.yml{% endif %}`.
+CONDITIONAL_NAME = re.compile(r"^\{%.*?%\}(?P<name>.+?)\{%.*?%\}$")
 
 
 def test_rendered_workflows_keep_github_expressions(render):
@@ -45,7 +50,7 @@ def test_generated_workflows_pass_policy(setup_project):
 
 def test_workflows_are_template_owned(render):
     project = render(answers_set="full")
-    for name in ("_verify.yml", "ci.yml", "pr-lint.yml"):
+    for name in ("_verify.yml", "ci.yml", "pr-lint.yml", "e2e.yml"):
         first = (project / ".github/workflows" / name).read_text().splitlines()[0]
         assert first == "# managed by project-template: change it upstream"
     assert (
@@ -60,7 +65,9 @@ def test_rendered_workflow_files_match_template_sources(render):
     assert len(names) > 3
     for path in names:
         assert not path.name.endswith(".jinja"), path
-        rendered = project / path.relative_to(TEMPLATE_ROOT / "template")
+        match = CONDITIONAL_NAME.match(path.name)
+        name = match.group("name") if match else path.name
+        rendered = project / path.parent.relative_to(TEMPLATE_ROOT / "template") / name
         assert rendered.read_bytes() == path.read_bytes(), path.name
 
 
@@ -68,3 +75,25 @@ def test_verify_workflow_gives_ai_lint_the_commit_history(render):
     text = (render(answers_set="full") / ".github/workflows/_verify.yml").read_text()
     assert "fetch-depth: 0" in text
     assert "AI_LINT_BASE: origin/${{ github.base_ref || 'dev' }}" in text
+
+
+def test_e2e_job_triggers(render):
+    text = (render(answers_set="full") / ".github/workflows/e2e.yml").read_text()
+    workflow = yaml.safe_load(text)
+    triggers = workflow[True]
+    assert "workflow_call" in triggers
+    assert triggers["schedule"] == [{"cron": "0 2 * * *"}]
+    assert triggers["pull_request"]["branches"] == ["dev", "main"]
+    assert triggers["pull_request"]["paths"] == [
+        "apps/web/**",
+        "e2e/**",
+        "playwright.config.ts",
+    ]
+    assert workflow["permissions"] == {}
+    job = workflow["jobs"]["e2e"]
+    assert job["timeout-minutes"] and job["permissions"] == {"contents": "read"}
+    runs = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "pnpm exec playwright install --with-deps chromium" in runs
+    assert "make e2e" in runs
+    upload = next(s for s in job["steps"] if "upload-artifact" in s.get("uses", ""))
+    assert upload["if"] == "failure()" and upload["with"]["path"] == "e2e/.output/"

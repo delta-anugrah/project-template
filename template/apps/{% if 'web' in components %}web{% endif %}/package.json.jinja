@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsc -b ../../packages/core && next dev --port 3001",
+    "dev": "tsc -b ../../packages/core && next dev",
     "build": "tsc -b ../../packages/core && next build && node scripts/move-source-maps.mjs",
-    "start": "next start --port 3001",
+    "start": "next start",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {

@@ -51,6 +51,18 @@ const CLOCK_BANS = [
 ];
 {%- if 'web' in components %}
 const WEB_FILES = ["apps/web/**/*.ts", "apps/web/**/*.tsx"];
+const E2E_FILES = ["e2e/**/*.ts"];
+// Spec 8: no skipped or focused tests, and no fixed sleeps; wait for a state instead.
+const E2E_BANS = [
+  {
+    selector: "MemberExpression[property.name=/^(only|skip|fixme)$/]",
+    message: "e2e tests are never skipped or focused (spec 8)",
+  },
+  {
+    selector: "CallExpression[callee.property.name='waitForTimeout']",
+    message: "wait for a state with expect or a locator, never a fixed time (spec 8)",
+  },
+];
 const INNER_HTML_BAN = {
   selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
   message: "render text, never raw HTML (SEC-5)",
@@ -108,7 +120,7 @@ function layeringConfig() {
 }
 {%- if 'web' in components %}
 
-/** @returns {import("eslint").Linter.Config[]} React hook rules and the raw HTML ban for apps/web. */
+/** @returns {import("eslint").Linter.Config[]} React hook rules and the raw HTML ban for apps/web, and the e2e bans. */
 function webConfig() {
   return [
     { ...reactHooks.configs.flat.recommended, files: WEB_FILES },
@@ -116,6 +128,14 @@ function webConfig() {
       files: WEB_FILES,
       ignores: TEST_FILES,
       rules: { "no-restricted-syntax": ["error", ...CLOCK_BANS, INNER_HTML_BAN] },
+    },
+    {
+      files: E2E_FILES,
+      rules: {
+        "@typescript-eslint/no-magic-numbers": "off",
+        "max-lines-per-function": "off",
+        "no-restricted-syntax": ["error", ...E2E_BANS],
+      },
     },
   ];
 }
@@ -126,6 +146,10 @@ export function baseConfig({ tsconfigRootDir }) {
   return [
     // Generated files are rewritten by their tools, so lint cannot fix them.
     { ignores: ["**/dist/", "**/coverage/", "**/.next/", "**/next-env.d.ts", "**/*.gen.ts"] },
+{%- if 'web' in components %}
+    // Playwright's traces and report.
+    { ignores: ["e2e/.output/"] },
+{%- endif %}
     { linterOptions: { reportUnusedDisableDirectives: "error" } },
     js.configs.recommended,
     ...tseslint.configs.recommendedTypeChecked,

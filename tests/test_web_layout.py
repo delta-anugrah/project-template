@@ -3,6 +3,7 @@ import os
 import re
 
 import pytest
+import yaml
 from conftest import ROOT, run
 
 OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
@@ -21,7 +22,7 @@ REPORT_SERVER = (
     f"{PLATFORM}/source-map-guard.ts",
 )
 # The browser reporter and its limits run in the browser, so they must not import server-only.
-BROWSER_MODULES = ("report-client.ts", "report-limits.ts")
+BROWSER_MODULES = ("report-client.ts", "report-limits.ts", "test-switches.ts")
 ERROR_UI = (
     *ERROR_PAGES,
     f"{WEB}/src/components/error-notice.tsx",
@@ -329,7 +330,7 @@ def test_web_make_targets(render):
     project = render(answers_set="web-only")
     mk = (project / "make/web.mk").read_text()
     assert mk.startswith("# managed by project-template: change it upstream")
-    assert re.search(r"^\.PHONY: web-dev web-build$", mk, re.MULTILINE)
+    assert re.search(r"^\.PHONY: web-dev web-build e2e$", mk, re.MULTILINE)
     help_text = make(project, "help").stdout
     for target in ("dev", "web-dev", "web-build"):
         assert f"{target}\t" in help_text, target
@@ -350,16 +351,17 @@ def test_dev_starts_every_app(render, answers_set, jobs):
 def test_web_typecheck_and_tests_are_wired(render):
     project = render(answers_set="web-only")
     root = json.loads((project / "package.json").read_text())
-    assert root["scripts"]["typecheck"] == "tsc -b && pnpm --dir apps/web run typecheck"
+    assert root["scripts"]["typecheck"] == (
+        "tsc -b && pnpm --dir apps/web run typecheck && tsc -p e2e"
+    )
     vitest = (project / "vitest.config.ts").read_text()
     assert 'unitProject("web", "apps/web"' in vitest
     _, package = web_package(project)
     assert package["scripts"]["build"] == (
         "tsc -b ../../packages/core && next build && node scripts/move-source-maps.mjs"
     )
-    assert package["scripts"]["dev"] == (
-        "tsc -b ../../packages/core && next dev --port 3001"
-    )
+    assert package["scripts"]["dev"] == "tsc -b ../../packages/core && next dev"
+    assert package["scripts"]["start"] == "next start"
     assert package["scripts"]["typecheck"] == "next typegen && tsc --noEmit"
 
 
@@ -530,7 +532,7 @@ def test_reporter_tests_cover_the_endpoint_limits(render):
 def test_web_make_targets_prepare_the_reporter(render):
     project = render(answers_set="web-only")
     dev = make(project, "-n", "web-dev").stdout
-    assert 'APP_ENV="${APP_ENV:-local}" pnpm --dir apps/web run dev' in dev
+    assert 'PORT=3001 APP_ENV="${APP_ENV:-local}" pnpm --dir apps/web run dev' in dev
     build = make(project, "-n", "web-build").stdout
     assert "pnpm --dir apps/web run build" in build
 
@@ -557,3 +559,172 @@ def test_reporter_route_logs_with_only_the_logger_keys(render, answers_set):
     assert "export function loadLoggerConfig(" in config
     assert "export function loadLoggerConfigOrDefaults(" in config
     assert "baseSchema.safeParse(env)" in config
+
+
+E2E_FILES = (
+    "e2e/fixtures.ts",
+    "e2e/i18n.ts",
+    "e2e/home.spec.ts",
+    "e2e/errors.spec.ts",
+    "e2e/security.spec.ts",
+    "e2e/tsconfig.json",
+    "playwright.config.ts",
+)
+E2E_PINS = {"@playwright/test": "1.64.1", "@axe-core/playwright": "4.14.0"}
+SPEC_TITLES = {
+    "home.spec.ts": ("home page shows translated text", "key pages pass axe"),
+    "errors.spec.ts": (
+        "error page hides the canary",
+        "reported error reaches the log with source frontend",
+        "not found page is translated",
+        "global error page is translated",
+        "test route is absent outside the test env",
+    ),
+    "security.spec.ts": (
+        "security headers and csp are set",
+        "source maps are not served",
+    ),
+}
+TEST_ROUTE = f"{WEB}/src/app/test-only/throw/page.tsx"
+TEST_SWITCH = f"{PLATFORM}/test-only.ts"
+# Any way a spec could skip or wait a fixed time: `.only(`, `.skip(`, `.fixme(` or `waitForTimeout(`.
+SKIP_OR_SLEEP = re.compile(r"\.(only|skip|fixme)\(|waitForTimeout\(")
+
+
+def e2e_sources(project):
+    return list((project / "e2e").rglob("*.ts"))
+
+
+@pytest.mark.parametrize("answers_set", ["web-only", "full"])
+def test_e2e_renders_with_web(render, answers_set):
+    project = render(answers_set=answers_set)
+    for path in (*E2E_FILES, TEST_ROUTE, TEST_SWITCH):
+        assert (project / path).exists(), path
+    assert (project / "e2e/orders.spec.ts").exists() == (answers_set == "full")
+    assert (project / "e2e/fixtures.ts").read_text().startswith(HEADER)
+    owned = (project / ".template-owned").read_text().splitlines()
+    assert "e2e/fixtures.ts" in owned
+    root = json.loads((project / "package.json").read_text())
+    for name, version in E2E_PINS.items():
+        assert root["devDependencies"][name] == version, name
+    for name, titles in SPEC_TITLES.items():
+        spec = (project / "e2e" / name).read_text()
+        for title in titles:
+            assert f'test("{title}"' in spec, title
+        assert 'from "./fixtures.ts"' in spec, name
+    ignored = (project / ".gitignore").read_text().splitlines()
+    assert "e2e/.output/" in ignored
+
+
+@pytest.mark.parametrize("answers_set", ["api-only", "worker-only"])
+def test_e2e_is_absent_without_web(render, answers_set):
+    project = render(answers_set=answers_set)
+    assert not (project / "e2e").exists()
+    assert not (project / "playwright.config.ts").exists()
+    assert not (project / ".github/workflows/e2e.yml").exists()
+    package = (project / "package.json").read_text()
+    for name in E2E_PINS:
+        assert name not in package, name
+    assert "e2e" not in json.loads(package)["scripts"]["typecheck"]
+
+
+def test_playwright_forbids_only(render):
+    project = render(answers_set="full")
+    config = (project / "playwright.config.ts").read_text()
+    for text in (
+        "forbidOnly: true",
+        'trace: "retain-on-failure"',
+        'name: "desktop"',
+        'devices["Desktop Chrome"]',
+        'name: "mobile"',
+        'devices["Pixel 7"]',
+        "reuseExistingServer: false",
+        "pnpm --dir apps/web run start",
+        "pnpm --dir apps/api run start",
+    ):
+        assert text in config, text
+    assert "next dev" not in config and "run dev" not in config
+    for path in e2e_sources(project):
+        assert not SKIP_OR_SLEEP.search(path.read_text()), path
+    eslint = (project / "packages/tooling/eslint.mjs").read_text()
+    assert 'const E2E_FILES = ["e2e/**/*.ts"];' in eslint
+    assert "waitForTimeout" in eslint and "(only|skip|fixme)" in eslint
+
+
+def test_web_only_e2e_starts_no_api(render):
+    config = (render(answers_set="web-only") / "playwright.config.ts").read_text()
+    assert "apps/api" not in config and "apiURL" not in config
+
+
+def test_page_guard_blocks_outbound_requests_and_fails_on_errors(render):
+    fixtures = (render(answers_set="web-only") / "e2e/fixtures.ts").read_text()
+    for text in (
+        'page.on("console"',
+        'page.on("pageerror"',
+        'page.on("requestfailed"',
+        "route.abort(",
+        'page.route("**/*"',
+        "allowedConsoleErrors",
+    ):
+        assert text in fixtures, text
+
+
+def test_axe_checks_the_key_pages(render):
+    home = (render(answers_set="web-only") / "e2e/home.spec.ts").read_text()
+    assert 'from "@axe-core/playwright"' in home
+    assert "new AxeBuilder(" in home
+    for page in ('"/"', "/test-only/throw", "/missing"):
+        assert page in home, page
+
+
+def test_test_route_answers_404_outside_the_test_env(render):
+    project = render(answers_set="web-only")
+    route = (project / TEST_ROUTE).read_text()
+    assert "if (!testRoutesEnabled()) notFound();" in route
+    switch = (project / TEST_SWITCH).read_text()
+    assert switch.startswith(f'{HEADER}\nimport "server-only";')
+    assert 'APP_ENV === "test"' in switch
+    assert "export function testRoutesEnabled(" in switch
+    assert "export async function failLayoutOnTestSwitch(" in switch
+    layout = (project / WEB / "src/app/layout.tsx").read_text()
+    assert "await failLayoutOnTestSwitch();" in layout
+
+
+@pytest.mark.parametrize("answers_set", ["web-only", "full"])
+def test_e2e_make_target(render, answers_set):
+    project = render(answers_set=answers_set)
+    assert "e2e\t" in make(project, "help").stdout
+    recipe = make(project, "-n", "e2e").stdout
+    assert "pnpm --dir apps/web run build" in recipe
+    assert "pnpm exec playwright test" in recipe
+    assert "E2E_WEB_PORT=3101" in recipe
+    with_api = answers_set == "full"
+    assert ("--database-suffix=_test" in recipe) == with_api
+    assert ("db-safety.mjs" in recipe) == with_api
+    assert ("E2E_API_PORT=3100" in recipe) == with_api
+    assert ("NEXT_PUBLIC_API_URL=http://127.0.0.1:3100" in recipe) == with_api
+
+
+@pytest.mark.parametrize("answers_set", ["web-only", "full"])
+def test_web_port_has_one_source(render, answers_set):
+    project = render(answers_set=answers_set)
+    found = [
+        str(path.relative_to(project))
+        for path in project.rglob("*")
+        if path.is_file()
+        and path.suffix != ".md"
+        and not path.name.endswith(".test.ts")
+        and "3001" in path.read_text(errors="ignore")
+    ]
+    assert found == ["make/web.mk"], found
+    mk = (project / "make/web.mk").read_text()
+    assert mk.count("3001") == 1 and "WEB_PORT ?= 3001" in mk
+
+
+def test_e2e_runs_in_template_ci():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/template-ci.yml").read_text())
+    job = workflow["jobs"]["e2e"]
+    assert job["strategy"]["matrix"]["answers"] == ["web-only", "full"]
+    runs = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "playwright install --with-deps chromium" in runs
+    assert "make e2e" in runs and "make render" in runs

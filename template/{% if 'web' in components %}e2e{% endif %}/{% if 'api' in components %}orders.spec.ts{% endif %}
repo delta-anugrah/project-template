@@ -1,0 +1,47 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "./fixtures.ts";
+
+const OK = 200;
+const CREATED = 201;
+const UNAUTHENTICATED = 401;
+const ORDER = { customerRef: "e2e-customer", amountMinor: 1999, currency: "EUR" };
+
+/** A dev session (AUTH_DEV_SESSIONS) in a tenant of its own, so runs never see each other's orders. */
+function session(): Record<string, string> {
+  return {
+    "x-dev-user": "e2e-user",
+    "x-dev-tenant": `e2e-${randomUUID()}`,
+    "x-dev-permissions": "orders:create,orders:read",
+  };
+}
+
+test("browser calls the api within the csp and cors", async ({ page, apiURL }) => {
+  await page.goto("/");
+  const status = await page.evaluate(
+    async (url) => (await fetch(`${url}/health`)).status,
+    apiURL ?? "",
+  );
+  expect(status).toBe(OK);
+});
+
+test("an order created through the api reads back", async ({ request, apiURL }) => {
+  const headers = session();
+  const created = await request.post(`${apiURL}/orders`, {
+    headers: { ...headers, "idempotency-key": randomUUID() },
+    data: ORDER,
+  });
+  expect(created.status()).toBe(CREATED);
+  const order = (await created.json()) as { id: string };
+  const read = await request.get(`${apiURL}/orders/${order.id}`, { headers });
+  expect(read.status()).toBe(OK);
+  expect(await read.json()).toMatchObject({ ...ORDER, id: order.id, status: "pending" });
+});
+
+test("an api error carries only code, message and request id", async ({ request, apiURL }) => {
+  const response = await request.get(`${apiURL}/orders`);
+  expect(response.status()).toBe(UNAUTHENTICATED);
+  const body = (await response.json()) as { error: Record<string, unknown> };
+  expect(Object.keys(body)).toEqual(["error"]);
+  expect(Object.keys(body.error).sort()).toEqual(["code", "message", "requestId"]);
+  expect(body.error.code).toBe("UNAUTHENTICATED");
+});

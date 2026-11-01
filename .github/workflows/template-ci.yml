@@ -69,3 +69,42 @@ jobs:
         env:
           ANSWERS: ${{ matrix.answers }}
         run: make test-integration ANSWERS="$ANSWERS"
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        answers: [web-only, full]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - run: uv sync
+      - id: pnpm
+        run: echo "version=$(uv run python -c 'import yaml; print(yaml.safe_load(open("copier.yml"))["pnpm_version"]["default"])')" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: ${{ steps.pnpm.outputs.version }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Render the project and run its e2e tests
+        env:
+          ANSWERS: ${{ matrix.answers }}
+        run: |
+          make render ANSWERS="$ANSWERS"
+          cd ".render/$ANSWERS"
+          make setup
+          pnpm exec playwright install --with-deps chromium
+          make e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-traces-${{ matrix.answers }}
+          path: .render/${{ matrix.answers }}/e2e/.output/
+          retention-days: 7

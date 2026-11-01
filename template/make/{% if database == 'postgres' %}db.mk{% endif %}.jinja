@@ -11,6 +11,8 @@ DB_DUMP = bash scripts/db-dump-schema.sh
 # The migrator installs the pg-boss schema after dbmate and grants the app role on it; dbmate never sees it.
 BOSS_MIGRATE = node scripts/boss-migrate.mjs
 {%- endif %}
+# Applies every migration (and the pg-boss schema with the worker) to the DB the env points at.
+MIGRATE_UP = $(DBMATE) up{% if 'worker' in components %} && $(BOSS_MIGRATE){% endif %}
 DB_TYPES_FILE = packages/core/src/db/schema.gen.ts
 # Only the public schema: the pgboss tables belong to pg-boss, not to the app's query types.
 KYSELY_CODEGEN = pnpm exec kysely-codegen --dialect postgres --url "env(MIGRATOR_DATABASE_URL)" --include-pattern "public.*" --exclude-pattern schema_migrations --out-file $(DB_TYPES_FILE)
@@ -20,7 +22,7 @@ db-up: ## Start the local Postgres and wait until it is healthy (needs Docker)
 	docker compose up --detach --wait postgres
 
 db-migrate: db-up ## Apply new migrations to the local DB, then dump db/schema.sql
-	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(DBMATE) up{% if 'worker' in components %} && $(BOSS_MIGRATE){% endif %} && $(DB_DUMP) db/schema.sql'
+	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(MIGRATE_UP) && $(DB_DUMP) db/schema.sql'
 
 db-types: db-migrate ## Regenerate the Kysely types in packages/core/src/db/schema.gen.ts from the local DB
 	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(KYSELY_CODEGEN) && pnpm exec prettier --write $(DB_TYPES_FILE)'
@@ -30,7 +32,7 @@ db-new-migration: ## Create a migration file: make db-new-migration NAME=add_ord
 	pnpm exec dbmate new "$$NAME"
 
 db-reset: db-up ## Drop and rebuild the local DB from migrations (refuses a non-local DB)
-	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(DBMATE) drop && $(DBMATE) up{% if 'worker' in components %} && $(BOSS_MIGRATE){% endif %} && $(DB_DUMP) db/schema.sql'
+	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(DBMATE) drop && $(MIGRATE_UP) && $(DB_DUMP) db/schema.sql'
 
 # _scratch and _test live on the server of the unsuffixed URL, so the safety check runs on that URL.
 db-check: db-up ## Migrate a scratch DB from empty and fail if its schema differs from db/schema.sql in HEAD
@@ -40,12 +42,12 @@ db-check: db-up ## Migrate a scratch DB from empty and fail if its schema differ
 	git show HEAD:db/schema.sql | diff -u - "$$dump"'
 
 test-integration: db-up ## Migrate the local test DB (<db>_test) and run the *.int.test.ts files (needs Docker)
-	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_test bash -c '$(DBMATE) up{% if 'worker' in components %} && $(BOSS_MIGRATE){% endif %} && \
+	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_test bash -c '$(MIGRATE_UP) && \
 	APP_ENV=test pnpm exec vitest run --project "*-int"'
 
 # One run of unit and integration tests, so DB-backed code counts as covered by the tests that reach it.
 coverage: db-up ## Run unit and integration tests together with the coverage gate on the local test DB (needs Docker)
-	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_test bash -c '$(DBMATE) up{% if 'worker' in components %} && $(BOSS_MIGRATE){% endif %} && \
+	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_test bash -c '$(MIGRATE_UP) && \
 	APP_ENV=test pnpm exec vitest run --coverage'
 
 ci: db-check coverage

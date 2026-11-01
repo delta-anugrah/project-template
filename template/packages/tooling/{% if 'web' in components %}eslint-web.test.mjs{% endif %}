@@ -29,7 +29,7 @@ async function syntaxErrors(file, source) {
     source,
     [
       {
-        files: ["**/*.tsx"],
+        files: ["**/*.ts", "**/*.tsx"],
         languageOptions: { parser: tseslint.parser },
         rules: { "no-restricted-syntax": entry },
       },
@@ -51,6 +51,19 @@ describe("baseConfig web rules", () => {
     const errors = await syntaxErrors("apps/web/src/app/page.tsx", "const t = Date.now();");
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("DATA-5");
+  });
+
+  it("bans skipped, focused and fixed-sleep tests in e2e", async () => {
+    const file = "e2e/home.spec.ts";
+    for (const source of ["test.only('a', f);", "test.describe.skip('a', f);", "test.fixme();"]) {
+      expect(await syntaxErrors(file, source), source).toEqual([
+        "e2e tests are never skipped or focused (spec 8)",
+      ]);
+    }
+    const sleep = await syntaxErrors(file, "await page.waitForTimeout(500);");
+    expect(sleep).toHaveLength(1);
+    expect(sleep[0]).toContain("never a fixed time");
+    expect(await syntaxErrors(file, "await expect(page).toHaveTitle('x');")).toEqual([]);
   });
 
   it("turns on the react-hooks rules in apps/web only", async () => {
