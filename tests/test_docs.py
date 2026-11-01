@@ -1,5 +1,6 @@
 import re
 
+import pytest
 from conftest import run
 
 RULE_IDS = (
@@ -83,6 +84,14 @@ def test_web_only_docs_have_no_broken_links(render):
     standard = (project / "docs/CODING-STANDARD.md").read_text()
     assert "packages/core/src/outbox" not in standard
     assert "core's outbox module (with postgres)" in standard
+
+
+@pytest.mark.parametrize("answers_set", ["api-only", "worker-only", "free"])
+def test_docs_of_every_answer_set_cite_only_rendered_paths(render, answers_set):
+    result = run(
+        ["node", "scripts/check-doc-links.mjs"], cwd=render(answers_set=answers_set)
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_generated_scripts_obey_comment_rule(render):
