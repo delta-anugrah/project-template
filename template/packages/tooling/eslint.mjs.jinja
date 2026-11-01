@@ -71,6 +71,10 @@ const INNER_HTML_BAN = {
   selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
   message: "render text, never raw HTML (SEC-5)",
 };
+const LITERAL_TEXT_BAN = {
+  selector: String.raw`JSXText[value=/\p{L}/u]`,
+  message: 'MAINT-1: put UI text in the next-intl messages and render it with t("key")',
+};
 {%- endif %}
 
 /** @type {import("eslint").Linter.RulesRecord} */
@@ -124,14 +128,14 @@ function layeringConfig() {
 }
 {%- if 'web' in components %}
 
-/** @returns {import("eslint").Linter.Config[]} React hook rules and the raw HTML ban for apps/web, and the e2e bans. */
+/** @returns {import("eslint").Linter.Config[]} React hook rules and the raw HTML and literal text bans for apps/web, and the e2e bans. */
 function webConfig() {
   return [
     { ...reactHooks.configs.flat.recommended, files: WEB_FILES },
     {
       files: WEB_FILES,
       ignores: TEST_FILES,
-      rules: { "no-restricted-syntax": ["error", ...CLOCK_BANS, INNER_HTML_BAN] },
+      rules: { "no-restricted-syntax": ["error", ...CLOCK_BANS, INNER_HTML_BAN, LITERAL_TEXT_BAN] },
     },
     {
       files: E2E_FILES,

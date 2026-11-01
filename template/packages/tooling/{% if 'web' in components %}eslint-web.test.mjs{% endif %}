@@ -47,6 +47,20 @@ describe("baseConfig web rules", () => {
     expect(errors[0]).toContain("SEC-5");
   });
 
+  it("bans literal UI text in apps/web JSX and allows translated text", async () => {
+    const file = "apps/web/src/app/page.tsx";
+    for (const source of [
+      "export const A = () => <p>Hello</p>;",
+      "export const A = () => <p>Привет</p>;",
+    ]) {
+      const errors = await syntaxErrors(file, source);
+      expect(errors, source).toHaveLength(1);
+      expect(errors[0]).toContain("MAINT-1");
+    }
+    const translated = 'export const A = () => <p>{t("home.title")} · {count}</p>;';
+    expect(await syntaxErrors(file, translated)).toEqual([]);
+  });
+
   it("keeps the clock bans in apps/web", async () => {
     const errors = await syntaxErrors("apps/web/src/app/page.tsx", "const t = Date.now();");
     expect(errors).toHaveLength(1);

@@ -365,12 +365,18 @@ def test_web_typecheck_and_tests_are_wired(render):
     assert package["scripts"]["typecheck"] == "next typegen && tsc --noEmit"
 
 
-def test_eslint_bans_dangerously_set_inner_html_in_web(render):
-    eslint = (
-        render(answers_set="web-only") / "packages/tooling/eslint.mjs"
-    ).read_text()
+def test_eslint_bans_raw_html_and_literal_text_in_web(render):
+    project = render(answers_set="web-only")
+    eslint = (project / "packages/tooling/eslint.mjs").read_text()
     assert "eslint-plugin-react-hooks" in eslint
     assert "dangerouslySetInnerHTML" in eslint
+    assert "JSXText[value=/\\p{L}/u]" in eslint
+    assert "INNER_HTML_BAN, LITERAL_TEXT_BAN" in eslint
+    test = (project / "packages/tooling/eslint-web.test.mjs").read_text()
+    assert "bans literal UI text in apps/web JSX" in test
+    standard = (project / "docs/CODING-STANDARD.md").read_text()
+    maint = next(line for line in standard.splitlines() if "| MAINT-1 |" in line)
+    assert "planned" not in maint and "`JSXText`" in maint
 
 
 def test_web_docs_are_mapped(render):
