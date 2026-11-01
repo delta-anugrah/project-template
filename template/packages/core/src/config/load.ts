@@ -14,6 +14,7 @@ type ParsedEnv = z.infer<typeof envSchema>;
 export type AppConfig = ParsedEnv & { project: string; release: string };
 
 const SHORT_SHA_LENGTH = 7;
+const FALLBACK_APP_ENV = "local";
 const PLACEHOLDER_SECRET = "change-me";
 const DEV_ONLY_FLAGS = ["AUTH_DEV_SESSIONS"];
 const DEV_ENVS: readonly string[] = ["local", "test"];
@@ -65,10 +66,30 @@ export function loadLoggerConfig(env: Env): LoggerConfig {
   return { project: PROJECT, APP_ENV, LOG_LEVEL, release: releaseOf(result.data) };
 }
 
+export interface LoggerConfigRepair {
+  config: LoggerConfig;
+  /** The base keys that were missing or invalid and took their default. */
+  invalid: string[];
+}
+
+/** Never throws: each valid base key is kept and only an invalid one takes its default, so a bad LOG_LEVEL cannot relabel env=prod. */
+export function loadLoggerConfigOrDefaults(env: Env): LoggerConfigRepair {
+  const invalid = Object.entries(baseSchema.shape)
+    .filter(([key, schema]) => !schema.safeParse(env[key]).success)
+    .map(([key]) => key);
+  const repaired = { ...env };
+  for (const key of invalid) repaired[key] = key === "APP_ENV" ? FALLBACK_APP_ENV : undefined;
+  return { config: loadLoggerConfig(repaired), invalid };
+}
+
 export function loadProcessConfig(): AppConfig {
   return loadConfig(process.env);
 }
 
 export function loadProcessLoggerConfig(): LoggerConfig {
   return loadLoggerConfig(process.env);
+}
+
+export function loadProcessLoggerConfigOrDefaults(): LoggerConfigRepair {
+  return loadLoggerConfigOrDefaults(process.env);
 }

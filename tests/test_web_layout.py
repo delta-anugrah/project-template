@@ -479,7 +479,9 @@ def test_client_error_reporter_is_wired(render):
     project = render(answers_set="web-only")
     route = (project / WEB / "src/app/client-errors/route.ts").read_text()
     assert "export function POST(" in route
-    assert 'source: "frontend"' in route and "loadProcessLoggerConfig()" in route
+    assert (
+        'source: "frontend"' in route and "loadProcessLoggerConfigOrDefaults()" in route
+    )
     assert "loadProcessConfig" not in route
     assert "@demo-shop/core" in route
     server = (project / PLATFORM / "report-server.ts").read_text()
@@ -548,8 +550,10 @@ def test_reporter_route_logs_with_only_the_logger_keys(render, answers_set):
     for title in (
         "logs a report when only APP_ENV is set, with no database settings",
         "still logs the report, plus a warning, when the env is invalid",
+        "keeps env=prod when only LOG_LEVEL is invalid",
     ):
         assert f'it("{title}"' in tests, title
     config = (project / "packages/core/src/config/load.ts").read_text()
     assert "export function loadLoggerConfig(" in config
+    assert "export function loadLoggerConfigOrDefaults(" in config
     assert "baseSchema.safeParse(env)" in config

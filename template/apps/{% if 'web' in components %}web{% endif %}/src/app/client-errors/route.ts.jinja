@@ -2,13 +2,11 @@ import { join } from "node:path";
 import {
   createLogger,
   isUuid,
-  loadProcessLoggerConfig,
+  loadProcessLoggerConfigOrDefaults,
   newId,
-  PROJECT,
   runWithContext,
   systemClock,
   type Logger,
-  type LoggerConfig,
 } from "@{{ project_slug }}/core";
 import { createRateLimiter } from "../../platform/rate-limit";
 import { CLIENT_ERRORS_PATH } from "../../platform/report-limits";
@@ -17,13 +15,6 @@ import { handleClientError } from "../../platform/report-server";
 const REPORTS_PER_MINUTE = 30;
 const WINDOW_MS = 60_000;
 const SOURCE_MAPS_DIR = ".sourcemaps";
-// Used only when the env is invalid, so a report is logged (with a warning) instead of lost to a 500.
-const FALLBACK_CONFIG: LoggerConfig = {
-  project: PROJECT,
-  APP_ENV: "local",
-  release: "unknown",
-  LOG_LEVEL: "info",
-};
 
 const limiter = createRateLimiter({
   limit: REPORTS_PER_MINUTE,
@@ -35,11 +26,13 @@ let logger: Logger | undefined;
 // Built on the first report, so `next build` never needs the runtime config; only the logger's keys are read.
 function frontendLogger(): Logger {
   if (logger) return logger;
-  try {
-    logger = createLogger({ config: loadProcessLoggerConfig(), source: "frontend" });
-  } catch (error) {
-    logger = createLogger({ config: FALLBACK_CONFIG, source: "frontend" });
-    logger.warn({ err: error }, "invalid logger config, frontend reports use default settings");
+  const { config, invalid } = loadProcessLoggerConfigOrDefaults();
+  logger = createLogger({ config, source: "frontend" });
+  if (invalid.length > 0) {
+    logger.warn(
+      { keys: invalid },
+      "invalid logger env keys, frontend reports use defaults for them",
+    );
   }
   return logger;
 }
