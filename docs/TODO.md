@@ -4,7 +4,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] P4 Worker, web, e2e (`v0.4.0`), including the frontend error reporter with server-side source maps
+- [ ] P4 Worker, web, e2e (`v0.4.0`), including the frontend error reporter with server-side source maps; tasks 1 to 3 done on `feat/plan-4-worker-web-e2e`, task 4 next
 
 ## Next
 

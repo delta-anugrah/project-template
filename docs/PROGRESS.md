@@ -2,6 +2,28 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-11-01 · template · Plan 4 tasks 1 to 3: worker, outbox relay, web skeleton (no PR yet)
+
+**1. Result**
+- `apps/worker` on pg-boss 12.38.0: role `app` runs it with `migrate: false`, the migrator installs the schema, exhausted jobs land in `dead_letter_jobs`.
+- Outbox relay: `FOR UPDATE SKIP LOCKED`, job and `published_at` in one transaction; events wait until a job with that queue name exists.
+- `apps/web` on Next 16.4.3: nonce CSP in `src/proxy.ts`, error pages that never read `error.message`.
+- Docs: `README.md`, `template/README.md.jinja`, `template/CLAUDE.md.jinja`, `db/README.md.jinja`, `CODING-STANDARD.md.jinja`, `DOCS-MAP.md.jinja`, `docs/TODO.md`.
+
+**2. Tests**
+- `make test-integration ANSWERS=worker-only`: 1 passed; `ANSWERS=web-only`: 1 passed; `ANSWERS=full`: 2 passed (implementer reports).
+- Not run: `make test`, integration `api-only` and `free`, `make dev` live. Task 8 runs them.
+
+**3. Needed from dev**
+- Nothing for these tasks.
+
+**4. Next**
+- Task 4: i18n and the typed API client, with the scope added by the rulings in the plan's SDD ledger (`.superpowers/sdd/2026-11-01-plan-4-worker-web-e2e/progress.md`).
+
+**Decisions**
+- `src/proxy.ts` instead of `src/middleware.ts`, because Next 16.4.3 deprecates middleware.
+- Outbox events with no queue are skipped and warned about once, instead of failing every second.
+
 ## 2026-11-01 · template · Owner decisions: template-owned edit guard and project extension files
 
 **1. Result**
