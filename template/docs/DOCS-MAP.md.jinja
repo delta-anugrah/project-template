@@ -27,3 +27,11 @@ API areas:
 | `make/api.mk`           | `docs/api.md`, `README.md` |
 | `postman/**`            | `docs/api.md`              |
 {%- endif %}
+{%- if 'worker' in components %}
+
+Worker areas:
+
+| Code area (glob) | Docs to update                         |
+| ---------------- | -------------------------------------- |
+| `apps/worker/**` | `README.md`, `docs/CODING-STANDARD.md` |
+{%- endif %}

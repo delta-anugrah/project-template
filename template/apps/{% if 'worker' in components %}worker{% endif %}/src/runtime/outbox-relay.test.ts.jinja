@@ -1,0 +1,45 @@
+// managed by project-template: change it upstream
+import { fixedClock, type DB } from "@{{ project_slug }}/core";
+import type { Kysely } from "kysely";
+import { describe, expect, it } from "vitest";
+import { startOutboxRelay } from "./outbox-relay.js";
+
+describe("startOutboxRelay", () => {
+  it("a failed batch is logged and the loop keeps going", async () => {
+    const lines: { obj: object; msg: string }[] = [];
+    const db = {
+      isTransaction: false,
+      transaction: () => {
+        throw new Error("db down");
+      },
+    } as unknown as Kysely<DB>;
+    const relay = startOutboxRelay({
+      db,
+      boss: { send: () => Promise.resolve(null) },
+      clock: fixedClock("2026-11-01T00:00:00Z"),
+      logger: { error: (obj, msg) => void lines.push({ obj, msg }) },
+      intervalMs: 5,
+    });
+    await expect.poll(() => lines.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
+    await relay.stop();
+    expect(lines[0]?.msg).toBe("outbox relay batch failed");
+    expect((lines[0]?.obj as { err: Error }).err.message).toBe("db down");
+  });
+
+  it("stop resolves at once when no batch is running", async () => {
+    const db = {
+      isTransaction: false,
+      transaction: () => {
+        throw new Error("db down");
+      },
+    } as unknown as Kysely<DB>;
+    const relay = startOutboxRelay({
+      db,
+      boss: { send: () => Promise.resolve(null) },
+      logger: { error: () => undefined },
+      intervalMs: 60_000,
+    });
+    await relay.stop();
+    await relay.stop();
+  });
+});

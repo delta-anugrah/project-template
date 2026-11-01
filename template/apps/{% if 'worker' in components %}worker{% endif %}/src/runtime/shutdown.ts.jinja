@@ -2,16 +2,21 @@
 import { installShutdownSteps, type SignalSource } from "@{{ project_slug }}/core";
 
 export type ShutdownDeps = {
+  relay?: { stop(): Promise<void> };
   worker: { stop(): Promise<void> };
   db: { destroy(): Promise<void> };
   logger: { info(msg: string): void; error(obj: object, msg: string): void };
   exit: (code: number) => void;
 };
 
-/** On SIGTERM or SIGINT: take no new jobs, let the running ones finish, close the pool, exit. */
+/** On SIGTERM or SIGINT: stop the outbox relay, take no new jobs, let the running ones finish, close the pool, exit. */
 export function installShutdown(source: SignalSource, deps: ShutdownDeps): void {
-  const { worker, db, logger, exit } = deps;
+  const { relay, worker, db, logger, exit } = deps;
+  const relayStep = relay
+    ? [{ run: () => relay.stop(), failure: "the outbox relay did not stop" }]
+    : [];
   const steps = [
+    ...relayStep,
     { run: () => worker.stop(), failure: "running jobs did not finish in time" },
     { run: () => db.destroy(), failure: "closing the database pool failed" },
   ];

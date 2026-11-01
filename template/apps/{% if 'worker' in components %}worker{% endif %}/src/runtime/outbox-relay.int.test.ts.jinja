@@ -1,0 +1,315 @@
+// managed by project-template: change it upstream
+import {
+  createDatabase,
+  createLogger,
+  enqueueOutbox,
+  fixedClock,
+  loadProcessConfig,
+  newId,
+  runWithContext,
+  withTransaction,
+} from "@{{ project_slug }}/core";
+import { sql } from "kysely";
+import type { PgBoss } from "pg-boss";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { createBoss } from "./boss.js";
+import {
+  relayOutboxBatch,
+  startOutboxRelay,
+  type OutboxRelay,
+  type RelayBoss,
+} from "./outbox-relay.js";
+import { defineJob } from "./run-job.js";
+import { startWorker, type Worker } from "./start-worker.js";
+
+const config = loadProcessConfig();
+const db = createDatabase(config.DATABASE_URL, {
+  onPoolError: (error) => {
+    throw error;
+  },
+});
+const clock = fixedClock("2026-11-01T00:00:00Z");
+const POLL_SECONDS = 0.5;
+const WAIT = { timeout: 15_000, interval: 100 };
+const BATCH = 100;
+const types: string[] = [];
+const bosses: PgBoss[] = [];
+const workers: Worker[] = [];
+const relays: OutboxRelay[] = [];
+
+type Line = Record<string, unknown>;
+
+function capture() {
+  const lines: Line[] = [];
+  const destination = { write: (msg: string) => void lines.push(JSON.parse(msg) as Line) };
+  return { lines, logger: createLogger({ config, source: "worker", destination }) };
+}
+
+function newType(): string {
+  const type = `test.${newId()}`;
+  types.push(type);
+  return type;
+}
+
+async function startBoss(): Promise<PgBoss> {
+  const boss = createBoss(config);
+  await boss.start();
+  bosses.push(boss);
+  return boss;
+}
+
+async function queueFor(boss: PgBoss): Promise<string> {
+  const type = newType();
+  await boss.createQueue(type);
+  return type;
+}
+
+type Seed = { type: string; payload?: object; requestId?: string | null; createdAt?: Date };
+
+async function seed(row: Seed): Promise<string> {
+  const id = newId();
+  await db
+    .insertInto("outbox")
+    .values({
+      id,
+      type: row.type,
+      payload: JSON.stringify(row.payload ?? { n: 1 }),
+      request_id: row.requestId ?? null,
+      ...(row.createdAt ? { created_at: row.createdAt } : {}),
+    })
+    .execute();
+  return id;
+}
+
+function outboxRow(id: string) {
+  return db.selectFrom("outbox").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
+}
+
+async function jobsOf(queue: string) {
+  const { rows } = await sql<{ id: string; data: unknown; singleton_key: string | null }>`
+    select id, data, singleton_key from pgboss.job where name = ${queue}`.execute(db);
+  return rows;
+}
+
+function spy(boss: PgBoss, sent: string[]): RelayBoss {
+  return {
+    send: (name, data, options) => {
+      sent.push(options.id ?? "");
+      return boss.send(name, data, options);
+    },
+  };
+}
+
+function deps(boss: RelayBoss, logger = capture().logger) {
+  return { db, boss, clock, batchSize: BATCH, logger };
+}
+
+afterEach(async () => {
+  await Promise.all(relays.splice(0).map((relay) => relay.stop()));
+  await Promise.all(workers.splice(0).map((worker) => worker.stop()));
+  await Promise.all(bosses.splice(0).map((boss) => boss.stop({ graceful: false })));
+  await db.deleteFrom("outbox").where("type", "in", types).execute();
+  await sql`delete from pgboss.job where name = any(${types})`.execute(db);
+  await sql`delete from pgboss.queue where name = any(${types})`.execute(db);
+  types.length = 0;
+});
+
+afterAll(async () => {
+  await db.destroy();
+});
+
+describe("outbox relay", () => {
+  it("publishes unpublished rows in created order", async () => {
+    const boss = await startBoss();
+    const [a, b, c] = [await queueFor(boss), await queueFor(boss), await queueFor(boss)] as [
+      string,
+      string,
+      string,
+    ];
+    const at = (minute: number) => new Date(Date.UTC(2020, 0, 1, 0, minute));
+    const idA = await seed({ type: a, createdAt: at(3) });
+    const idB = await seed({ type: b, createdAt: at(1) });
+    const idC = await seed({ type: c, createdAt: at(2) });
+    const sent: string[] = [];
+    const published = await relayOutboxBatch(deps(spy(boss, sent)));
+    expect(published).toBe(3);
+    expect(sent.filter((id) => [idA, idB, idC].includes(id))).toEqual([idB, idC, idA]);
+    for (const id of [idA, idB, idC]) {
+      expect((await outboxRow(id)).published_at).toEqual(clock.now());
+    }
+    expect(await relayOutboxBatch(deps(spy(boss, [])))).toBe(0);
+  });
+
+  it("parallel relays publish each row once", async () => {
+    const boss = await startBoss();
+    const queue = await queueFor(boss);
+    const ids = await Promise.all(Array.from({ length: 10 }, () => seed({ type: queue })));
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let started = () => {};
+    const running = new Promise<void>((resolve) => (started = resolve));
+    const slow: RelayBoss = {
+      send: async (name, data, options) => {
+        started();
+        await gate;
+        return boss.send(name, data, options);
+      },
+    };
+    const first = relayOutboxBatch(deps(slow));
+    await running;
+    expect(await relayOutboxBatch(deps(boss))).toBe(0);
+    release();
+    expect(await first).toBe(10);
+    const jobs = await jobsOf(queue);
+    expect(jobs.map((job) => job.id).sort()).toEqual([...ids].sort());
+    expect(jobs.map((job) => job.singleton_key).sort()).toEqual([...ids].sort());
+  });
+
+  it("redelivered outbox event runs its handler once", async () => {
+    const boss = createBoss(config);
+    const type = newType();
+    const calls: string[] = [];
+    const job = defineJob({
+      queue: type,
+      schema: z.object({ n: z.number() }),
+      handler: (_data, ctx) => Promise.resolve(void calls.push(ctx.jobId)),
+    });
+    const { logger } = capture();
+    workers.push(
+      await startWorker({ boss, db, logger, jobs: [job], pollingIntervalSeconds: POLL_SECONDS }),
+    );
+    bosses.push(boss);
+    const id = await seed({ type });
+    await boss.send(type, { requestId: null, data: { n: 1 } }, { id });
+    expect(await relayOutboxBatch(deps(boss))).toBe(1);
+    expect((await outboxRow(id)).published_at).not.toBeNull();
+    expect((await jobsOf(type)).map((row) => row.id)).toEqual([id]);
+    await vi.waitFor(() => expect(calls).toEqual([id]), WAIT);
+    await vi.waitFor(async () => {
+      const { rows } = await sql<{ state: string }>`
+        select state from pgboss.job where id = ${id}`.execute(db);
+      expect(rows[0]?.state).toBe("completed");
+    }, WAIT);
+    expect(calls).toEqual([id]);
+  });
+
+  it("request id reaches the job", async () => {
+    const boss = createBoss(config);
+    const type = newType();
+    const requestId = newId();
+    const seen: string[] = [];
+    const job = defineJob({
+      queue: type,
+      schema: z.object({ orderId: z.string() }),
+      handler: (_data, ctx) => Promise.resolve(void seen.push(ctx.requestId)),
+    });
+    const { lines, logger } = capture();
+    workers.push(
+      await startWorker({ boss, db, logger, jobs: [job], pollingIntervalSeconds: POLL_SECONDS }),
+    );
+    bosses.push(boss);
+    await runWithContext({ requestId }, () =>
+      withTransaction(db, (trx) => enqueueOutbox(trx, { type, payload: { orderId: "o-1" } })),
+    );
+    expect(await relayOutboxBatch(deps(boss, logger))).toBe(1);
+    await vi.waitFor(() => expect(seen).toEqual([requestId]), WAIT);
+    const [queued] = await jobsOf(type);
+    expect(queued?.data).toEqual({ requestId, data: { orderId: "o-1" } });
+    await vi.waitFor(
+      () =>
+        expect(lines.some((line) => line.msg === "job done" && line.requestId === requestId)).toBe(
+          true,
+        ),
+      WAIT,
+    );
+  });
+
+  it("a broker failure leaves published_at empty", async () => {
+    const boss = await startBoss();
+    const type = await queueFor(boss);
+    const id = await seed({ type });
+    const { lines, logger } = capture();
+    const broken: RelayBoss = { send: () => Promise.reject(new Error("broker down")) };
+    expect(await relayOutboxBatch(deps(broken, logger))).toBe(0);
+    expect((await outboxRow(id)).published_at).toBeNull();
+    const failed = lines.filter((line) => line.outboxId === id);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ level: "error", msg: "outbox event not published", type });
+    expect(await jobsOf(type)).toEqual([]);
+    expect(await relayOutboxBatch(deps(boss))).toBe(1);
+    expect((await outboxRow(id)).published_at).toEqual(clock.now());
+  });
+
+  it("a failure after the send rolls the job back with the row", async () => {
+    const boss = await startBoss();
+    const type = await queueFor(boss);
+    const id = await seed({ type });
+    const crashing: RelayBoss = {
+      send: async (name, data, options) => {
+        await boss.send(name, data, options);
+        throw new Error("crash after the send");
+      },
+    };
+    expect(await relayOutboxBatch(deps(crashing))).toBe(0);
+    expect((await outboxRow(id)).published_at).toBeNull();
+    expect(await jobsOf(type)).toEqual([]);
+    expect(await relayOutboxBatch(deps(boss))).toBe(1);
+    expect((await jobsOf(type)).map((row) => row.id)).toEqual([id]);
+  });
+
+  it("an event type with no queue stays unpublished and is logged without blocking the others", async () => {
+    const boss = await startBoss();
+    const orphanType = newType();
+    const type = await queueFor(boss);
+    const orphan = await seed({ type: orphanType, createdAt: new Date(Date.UTC(2020, 0, 1)) });
+    const good = await seed({ type, createdAt: new Date(Date.UTC(2020, 0, 2)) });
+    const { lines, logger } = capture();
+    expect(await relayOutboxBatch(deps(boss, logger))).toBe(1);
+    expect((await outboxRow(orphan)).published_at).toBeNull();
+    expect((await outboxRow(good)).published_at).toEqual(clock.now());
+    const failed = lines.filter((line) => line.outboxId === orphan);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ level: "error", type: orphanType });
+    expect(JSON.stringify(failed[0])).toContain("does not exist");
+  });
+
+  it("the relay loop publishes new rows until it is stopped", async () => {
+    const boss = await startBoss();
+    const type = await queueFor(boss);
+    const { logger } = capture();
+    const relay = startOutboxRelay({ ...deps(boss, logger), intervalMs: 50 });
+    relays.push(relay);
+    const id = await seed({ type });
+    await vi.waitFor(async () => expect((await outboxRow(id)).published_at).not.toBeNull(), WAIT);
+    await relay.stop();
+    expect((await jobsOf(type)).map((row) => row.id)).toEqual([id]);
+  });
+
+  it("stop waits for the batch that is running", async () => {
+    const boss = await startBoss();
+    const type = await queueFor(boss);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let started = () => {};
+    const running = new Promise<void>((resolve) => (started = resolve));
+    const slow: RelayBoss = {
+      send: async (name, data, options) => {
+        started();
+        await gate;
+        return boss.send(name, data, options);
+      },
+    };
+    const id = await seed({ type });
+    const relay = startOutboxRelay({ ...deps(slow), intervalMs: 50 });
+    relays.push(relay);
+    await running;
+    let stopped = false;
+    const stopping = relay.stop().then(() => (stopped = true));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    expect((await outboxRow(id)).published_at).not.toBeNull();
+  });
+});

@@ -25,7 +25,7 @@ Run `make configure` to change your answers later, for example when you know the
 
 ## Worker
 
-`apps/worker` runs background jobs on pg-boss (Postgres, no Redis). Run `make db-migrate` first (it installs the queue schema), then `pnpm --filter @{{ project_slug }}/worker dev`. Add jobs in `apps/worker/src/main.ts`: `defineJob({ queue, schema, handler })` and put it in the `jobs` list. Every job retries with backoff and lands in the `dead_letter_jobs` table when exhausted. `apps/worker/src/runtime/**` is template-owned: change it upstream, not here.
+`apps/worker` runs background jobs on pg-boss (Postgres, no Redis). Run `make db-migrate` first (it installs the queue schema), then `pnpm --filter @{{ project_slug }}/worker dev`. Add jobs in `apps/worker/src/main.ts`: `defineJob({ queue, schema, handler })` and put it in the `jobs` list. Every job retries with backoff and lands in the `dead_letter_jobs` table when exhausted. The worker also runs the outbox relay: it turns each `enqueueOutbox` event into a job on the queue named by the event `type`, so every event type needs a `defineJob` with that queue name (an event with no queue is logged and stays unpublished). `apps/worker/src/runtime/**` is template-owned: change it upstream, not here.
 {%- endif %}
 {%- if 'api' in components %}
 

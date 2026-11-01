@@ -29,7 +29,7 @@ def test_coding_standard_has_no_plan_three_markers(render):
 def test_web_only_coding_standard_has_no_plan_three_markers(render):
     text = (render(answers_set="web-only") / "docs/CODING-STANDARD.md").read_text()
     assert "planned: plan 3" not in text
-    assert "jobs (planned: plan 4)" in text
+    assert "jobs and the outbox relay (with worker)" in text
     assert "outbox.int.test.ts" not in text
     assert "`file_guard` denies edits to committed migrations (every render)" in text
     assert "statement_timeout" not in text

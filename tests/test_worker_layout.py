@@ -19,6 +19,9 @@ RUNTIME_FILES = (
     "shutdown.ts",
     "shutdown.test.ts",
     "run-job.int.test.ts",
+    "outbox-relay.ts",
+    "outbox-relay.test.ts",
+    "outbox-relay.int.test.ts",
 )
 WORKER_PATHS = (
     "apps/worker/package.json",
@@ -144,6 +147,7 @@ def test_main_wires_config_logger_boss_and_shutdown(render):
     assert "onPoolError" in main
     assert "createBoss(config)" in main and "startWorker(" in main
     assert "installShutdown(" in main
+    assert "startOutboxRelay(" in main and "relay" in main.split("installShutdown(")[1]
     shutdown = (project / f"{RUNTIME}/shutdown.ts").read_text()
     assert "installShutdownSteps" in shutdown and "worker.stop()" in shutdown
 
@@ -232,3 +236,70 @@ def test_failed_dead_letter_write_is_logged_and_rethrown(render):
     text = (render(answers_set="worker-only") / f"{RUNTIME}/dead-letter.ts").read_text()
     assert '"dead letter write failed"' in text
     assert "throw err" in text
+
+
+def test_relay_publishes_inside_one_locked_transaction_with_the_request_id(render):
+    text = (
+        render(answers_set="worker-only") / f"{RUNTIME}/outbox-relay.ts"
+    ).read_text()
+    assert text.startswith(HEADER)
+    for needle in (
+        ".forUpdate()",
+        ".skipLocked()",
+        "withTransaction(",
+        "db: joinTransaction(trx)",
+        "singletonKey: row.id",
+        "id: row.id",
+        "toEnvelope(row.payload, row.request_id)",
+        "published_at: clock.now()",
+        '"outbox event not published"',
+        "DEFAULT_BATCH_SIZE = 100",
+        "DEFAULT_INTERVAL_MS = 1000",
+    ):
+        assert needle in text, needle
+    assert "new Date(" not in text and "Date.now" not in text
+
+
+def test_shutdown_stops_the_relay_before_the_worker(render):
+    text = (render(answers_set="worker-only") / f"{RUNTIME}/shutdown.ts").read_text()
+    assert (
+        text.index("relay.stop()")
+        < text.index("worker.stop()")
+        < text.index("db.destroy()")
+    )
+
+
+def test_standard_names_the_worker_tests_when_the_worker_is_rendered(render):
+    standard = (
+        render(answers_set="worker-only") / "docs/CODING-STANDARD.md"
+    ).read_text()
+    rows = {
+        line.split("|")[1].strip(): line
+        for line in standard.splitlines()
+        if line.startswith("| ")
+    }
+    for name in (
+        "redelivered outbox event runs its handler once",
+        "parallel relays publish each row once",
+    ):
+        assert name in rows["SCALE-4"], name
+    assert "planned: plan 4" not in rows["SCALE-4"]
+    assert "request id reaches the job" in rows["PROD-2"]
+    assert "(with worker)" not in rows["SCALE-4"] + rows["PROD-2"]
+
+
+def test_standard_and_docs_map_skip_the_worker_when_it_is_absent(render):
+    project = render(answers_set="api-only")
+    standard = (project / "docs/CODING-STANDARD.md").read_text()
+    assert "apps/worker" not in standard
+    assert "(with worker)" in standard
+    assert "apps/worker" not in (project / "docs/DOCS-MAP.md").read_text()
+
+
+def test_docs_map_has_a_worker_row(render):
+    text = (render(answers_set="worker-only") / "docs/DOCS-MAP.md").read_text()
+    assert re.search(
+        r"^\| `apps/worker/\*\*`\s+\| `README.md`, `docs/CODING-STANDARD.md`",
+        text,
+        re.MULTILINE,
+    )
