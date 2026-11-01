@@ -1,51 +1,37 @@
 import { join } from "node:path";
-import {
-  createLogger,
-  isUuid,
-  loadProcessLoggerConfigOrDefaults,
-  newId,
-  runWithContext,
-  systemClock,
-  type Logger,
-} from "@{{ project_slug }}/core";
+import { runWithContext, systemClock } from "@{{ project_slug }}/core";
+import { frontendLogger, requestIdFrom } from "../../platform/frontend-log";
 import { createRateLimiter } from "../../platform/rate-limit";
-import { CLIENT_ERRORS_PATH } from "../../platform/report-limits";
+import {
+  CLIENT_ERRORS_PATH,
+  REPORT_WINDOW_MS,
+  REPORTS_PER_MINUTE_PER_CLIENT,
+  REPORTS_PER_MINUTE_TOTAL,
+} from "../../platform/report-limits";
 import { handleClientError } from "../../platform/report-server";
 
-const REPORTS_PER_MINUTE = 30;
-const WINDOW_MS = 60_000;
 const SOURCE_MAPS_DIR = ".sourcemaps";
 
 const limiter = createRateLimiter({
-  limit: REPORTS_PER_MINUTE,
-  windowMs: WINDOW_MS,
+  limit: REPORTS_PER_MINUTE_PER_CLIENT,
+  windowMs: REPORT_WINDOW_MS,
   clock: systemClock,
 });
-let logger: Logger | undefined;
-
-// Built on the first report, so `next build` never needs the runtime config; only the logger's keys are read.
-function frontendLogger(): Logger {
-  if (logger) return logger;
-  const { config, invalid } = loadProcessLoggerConfigOrDefaults();
-  logger = createLogger({ config, source: "frontend" });
-  if (invalid.length > 0) {
-    logger.warn(
-      { keys: invalid },
-      "invalid logger env keys, frontend reports use defaults for them",
-    );
-  }
-  return logger;
-}
+const globalLimiter = createRateLimiter({
+  limit: REPORTS_PER_MINUTE_TOTAL,
+  windowMs: REPORT_WINDOW_MS,
+  clock: systemClock,
+});
 
 /** Browser error reports (sendBeacon) land here; they are logged as source=frontend. */
 export function POST(request: Request): Promise<Response> {
-  const sent = request.headers.get("x-request-id") ?? "";
-  const requestId = isUuid(sent) ? sent : newId();
+  const requestId = requestIdFrom(request.headers.get("x-request-id"));
   return runWithContext({ requestId, route: CLIENT_ERRORS_PATH, method: "POST" }, () =>
     handleClientError(request, {
       logger: frontendLogger(),
       mapsDir: join(process.cwd(), SOURCE_MAPS_DIR),
       limiter,
+      globalLimiter,
     }),
   );
 }

@@ -23,6 +23,8 @@ export interface ClientErrorDeps {
   logger: ReportLogger;
   mapsDir: string;
   limiter: Limiter;
+  /** Checked before the per-client limiter, under one key for every client. */
+  globalLimiter: Limiter;
 }
 
 interface Report {
@@ -35,6 +37,20 @@ const STATUS = { accepted: 204, badRequest: 400, tooLarge: 413, tooMany: 429 } a
 const MAX_CLIENT_KEY_CHARS = 64;
 const UNKNOWN_CLIENT = "unknown";
 const FALLBACK_TYPE = "FrontendError";
+const GLOBAL_KEY = "all";
+// Only native names reach err.type; any other name a client sends would make a new error group (and alert).
+const NATIVE_TYPES = new Set([
+  "Error",
+  "TypeError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "EvalError",
+  "URIError",
+  "AggregateError",
+  "ChunkLoadError",
+  "UnhandledRejection",
+]);
 const LEADING_TYPE = /^([A-Za-z_$][\w$]{0,63})(?::|$)/;
 
 const reply = (status: number) => new Response(null, { status });
@@ -84,13 +100,14 @@ function parseReport(text: string): Report | undefined {
   return { message, stack: stackText, digest: digestText };
 }
 
-/** An error whose class name is the browser error's type, so the log's err.type groups reports like the api's do. */
+/** An error whose class name is the browser error's native type (else FrontendError), so err.type groups reports. */
 function namedError(
   stack: string | undefined,
   message: string,
   at: string | undefined,
 ): Error & { at?: string } {
-  const type = stack ? (LEADING_TYPE.exec(stack)?.[1] ?? FALLBACK_TYPE) : FALLBACK_TYPE;
+  const leading = stack === undefined ? undefined : LEADING_TYPE.exec(stack)?.[1];
+  const type = leading !== undefined && NATIVE_TYPES.has(leading) ? leading : FALLBACK_TYPE;
   const Named = { [type]: class extends Error {} }[type] ?? Error;
   const err: Error & { at?: string } = new Named(message);
   if (stack === undefined) delete err.stack;
@@ -113,11 +130,12 @@ async function logReport(report: Report, deps: ClientErrorDeps): Promise<void> {
   );
 }
 
-/** Takes one browser error report: 204 when logged, 400 for a bad body, 413 for a big one, 429 over the limit. */
+/** Takes one browser error report: 204 when logged, 400 for a bad body, 413 for a big one, 429 over a limit. */
 export async function handleClientError(
   request: Request,
   deps: ClientErrorDeps,
 ): Promise<Response> {
+  if (!deps.globalLimiter.allow(GLOBAL_KEY)) return reply(STATUS.tooMany);
   if (!deps.limiter.allow(clientKey(request))) return reply(STATUS.tooMany);
   const text = await readCapped(request);
   if (text === null) return reply(STATUS.tooLarge);

@@ -3,8 +3,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { MAX_BODY_BYTES, MAX_STACK_CHARS } from "./report-limits";
-import type { Limiter } from "./rate-limit";
+import { createRateLimiter, type Limiter } from "./rate-limit";
+import {
+  MAX_BODY_BYTES,
+  MAX_STACK_CHARS,
+  REPORT_WINDOW_MS,
+  REPORTS_PER_MINUTE_TOTAL,
+} from "./report-limits";
 import { handleClientError, type ReportFields, type ReportLogger } from "./report-server";
 
 let logged: ReportFields[] = [];
@@ -17,8 +22,8 @@ function post(body: string, headers: Record<string, string> = {}): Request {
   return new Request("http://web.test/client-errors", { method: "POST", body, headers });
 }
 
-const run = (request: Request, limiter = open) =>
-  handleClientError(request, { logger, mapsDir, limiter });
+const run = (request: Request, limiter = open, globalLimiter = open) =>
+  handleClientError(request, { logger, mapsDir, limiter, globalLimiter });
 
 beforeEach(() => {
   logged = [];
@@ -77,6 +82,36 @@ describe("handleClientError", () => {
     expect(logged[0]?.err.stack).toBe(stack);
     expect(logged[0]?.err.at).toBeUndefined();
     expect("at" in (logged[0]?.err ?? {})).toBe(true);
+  });
+
+  it("names only native error types and calls every other type FrontendError", async () => {
+    for (const type of ["ChunkLoadError", "PaymentError", "x".repeat(40)]) {
+      await run(post(JSON.stringify({ message: "m", stack: `${type}: m` })));
+    }
+    expect(logged.map((line) => line.err.constructor.name)).toEqual([
+      "ChunkLoadError",
+      "FrontendError",
+      "FrontendError",
+    ]);
+  });
+
+  it("caps reports across all clients before the per-client limit", async () => {
+    const clock = { now: () => new Date(0) };
+    const total = createRateLimiter({
+      limit: REPORTS_PER_MINUTE_TOTAL,
+      windowMs: REPORT_WINDOW_MS,
+      clock,
+    });
+    const body = JSON.stringify({ message: "m" });
+    for (let i = 0; i < REPORTS_PER_MINUTE_TOTAL; i += 1) {
+      const from = { "x-forwarded-for": `192.0.2.${i % 250}` };
+      expect((await run(post(body, from), open, total)).status).toBe(204);
+    }
+    let perClientChecked = false;
+    const perClient: Limiter = { allow: () => ((perClientChecked = true), true) };
+    expect((await run(post(body), perClient, total)).status).toBe(429);
+    expect(perClientChecked).toBe(false);
+    expect(logged).toHaveLength(REPORTS_PER_MINUTE_TOTAL);
   });
 
   it("falls back to FrontendError when the stack names no usable type", async () => {

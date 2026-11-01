@@ -1,4 +1,5 @@
-import { defineConfig } from "vitest/config";
+{% if 'web' in components %}import { globSync } from "node:fs";
+{% endif %}import { defineConfig } from "vitest/config";
 {%- if database == 'postgres' %}
 import { integrationProject } from "./packages/tooling/vitest-integration.mjs";
 {%- endif %}
@@ -7,6 +8,16 @@ import { unitProject } from "./packages/tooling/vitest.mjs";
 // react-server resolves server-only to its empty build, as Next does for server code.
 const WEB_SERVER_CONDITIONS = ["react-server"];
 const WEB_TESTS = ["src/**/*.test.ts", "scripts/**/*.test.ts"];
+// A .test.tsx would never run, and react-server (React's server build) could not render it anyway.
+const SILENT_WEB_TESTS = globSync("apps/web/**/*.test.tsx", {
+  cwd: import.meta.dirname,
+  exclude: ["**/node_modules/**"],
+});
+if (SILENT_WEB_TESTS.length > 0) {
+  throw new Error(
+    `write web tests as .test.ts (they run under the react-server condition): ${SILENT_WEB_TESTS.join(", ")}`,
+  );
+}
 {%- endif %}
 
 // Spec 8: thresholds per logic area, tuned during the pilot and never lowered after v1.

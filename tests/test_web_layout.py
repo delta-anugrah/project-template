@@ -17,6 +17,8 @@ REPORT_SERVER = (
     f"{PLATFORM}/report-server.ts",
     f"{PLATFORM}/map-stack.ts",
     f"{PLATFORM}/rate-limit.ts",
+    f"{PLATFORM}/frontend-log.ts",
+    f"{PLATFORM}/request-error.ts",
     f"{PLATFORM}/scrub.ts",
     f"{PLATFORM}/byte-lru.ts",
     f"{PLATFORM}/source-map-guard.ts",
@@ -68,6 +70,7 @@ WEB_PATHS = (
     f"{PLATFORM}/report-limits.ts",
     f"{WEB}/src/components/error-reporter.tsx",
     f"{WEB}/src/app/client-errors/route.ts",
+    f"{WEB}/src/instrumentation.ts",
     f"{WEB}/scripts/move-source-maps.mjs",
     f"{WEB}/src/proxy.ts",
     "make/web.mk",
@@ -487,11 +490,15 @@ def test_client_error_reporter_is_wired(render):
     project = render(answers_set="web-only")
     route = (project / WEB / "src/app/client-errors/route.ts").read_text()
     assert "export function POST(" in route
-    assert (
-        'source: "frontend"' in route and "loadProcessLoggerConfigOrDefaults()" in route
-    )
-    assert "loadProcessConfig" not in route
+    assert "logger: frontendLogger()," in route and "globalLimiter," in route
     assert "@demo-shop/core" in route
+    log = (project / PLATFORM / "frontend-log.ts").read_text()
+    assert 'source: "frontend"' in log
+    assert "loadProcessLoggerConfigOrDefaults()" in log
+    assert "loadProcessConfig" not in route + log
+    limits = (project / PLATFORM / "report-limits.ts").read_text()
+    assert "REPORTS_PER_MINUTE_PER_CLIENT = 30;" in limits
+    assert "REPORTS_PER_MINUTE_TOTAL = 120;" in limits
     server = (project / PLATFORM / "report-server.ts").read_text()
     assert "export async function handleClientError(" in server
     client = (project / PLATFORM / "report-client.ts").read_text()
@@ -529,6 +536,11 @@ def test_reporter_tests_cover_the_endpoint_limits(render):
         'it("logs the plan 3 fields"'
         in (project / PLATFORM / "report-server.log.test.ts").read_text()
     )
+    for title in (
+        "names only native error types and calls every other type FrontendError",
+        "caps reports across all clients before the per-client limit",
+    ):
+        assert f'it("{title}"' in server, title
     assert (
         'it("scrubs emails and long digit runs"'
         in (project / PLATFORM / "scrub.test.ts").read_text()
@@ -744,3 +756,45 @@ def test_e2e_runs_in_template_ci():
     runs = "\n".join(step.get("run", "") for step in job["steps"])
     assert "playwright install --with-deps chromium" in runs
     assert "make e2e" in runs and "make render" in runs
+
+
+def test_server_errors_are_logged_by_instrumentation(render):
+    project = render(answers_set="web-only")
+    instrumentation = (project / WEB / "src/instrumentation.ts").read_text()
+    assert 'if (process.env.NEXT_RUNTIME !== "nodejs") return;' in instrumentation
+    assert 'await import("./platform/request-error")' in instrumentation
+    assert not instrumentation.startswith(HEADER)
+    handler = (project / PLATFORM / "request-error.ts").read_text()
+    assert (
+        "export const onRequestError = requestErrorHandler(frontendLogger);" in handler
+    )
+    assert "request.headers[" in handler and "request.path" not in handler
+    test = (project / PLATFORM / "request-error.test.ts").read_text()
+    assert (
+        'it("logs a server error as source=frontend with the digest and the plan 3 fields"'
+        in test
+    )
+    readme = (project / "README.md").read_text()
+    assert "`apps/web/src/instrumentation.ts`" in readme
+    assert "120 a minute across all clients" in readme
+
+
+def test_vitest_refuses_web_tsx_tests(render):
+    project = render(answers_set="web-only")
+    vitest = (project / "vitest.config.ts").read_text()
+    assert vitest.startswith(
+        'import { globSync } from "node:fs";\nimport { defineConfig }'
+    )
+    assert 'globSync("apps/web/**/*.test.tsx", {' in vitest
+    assert (
+        "write web tests as .test.ts (they run under the react-server condition)"
+        in vitest
+    )
+    readme = (project / "README.md").read_text()
+    assert "Write web tests as .test.ts files for now" in readme
+
+
+def test_vitest_has_no_web_guard_without_the_web(render):
+    vitest = (render(answers_set="api-only") / "vitest.config.ts").read_text()
+    assert vitest.startswith('import { defineConfig } from "vitest/config";')
+    assert "globSync" not in vitest
