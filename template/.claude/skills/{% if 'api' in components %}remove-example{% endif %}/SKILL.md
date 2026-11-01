@@ -14,6 +14,7 @@ The orders module shows every API pattern on one table. Remove it once a real mo
 2. Delete the code and the contract:
    - the whole `apps/api/src/modules/orders/` folder (routes, controller, service, repository, constants, the service unit test and the three `*.int.test.ts` files)
    - `packages/contracts/src/orders.ts`
+   - the k6 script `tests/load/orders.js` and its line in `tests/load/README.md`
 3. Remove what pointed at them:
    - `apps/api/src/app.ts`: the `ordersRoutes` import and its call.
    - `packages/contracts/src/index.ts`: the export lines that import from the orders file.

@@ -30,6 +30,7 @@
 {%- if 'api' in components %}
 - `make api-dev`: the local Postgres plus the api in watch mode (see `docs/api.md`).
 - `make api-docs`: regenerate `packages/contracts/openapi.json`, the Postman collection and `packages/contracts/src/api-types.gen.ts` after a route or schema change; `make check-api-docs` (part of `make check`) fails when they are stale.
+- `make load SCRIPT=<name> BASE_URL=<url>`: a k6 script from `tests/load/` (Docker); on demand only, never in CI, and there is no default host (see `tests/load/README.md`).
 {%- endif %}
 {%- if 'web' in components %}
 - `make web-dev`, `make web-build`: the web app in watch mode, and a production build (`make check` runs it).

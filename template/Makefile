@@ -10,8 +10,13 @@ help: ## Show this list
 doctor: ## Check local tools and versions
 	bash scripts/doctor.sh
 
-configure: ## Change the project answers (domains, deploy target, ...)
-	copier update --trust --vcs-ref=:current:
+# Extra copier update flags, for example --defaults --data-file answers.yml when a script runs it.
+COPIER_ARGS ?=
+
+# The answers can add components and their dependencies, so the lockfile is refreshed, not frozen.
+configure: ## Change the project answers (components, domains, deploy target, ...), then refresh the dependencies
+	copier update --trust --vcs-ref=:current: $(COPIER_ARGS)
+	pnpm install --no-frozen-lockfile
 
 setup: ## Install dependencies
 	if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install; fi
