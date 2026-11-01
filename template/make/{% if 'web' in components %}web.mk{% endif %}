@@ -1,0 +1,13 @@
+# managed by project-template: change it upstream
+
+.PHONY: web-dev web-build
+
+DEV_TARGETS += web-dev
+
+web-dev: ## Start the web app in watch mode on port 3001
+	pnpm --dir apps/web run dev
+
+web-build: ## Build the web app for production (next build)
+	pnpm --dir apps/web run build
+
+check: web-build

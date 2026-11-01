@@ -2,6 +2,9 @@
 import js from "@eslint/js";
 import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
 import tseslint from "typescript-eslint";
+{%- if 'web' in components %}
+import reactHooks from "eslint-plugin-react-hooks";
+{%- endif %}
 
 const MAX_LINES = 300;
 const MAX_LINES_PER_FUNCTION = 50;
@@ -36,6 +39,24 @@ const PROCESS_ENV_BAN = {
   message: "read config through packages/core config (PROD-5)",
 };
 
+const CLOCK_BANS = [
+  {
+    selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+    message: "inject the Clock from packages/core (DATA-5)",
+  },
+  {
+    selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']",
+    message: "inject the Clock from packages/core (DATA-5)",
+  },
+];
+{%- if 'web' in components %}
+const WEB_FILES = ["apps/web/**/*.ts", "apps/web/**/*.tsx"];
+const INNER_HTML_BAN = {
+  selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+  message: "render text, never raw HTML (SEC-5)",
+};
+{%- endif %}
+
 /** @type {import("eslint").Linter.RulesRecord} */
 const rules = {
   "no-undef": "off",
@@ -55,17 +76,7 @@ const rules = {
     },
   ],
   "no-restricted-properties": ["error", PROCESS_ENV_BAN],
-  "no-restricted-syntax": [
-    "error",
-    {
-      selector: "NewExpression[callee.name='Date'][arguments.length=0]",
-      message: "inject the Clock from packages/core (DATA-5)",
-    },
-    {
-      selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']",
-      message: "inject the Clock from packages/core (DATA-5)",
-    },
-  ],
+  "no-restricted-syntax": ["error", ...CLOCK_BANS],
   "@eslint-community/eslint-comments/require-description": "error",
   "max-lines": ["error", { max: MAX_LINES, ...SKIP_BLANK_AND_COMMENTS }],
   "max-lines-per-function": ["error", { max: MAX_LINES_PER_FUNCTION, ...SKIP_BLANK_AND_COMMENTS }],
@@ -95,11 +106,25 @@ function layeringConfig() {
     ...layerBlocks,
   ];
 }
+{%- if 'web' in components %}
 
-/** @param {{ tsconfigRootDir: string }} options @returns {import("eslint").Linter.Config[]} */
+/** @returns {import("eslint").Linter.Config[]} React hook rules and the raw HTML ban for apps/web. */
+function webConfig() {
+  return [
+    { ...reactHooks.configs.flat.recommended, files: WEB_FILES },
+    {
+      files: WEB_FILES,
+      ignores: TEST_FILES,
+      rules: { "no-restricted-syntax": ["error", ...CLOCK_BANS, INNER_HTML_BAN] },
+    },
+  ];
+}
+{%- endif %}
+
+/** @param {% raw %}{{ tsconfigRootDir: string }}{% endraw %} options @returns {import("eslint").Linter.Config[]} */
 export function baseConfig({ tsconfigRootDir }) {
   return [
-    { ignores: ["**/dist/", "**/coverage/", "**/.next/"] },
+    { ignores: ["**/dist/", "**/coverage/", "**/.next/", "**/next-env.d.ts"] },
     { linterOptions: { reportUnusedDisableDirectives: "error" } },
     js.configs.recommended,
     ...tseslint.configs.recommendedTypeChecked,
@@ -131,5 +156,8 @@ export function baseConfig({ tsconfigRootDir }) {
       },
     },
     ...layeringConfig(),
+{%- if 'web' in components %}
+    ...webConfig(),
+{%- endif %}
   ];
 }

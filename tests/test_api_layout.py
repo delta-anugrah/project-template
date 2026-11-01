@@ -196,9 +196,11 @@ def test_dev_target_starts_db_then_api_in_watch_mode(render):
     project = render(answers_set="full")
     mk = (project / "make/api.mk").read_text()
     assert mk.startswith("# managed by project-template: change it upstream")
-    assert re.search(r"^\.PHONY: dev api-docs check-api-docs$", mk, re.MULTILINE)
-    assert re.search(r"^dev: db-up ## ", mk, re.MULTILINE)
-    assert "dev\t" in make(project, "help").stdout
+    assert re.search(r"^\.PHONY: api-dev api-docs check-api-docs$", mk, re.MULTILINE)
+    assert re.search(r"^api-dev: db-up ## ", mk, re.MULTILINE)
+    assert "DEV_TARGETS += api-dev" in mk
+    help_text = make(project, "help").stdout
+    assert "dev\t" in help_text and "api-dev\t" in help_text
     api = json.loads((project / "apps/api/package.json").read_text())
     assert api["scripts"]["dev"].startswith("tsx watch ")
     assert "tsx" in api["devDependencies"]

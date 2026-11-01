@@ -7,10 +7,10 @@ const INTEGRATION_TESTS = "**/*.int.test.ts";
 export const SOURCE_CONDITION = "workspace-source";
 export const SOURCE_RESOLVE = { conditions: [SOURCE_CONDITION, ...defaultServerConditions] };
 
-/** @param {string} name @param {string} root @param {string[]} [include] */
-export function unitProject(name, root, include = ["src/**/*.test.ts"]) {
+/** @param {string} name @param {string} root @param {string[]} [include] @param {string[]} [conditions] */
+export function unitProject(name, root, include = ["src/**/*.test.ts"], conditions = []) {
   return defineProject({
-    ssr: { resolve: SOURCE_RESOLVE },
+    ssr: { resolve: { conditions: [...conditions, ...SOURCE_RESOLVE.conditions] } },
     test: {
       name,
       root,

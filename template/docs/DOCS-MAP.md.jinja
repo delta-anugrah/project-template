@@ -35,3 +35,12 @@ Worker areas:
 | ---------------- | -------------------------------------- |
 | `apps/worker/**` | `README.md`, `docs/CODING-STANDARD.md` |
 {%- endif %}
+{%- if 'web' in components %}
+
+Web areas:
+
+| Code area (glob) | Docs to update                         |
+| ---------------- | -------------------------------------- |
+| `apps/web/**`    | `README.md`, `docs/CODING-STANDARD.md` |
+| `make/web.mk`    | `README.md`                            |
+{%- endif %}

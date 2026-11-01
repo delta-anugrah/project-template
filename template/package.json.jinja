@@ -8,7 +8,7 @@
   },
   "scripts": {
     "lint": "eslint --max-warnings=0 .",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b{% if 'web' in components %} && pnpm --dir apps/web run typecheck{% endif %}",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
 {%- if database == 'postgres' %}

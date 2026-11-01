@@ -1,12 +1,14 @@
 # managed by project-template: change it upstream
 
-.PHONY: dev api-docs check-api-docs
+.PHONY: api-dev api-docs check-api-docs
 
 API_DOCS = packages/contracts/openapi.json postman/collections
 # tsx runs the TypeScript api sources; workspace-source resolves workspace packages to their source.
 GEN_OPENAPI = pnpm --dir apps/api exec tsx --conditions=workspace-source ../../scripts/gen-openapi.mjs
 
-dev: db-up ## Start the local Postgres, then the api in watch mode on API_PORT (env from .env, then .env.example)
+DEV_TARGETS += api-dev
+
+api-dev: db-up ## Start the local Postgres, then the api in watch mode on API_PORT (env from .env, then .env.example)
 	@$(DB_ENV) pnpm --dir apps/api run dev
 
 api-docs: ## Regenerate packages/contracts/openapi.json from the routes, then the Postman collection from it
