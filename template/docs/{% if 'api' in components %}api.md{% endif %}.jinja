@@ -4,7 +4,7 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 
 ## Run it
 
-- `make dev` (or `make api-dev`, which skips the web app when the project has one): starts the local Postgres (`make db-up`), then the api in watch mode with `tsx watch`. It listens on `API_PORT` (default 3000). Env comes from your shell, then the .env file, then `.env.example`. Run `make db-migrate` once first on a fresh database.
+- `make dev` (or `make api-dev`, which skips the web app when the project has one): starts the local Postgres (`make db-up`), then the api in watch mode with `tsx watch`. It listens on `API_PORT` (default 3000) at `LISTEN_HOST`; empty (the default) means 127.0.0.1 with `APP_ENV` local or test and 0.0.0.0 otherwise, and the compose `full` profile sets 0.0.0.0 so the published port reaches the container. Env comes from your shell, then the .env file, then `.env.example`. Run `make db-migrate` once first on a fresh database.
 - Build: `make typecheck` compiles every package to dist. Run the built api with `pnpm --dir apps/api start`, which uses `node --enable-source-maps` so err.at in the logs points at the src file, not at dist.
 - On `APP_ENV=local` the api listens on 127.0.0.1 only; elsewhere on every interface (a container needs that).
 

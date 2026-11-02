@@ -1,10 +1,8 @@
 import { createDatabase, createLogger, loadProcessConfig, systemClock } from "@{{ project_slug }}/core";
 import { buildApp } from "./app.js";
 import { devSessionResolver, type SessionResolver } from "./auth/session.js";
+import { listenHost } from "./listen-host.js";
 import { installShutdown } from "./plugins/shutdown.js";
-
-const LOOPBACK = "127.0.0.1";
-const ALL_INTERFACES = "0.0.0.0";
 
 const anonymous: SessionResolver = { resolve: () => Promise.resolve(null) };
 
@@ -17,8 +15,4 @@ if (config.AUTH_DEV_SESSIONS) logger.warn("AUTH_DEV_SESSIONS is on: x-dev-* head
 const sessions = config.AUTH_DEV_SESSIONS ? devSessionResolver() : anonymous;
 const app = await buildApp({ config, logger, db, clock: systemClock, sessions });
 installShutdown(process, { app, db, logger, exit: (code) => process.exit(code) });
-// Only a container needs every interface; a laptop keeps the api off the LAN.
-await app.listen({
-  port: config.API_PORT,
-  host: config.APP_ENV === "local" ? LOOPBACK : ALL_INTERFACES,
-});
+await app.listen({ port: config.API_PORT, host: listenHost(config) });

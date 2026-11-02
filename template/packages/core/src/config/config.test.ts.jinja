@@ -49,9 +49,19 @@ describe("loadConfig", () => {
       API_CORS_ORIGINS: [],
       API_BODY_LIMIT_BYTES: 1048576,
       AUTH_DEV_SESSIONS: false,
+      LISTEN_HOST: "",
     });
 {%- endif %}
   });
+{%- if 'api' in components %}
+  it("takes an IP address as LISTEN_HOST and refuses a host name", () => {
+    expect(loadConfig({ ...MINIMAL_ENV, LISTEN_HOST: "0.0.0.0" }).LISTEN_HOST).toBe("0.0.0.0");
+    expect(loadConfig({ ...MINIMAL_ENV, LISTEN_HOST: "::" }).LISTEN_HOST).toBe("::");
+    expect(configError({ ...MINIMAL_ENV, LISTEN_HOST: "example.com" }).keys).toEqual([
+      "LISTEN_HOST",
+    ]);
+  });
+{%- endif %}
   it("lists bad keys without values", () => {
 {%- if database == 'postgres' %}
     const error = configError({ ...MINIMAL_ENV, DATABASE_URL: `http://app:${SECRET}@db/x` });

@@ -155,6 +155,12 @@ def test_routes_declare_a_policy_or_an_allowlist_reason(render):
     assert 'addHook("onRoute"' in policy
 
 
+def test_api_listens_on_the_configured_host(render):
+    main = (render(answers_set="api-only") / "apps/api/src/main.ts").read_text()
+    assert "host: listenHost(config)" in main
+    assert "0.0.0.0" not in main and "127.0.0.1" not in main
+
+
 def test_dev_sessions_are_wired_only_behind_the_flag(render):
     main = (render(answers_set="full") / "apps/api/src/main.ts").read_text()
     assert "config.AUTH_DEV_SESSIONS ? devSessionResolver() : anonymous" in main

@@ -41,6 +41,8 @@ const apiSchema = z.object({
   API_CORS_ORIGINS: originList.default([]),
   API_BODY_LIMIT_BYTES: z.coerce.number().int().min(1).default(DEFAULT_BODY_LIMIT_BYTES),
   AUTH_DEV_SESSIONS: z.stringbool({ truthy: ["true"], falsy: ["false"] }).default(false),
+  // Empty picks the default by APP_ENV; see apps/api/src/listen-host.ts.
+  LISTEN_HOST: z.union([z.ipv4(), z.ipv6(), z.literal("")]).default(""),
 });
 {% endif %}{% if 'web' in components and 'api' in components %}
 const webSchema = z.object({
