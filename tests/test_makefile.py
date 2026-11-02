@@ -45,8 +45,9 @@ def test_configure_reasks_questions_with_current_answers(render):
     project = render(answers_set="full")
     out = make(project, "help")
     assert "configure\t" in out
-    recipe = make(project, "-n", "configure").splitlines()
+    recipe = [line.strip() for line in make(project, "-n", "configure").splitlines()]
     assert "copier update --trust --vcs-ref=:current:" in recipe
+    assert recipe[-1] == "pnpm install --no-frozen-lockfile"
 
 
 def test_readme_and_contributing_mention_configure(render):

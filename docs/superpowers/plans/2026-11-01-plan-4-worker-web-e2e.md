@@ -22,7 +22,7 @@ Added by this plan:
 - **Log source:** the worker logs `source=worker`; the reporter logs `source=frontend`, with the plan 3 fields unchanged.
 - **Request ID (PROD-2):** the outbox row's `request_id` travels in the job payload and is restored into the request context while a job runs.
 - **A web `error.tsx` never renders `error.message`** (spec 6.1). It shows a translated generic message plus the request ID or Next's digest.
-- **CSP:** nonce-based, set in Next middleware; no `unsafe-inline` for scripts in production.
+- **CSP:** nonce-based, set in the Next proxy (`src/proxy.ts`, Next 16's middleware); no `unsafe-inline` for scripts in production.
 - **e2e rules (spec 8):** production build, desktop and mobile, page guard, outbound requests blocked, no fixed sleeps, trace kept on failure, axe on key pages.
 - **No skips:** `.only`, `.skip` and `--passWithNoTests` stay banned in Playwright too (`forbidOnly`, lint).
 
@@ -32,7 +32,7 @@ Added by this plan:
 2. **Dead letters:** spec 6.3 asks for a table, so exhausted jobs are moved by a dead-letter handler into a dbmate-managed `dead_letter_jobs` table (`id`, `queue`, `payload`, `error`, `request_id`, `failed_at`).
 3. **pg-boss schema:** installed by `make db-migrate` with `MIGRATOR_DATABASE_URL` after dbmate, then `app` gets grants on schema `pgboss`. The worker starts pg-boss with `migrate: false`. Task 1 verifies pg-boss 12 can run this way; if it cannot, stop and ask the owner, because the fallback (app role owns the schema) weakens the DB role split.
 4. **Reporter endpoint:** `POST /client-errors` as a Next route handler, not in `apps/api`, so web-only projects have it. Limits: 16 KiB body, 30 reports a minute per IP in memory (one process; plan 5 and the `TRUST_PROXY` TODO revisit it), emails and long digit runs scrubbed.
-5. **Source maps:** `productionBrowserSourceMaps: true`, then a post-build script moves every `.next/static/**/*.map` to `apps/web/.sourcemaps/`, so they are never served. Middleware also returns 404 for `*.map`.
+5. **Source maps:** `productionBrowserSourceMaps: true`, then a post-build script moves every `.next/static/**/*.map` to `apps/web/.sourcemaps/`, so they are never served. The proxy also returns 404 for `*.map`.
 6. **`worker-only` answer set** joins template CI, which also closes the TODO item on an automated worker+postgres `make ci`.
 
 ## Review Focus
@@ -83,7 +83,7 @@ Added by this plan:
 ### Task 3: Web app skeleton with safe errors and security headers
 
 **Files:**
-- Create under `template/apps/{% if 'web' in components %}web{% endif %}/`: `package.json.jinja`, `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `components.json`, `src/app/layout.tsx`, `src/app/page.tsx`, `src/app/error.tsx`, `src/app/global-error.tsx`, `src/app/not-found.tsx`, `src/app/globals.css`, `src/components/ui/button.tsx`, `src/lib/utils.ts`, `src/platform/headers.ts`, `src/middleware.ts`
+- Create under `template/apps/{% if 'web' in components %}web{% endif %}/`: `package.json.jinja`, `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `components.json`, `src/app/layout.tsx`, `src/app/page.tsx`, `src/app/error.tsx`, `src/app/global-error.tsx`, `src/app/not-found.tsx`, `src/app/globals.css`, `src/components/ui/button.tsx`, `src/lib/utils.ts`, `src/platform/headers.ts`, `src/proxy.ts`
 - Create: `template/make/{% if 'web' in components %}web.mk{% endif %}`, `tests/test_web_layout.py`
 - Modify: `template/Makefile`, `template/package.json.jinja`, `packages/tooling` eslint config, `template/.template-owned`, `docs/DOCS-MAP.md.jinja`
 
@@ -135,7 +135,7 @@ Added by this plan:
 
 **Files:**
 - Create: `template/{% if 'web' in components %}e2e{% endif %}/fixtures.ts`, `home.spec.ts`, `errors.spec.ts`, `security.spec.ts`, `orders.spec.ts.jinja` (with api), `template/playwright.config.ts` conditionally
-- Create under `apps/web`: `src/app/__test/throw/page.tsx`, rendered into the build only when `APP_ENV=test`
+- Create under `apps/web`: `src/app/test-only/throw/page.tsx`, always in the build; it answers 404 unless `APP_ENV=test`
 - Create: `.github/workflows` change in `template/.github/workflows/` for the e2e job
 - Modify: `template/make/{% if 'web' in components %}web.mk{% endif %}` (`e2e`), `tests/test_web_layout.py`, `tests/test_workflows.py`, `template/docs/CODING-STANDARD.md.jinja`
 

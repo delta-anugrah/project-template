@@ -2,8 +2,9 @@ import os
 import re
 import stat
 
+import conftest
 import yaml
-from conftest import ROOT, run
+from conftest import ROOT
 
 DB_PATHS = (
     "db",
@@ -19,7 +20,6 @@ DB_PATHS = (
     "packages/tooling/int-global-setup.test.mjs",
     "packages/tooling/vitest-integration.mjs",
 )
-OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
 POSTGRES_IMAGE = re.compile(r"^postgres:18\.\d+@sha256:[0-9a-f]{64}$")
 DB_TARGETS = (
     "db-up",
@@ -33,19 +33,20 @@ DB_TARGETS = (
 )
 
 
-STUBS = ("DB_SAFETY=printenv MIGRATOR_DATABASE_URL", "DBMATE=true", "DB_DUMP=true")
+STUBS = (
+    "DB_SAFETY=printenv MIGRATOR_DATABASE_URL",
+    "DBMATE=true",
+    "BOSS_MIGRATE=true",
+    "DB_DUMP=true",
+)
 DOTENV_URL = (
     "postgres://migrator:p@localhost:5432/demo-shop?sslmode=disable&connect_timeout=5"
 )
 
 
 def make(project, *args, extra_env=None):
-    env = {k: v for k, v in os.environ.items() if k not in OUTER_MAKE_VARS}
-    env.pop("MIGRATOR_DATABASE_URL", None)
-    return run(
-        ["make", "--no-print-directory", *args],
-        cwd=project,
-        env={**env, **(extra_env or {})},
+    return conftest.make(
+        project, *args, extra_env=extra_env, drop=("MIGRATOR_DATABASE_URL",)
     )
 
 

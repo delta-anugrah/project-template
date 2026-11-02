@@ -1,5 +1,8 @@
+import os
+import shlex
+
 import yaml
-from conftest import ROOT, run
+from conftest import OUTER_MAKE_VARS, ROOT, run
 
 
 def test_root_nvmrc_matches_template_node_version():
@@ -17,3 +20,32 @@ def test_render_refuses_unknown_answer_set(tmp_path):
     assert result.returncode != 0
     assert "unknown answer set" in result.stdout + result.stderr
     assert (work / "keep.txt").read_text() == "keep"
+
+
+def collected_integration_tests(*make_args):
+    # An outer make (make test) would make the dry run print "Entering directory" lines.
+    env = {k: v for k, v in os.environ.items() if k not in OUTER_MAKE_VARS}
+    dry = run(
+        ["make", "--no-print-directory", "-n", "test-integration", *make_args],
+        cwd=ROOT,
+        env=env,
+    )
+    assert dry.returncode == 0, dry.stderr
+    cmd = shlex.split(dry.stdout.strip()) + ["--collect-only", "-q"]
+    out = run(cmd, cwd=ROOT).stdout
+    return [line for line in out.splitlines() if "::" in line]
+
+
+def test_template_ci_runs_every_integration_test_once():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/template-ci.yml").read_text())
+    job = workflow["jobs"]["integration"]
+    entries = job["strategy"]["matrix"]["answers"]
+    steps = [s for s in job["steps"] if "test-integration" in s.get("run", "")]
+    assert [s["run"] for s in steps] == ['make test-integration ANSWERS="$ANSWERS"']
+    assert steps[0]["env"] == {"ANSWERS": "${{ matrix.answers }}"}
+    answer_sets = sorted(p.stem for p in (ROOT / "tests/answers").glob("*.yml"))
+    assert sorted(entries) == sorted([*answer_sets, "other"])
+    selected = [t for e in entries for t in collected_integration_tests(f"ANSWERS={e}")]
+    every = collected_integration_tests()
+    assert len(every) > len(answer_sets)
+    assert sorted(selected) == sorted(every)

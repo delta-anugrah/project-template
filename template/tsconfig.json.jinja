@@ -10,12 +10,21 @@
     "types": ["node"]
   },
   "include": ["*.ts", "*.mjs", "packages/tooling/*.mjs", "scripts/**/*"],
-{%- if 'api' in components %}
+{%- if 'api' in components and 'worker' in components %}
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/contracts" },
+    { "path": "./apps/api" },
+    { "path": "./apps/worker" }
+  ]
+{%- elif 'api' in components %}
   "references": [
     { "path": "./packages/core" },
     { "path": "./packages/contracts" },
     { "path": "./apps/api" }
   ]
+{%- elif 'worker' in components %}
+  "references": [{ "path": "./packages/core" }, { "path": "./apps/worker" }]
 {%- else %}
   "references": [{ "path": "./packages/core" }]
 {%- endif %}

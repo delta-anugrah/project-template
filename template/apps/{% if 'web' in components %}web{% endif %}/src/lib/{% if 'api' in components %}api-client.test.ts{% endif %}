@@ -1,0 +1,32 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createApiClient } from "./api-client";
+
+function stubFetch(): ReturnType<typeof vi.fn<(request: Request) => Promise<Response>>> {
+  const fetchMock = vi.fn<(request: Request) => Promise<Response>>(() =>
+    Promise.resolve(Response.json({ status: "ok", release: "0.0.0" })),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("createApiClient", () => {
+  it("calls the api at the base url and sends the request id", async () => {
+    const fetchMock = stubFetch();
+    const client = createApiClient({ baseUrl: "https://api.example.test", requestId: "req-1" });
+    const { data } = await client.GET("/health");
+    expect(data).toEqual({ status: "ok", release: "0.0.0" });
+    const request = fetchMock.mock.calls[0]?.[0];
+    expect(request?.url).toBe("https://api.example.test/health");
+    expect(request?.headers.get("x-request-id")).toBe("req-1");
+  });
+
+  it("sends no request id header when none is given", async () => {
+    const fetchMock = stubFetch();
+    await createApiClient({ baseUrl: "https://api.example.test" }).GET("/health");
+    expect(fetchMock.mock.calls[0]?.[0].headers.has("x-request-id")).toBe(false);
+  });
+});

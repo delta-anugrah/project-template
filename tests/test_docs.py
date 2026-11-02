@@ -1,5 +1,6 @@
 import re
 
+import pytest
 from conftest import run
 
 RULE_IDS = (
@@ -29,7 +30,7 @@ def test_coding_standard_has_no_plan_three_markers(render):
 def test_web_only_coding_standard_has_no_plan_three_markers(render):
     text = (render(answers_set="web-only") / "docs/CODING-STANDARD.md").read_text()
     assert "planned: plan 3" not in text
-    assert "jobs (planned: plan 4)" in text
+    assert "jobs and the outbox relay (with worker)" in text
     assert "outbox.int.test.ts" not in text
     assert "`file_guard` denies edits to committed migrations (every render)" in text
     assert "statement_timeout" not in text
@@ -83,6 +84,14 @@ def test_web_only_docs_have_no_broken_links(render):
     standard = (project / "docs/CODING-STANDARD.md").read_text()
     assert "packages/core/src/outbox" not in standard
     assert "core's outbox module (with postgres)" in standard
+
+
+@pytest.mark.parametrize("answers_set", ["api-only", "worker-only", "free"])
+def test_docs_of_every_answer_set_cite_only_rendered_paths(render, answers_set):
+    result = run(
+        ["node", "scripts/check-doc-links.mjs"], cwd=render(answers_set=answers_set)
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_generated_scripts_obey_comment_rule(render):

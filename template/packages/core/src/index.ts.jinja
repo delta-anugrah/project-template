@@ -2,7 +2,16 @@
 export type { Clock } from "./clock.js";
 export { fixedClock, systemClock } from "./clock.js";
 export type { AppConfig } from "./config/load.js";
-export { ConfigError, envSchema, loadConfig, loadProcessConfig } from "./config/load.js";
+export {
+  ConfigError,
+  envSchema,
+  loadConfig,
+  loadLoggerConfig,
+  loadLoggerConfigOrDefaults,
+  loadProcessConfig,
+  loadProcessLoggerConfig,
+  loadProcessLoggerConfigOrDefaults,
+} from "./config/load.js";
 export { PROJECT } from "./config/project.js";
 export type { RequestContext } from "./context.js";
 export { currentContext, requestContext, runWithContext } from "./context.js";
@@ -39,5 +48,7 @@ export { serializeError } from "./logger/err-serializer.js";
 export type { Logger, LoggerConfig, LoggerOptions, LogSource } from "./logger/logger.js";
 export { createLogger } from "./logger/logger.js";
 export { REDACT_PATHS } from "./logger/redact.js";
+export type { ShutdownPlan, ShutdownStep, SignalSource } from "./shutdown.js";
+export { installShutdownSteps } from "./shutdown.js";
 export type { Minor } from "./money.js";
 export { toMinor } from "./money.js";

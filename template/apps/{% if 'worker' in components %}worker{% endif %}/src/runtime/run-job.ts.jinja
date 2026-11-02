@@ -1,0 +1,100 @@
+// managed by project-template: change it upstream
+import { isUuid, newId, runWithContext, type Logger } from "@{{ project_slug }}/core";
+import { z } from "zod";
+
+export const DEFAULT_RETRY_LIMIT = 5;
+export const DEFAULT_RETRY_DELAY_SECONDS = 5;
+
+export function deadLetterQueue(queue: string): string {
+  return `${queue}.dead`;
+}
+
+export type JobContext = { jobId: string; requestId: string; attempt: number; logger: Logger };
+
+export type JobDefinition<T> = {
+  queue: string;
+  schema: z.ZodType<T>;
+  retryLimit: number;
+  handler(data: T, ctx: JobContext): Promise<void>;
+};
+
+type JobInput<T> = Omit<JobDefinition<T>, "retryLimit"> & { retryLimit?: number };
+
+/** Jobs must be idempotent: pg-boss retries a failed run and may redeliver a finished one. */
+export function defineJob<T>(def: JobInput<T>): JobDefinition<T> {
+  return { ...def, retryLimit: def.retryLimit ?? DEFAULT_RETRY_LIMIT };
+}
+
+/** What every job carries in pg-boss: the payload plus the request ID of the request that queued it (PROD-2). */
+export type JobEnvelope = { requestId: string | null; data: unknown };
+
+const envelopeSchema = z.object({
+  requestId: z.string().refine(isUuid).nullable(),
+  data: z.unknown(),
+});
+
+export function toEnvelope(data: unknown, requestId: string | null = null): JobEnvelope {
+  return { requestId, data };
+}
+
+/** The request ID inside a job's data, or null when there is none or it is not a UUID. */
+export function requestIdOf(raw: unknown): string | null {
+  const envelope = envelopeSchema.safeParse(raw);
+  return envelope.success ? envelope.data.requestId : null;
+}
+
+/** Thrown for a payload that can never succeed; the worker dead-letters it without retries. */
+export class InvalidPayloadError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "InvalidPayloadError";
+  }
+}
+
+export type RunJobDeps = { logger: Logger; jobId: string; attempt: number };
+
+type Payload<T> = { ok: true; data: T } | { ok: false; reason: string };
+
+function readPayload<T>(schema: z.ZodType<T>, raw: unknown): Payload<T> {
+  const envelope = envelopeSchema.safeParse(raw);
+  if (!envelope.success) return { ok: false, reason: z.prettifyError(envelope.error) };
+  const payload = schema.safeParse(envelope.data.data);
+  if (!payload.success) return { ok: false, reason: z.prettifyError(payload.error) };
+  return { ok: true, data: payload.data };
+}
+
+function elapsedMs(startedAt: number): number {
+  return Math.round(performance.now() - startedAt);
+}
+
+async function execute<T>(
+  def: JobDefinition<T>,
+  raw: unknown,
+  deps: RunJobDeps & { requestId: string },
+) {
+  const { logger, jobId, attempt, requestId } = deps;
+  const fields = { jobId, queue: def.queue, attempt };
+  const payload = readPayload(def.schema, raw);
+  if (!payload.ok) {
+    logger.warn({ ...fields, reason: payload.reason }, "job payload is invalid");
+    throw new InvalidPayloadError(payload.reason);
+  }
+  const startedAt = performance.now();
+  try {
+    await def.handler(payload.data, { jobId, requestId, attempt, logger });
+  } catch (err) {
+    logger.error({ ...fields, err, durationMs: elapsedMs(startedAt) }, "job failed");
+    throw err;
+  }
+  logger.info({ ...fields, durationMs: elapsedMs(startedAt) }, "job done");
+}
+
+/** Validates the payload, restores the request ID, runs the handler and logs one line; a failure is rethrown so the queue retries. */
+export async function runJob<T>(
+  def: JobDefinition<T>,
+  raw: unknown,
+  deps: RunJobDeps,
+): Promise<void> {
+  const requestId = requestIdOf(raw) ?? newId();
+  await runWithContext({ requestId }, () => execute(def, raw, { ...deps, requestId }));
+}

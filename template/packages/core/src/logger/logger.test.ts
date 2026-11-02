@@ -133,6 +133,13 @@ describe("serializeError", () => {
     expect(serializeError("plain", REPO_ROOT)).toMatchObject({ type: "string", message: "plain" });
   });
 
+  it("an error that carries its own at keeps it, and an empty own at means none", () => {
+    const withAt = Object.assign(new Error("x"), { at: "apps/web/src/page.tsx:7" });
+    expect(serializeError(withAt, REPO_ROOT).at).toBe("apps/web/src/page.tsx:7");
+    const noAt = Object.assign(new Error("x"), { at: undefined });
+    expect(serializeError(noAt, REPO_ROOT)).not.toHaveProperty("at");
+  });
+
   it("skips node_modules and node: frames for at", () => {
     const err = new Error("x");
     err.stack = [

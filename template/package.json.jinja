@@ -8,7 +8,7 @@
   },
   "scripts": {
     "lint": "eslint --max-warnings=0 .",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b{% if 'web' in components %} && pnpm --dir apps/web run typecheck && tsc -p e2e{% endif %}",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
 {%- if database == 'postgres' %}
@@ -19,8 +19,14 @@
     "prepare": "husky"
   },
   "devDependencies": {
+{%- if 'web' in components %}
+    "@axe-core/playwright": "4.14.0",
+{%- endif %}
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
+{%- if 'web' in components %}
+    "@playwright/test": "1.64.1",
+{%- endif %}
     "@types/node": "26.6.5",
     "@vitest/coverage-v8": "5.0.5",
 {%- if database == 'postgres' %}
@@ -35,8 +41,14 @@
     "kysely-codegen": "0.20.0",
 {%- endif %}
     "lint-staged": "17.6.0",
+{%- if 'api' in components %}
+    "openapi-typescript": "7.13.0",
+{%- endif %}
 {%- if database == 'postgres' %}
     "pg": "8.23.1",
+{%- endif %}
+{%- if 'worker' in components %}
+    "pg-boss": "12.38.0",
 {%- endif %}
     "prettier": "3.9.10",
     "typescript": "6.0.3",

@@ -1,0 +1,8 @@
+import messages from "../../messages/en.json";
+
+const GENERIC_KEY = "errors.generic";
+
+/** The message key for an api error code; a code this build has no text for gets the generic key. */
+export function errorMessageKey(code: string): string {
+  return Object.hasOwn(messages.errors, code) ? `errors.${code}` : GENERIC_KEY;
+}

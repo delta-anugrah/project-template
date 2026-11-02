@@ -1,0 +1,35 @@
+{
+  "meta": {
+    "title": "Home"
+  },
+  "home": {
+    "title": "It works",
+    "description": "Edit apps/web/src/app/page.tsx to start building.",
+    "start": "Get started"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "description": "The page you are looking for does not exist.",
+    "home": "Back to home"
+  },
+  "errorNotice": {
+    "title": "Something went wrong",
+    "hint": "Please try again. If it keeps happening, contact support.",
+    "reference": "Reference:",
+    "retry": "Try again"
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again.",
+    "VALIDATION": "Some of the information is not valid. Please check it and try again.",
+    "UNAUTHENTICATED": "Please sign in to continue.",
+    "FORBIDDEN": "You are not allowed to do this.",
+    "NOT_FOUND": "We could not find what you asked for.",
+    "CONFLICT": "This changed in the meantime. Refresh and try again.",
+    "IDEMPOTENCY_IN_PROGRESS": "The same request is still running. Please wait a moment.",
+    "IDEMPOTENCY_MISMATCH": "This request key was already used for a different request.",
+    "PAYLOAD_TOO_LARGE": "The request is too large.",
+    "RATE_LIMITED": "Too many requests. Please wait a moment and try again.",
+    "INTERNAL": "Something went wrong. Please try again.",
+    "UNAVAILABLE": "The service is temporarily unavailable. Please try again soon."
+  }
+}

@@ -24,9 +24,17 @@
 - `make test-integration`: the `*.int.test.ts` files against the local test database.
 - `make coverage`: unit and integration tests in one run with the coverage gate; `make ci` runs it.
 {%- endif %}
+{%- if 'api' in components or 'web' in components %}
+- `make dev`: start {% if 'api' in components and 'web' in components %}the api and the web app{% elif 'api' in components %}the api{% else %}the web app{% endif %} in watch mode at once.
+{%- endif %}
 {%- if 'api' in components %}
-- `make dev`: the local Postgres plus the api in watch mode (see `docs/api.md`).
-- `make api-docs`: regenerate `packages/contracts/openapi.json` and the Postman collection after a route or schema change; `make check-api-docs` (part of `make check`) fails when they are stale.
+- `make api-dev`: the local Postgres plus the api in watch mode (see `docs/api.md`).
+- `make api-docs`: regenerate `packages/contracts/openapi.json`, the Postman collection and `packages/contracts/src/api-types.gen.ts` after a route or schema change; `make check-api-docs` (part of `make check`) fails when they are stale.
+- `make load SCRIPT=<name> BASE_URL=<url>`: a k6 script from `tests/load/` (Docker); on demand only, never in CI, and there is no default host (see `tests/load/README.md`).
+{%- endif %}
+{%- if 'web' in components %}
+- `make web-dev`, `make web-build`: the web app in watch mode, and a production build (`make check` runs it).
+- `make e2e`: Playwright against a production build, desktop and mobile{% if 'api' in components %}, with the api on the local test DB (needs Docker){% endif %}; `make check` and `make ci` do not run it, so run it when a user flow changes. Install the browser once with `pnpm exec playwright install chromium`. Specs live in `e2e/` and import `test` from `e2e/fixtures.ts` (template-owned), whose page guard fails a test on a console error or a failed request and blocks other origins; focused or skipped tests (`only`, `skip`) and `waitForTimeout` fail lint.
 {%- endif %}
 - `make help`: list every target.
 
@@ -125,5 +133,12 @@ Rules for the report:
 - Rules: `docs/CODING-STANDARD.md`
 {%- if 'api' in components %}
 - API: `docs/api.md`; `apps/api` (Fastify), `packages/contracts` (zod schemas)
+{%- endif %}
+{%- if 'worker' in components %}
+- Worker: `apps/worker` (pg-boss); add jobs in `apps/worker/src/main.ts` with `defineJob`; the outbox relay turns each `enqueueOutbox` event into a job on the queue named by its `type` and holds an event until a job with that queue name exists; `apps/worker/src/runtime/**` is template-owned; `db/README.md` covers the queue schema
+{%- endif %}
+{%- if 'web' in components %}
+- Web: `apps/web` (Next.js, Tailwind, shadcn/ui); CSP and security headers in `apps/web/src/proxy.ts` and `apps/web/src/platform/headers.ts`; error pages show only Next's digest and report the real error through `apps/web/src/components/error-reporter.tsx` (`POST /client-errors`; source maps stay private and the proxy answers 404 for any .map); server errors are logged with their digest by `apps/web/src/instrumentation.ts`; web tests are .test.ts files, never .test.tsx; `apps/web/src/platform/**` and `apps/web/scripts/**` are template-owned
+- Web text: every string comes from `apps/web/messages/<locale>.json` through next-intl (one language, `default_locale`, no locale routing); a test keeps the locales' keys equal and gives every core error code a message; a new project error code needs a message under `errors` in every locale file{% if 'api' in components %}; `apps/web/src/lib/api-client.ts` is the client typed by `packages/contracts/src/api-types.gen.ts` and `errorMessageKey` in `apps/web/src/lib/api-error.ts` maps an api error code to its message{% endif %}
 {%- endif %}
 - The Claude layer, explained for humans: `.claude/README.md`

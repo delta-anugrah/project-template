@@ -1,0 +1,177 @@
+// managed by project-template: change it upstream
+import { setTimeout as sleep } from "node:timers/promises";
+import { systemClock, withTransaction, type Clock, type DB } from "@{{ project_slug }}/core";
+import { CompiledQuery, sql, type Kysely, type Transaction } from "kysely";
+import type { Db, SendOptions } from "pg-boss";
+import { BOSS_SCHEMA } from "./boss.js";
+import { toEnvelope } from "./run-job.js";
+
+export const DEFAULT_BATCH_SIZE = 100;
+export const DEFAULT_INTERVAL_MS = 1000;
+/** The unroutable-event scan reads every unpublished row, so a process runs it at most once in this interval. */
+export const UNROUTABLE_SCAN_INTERVAL_MS = 300_000;
+
+export type RelayBoss = {
+  send(name: string, data: object, options: SendOptions): Promise<string | null>;
+};
+
+export type RelayDeps = {
+  db: Kysely<DB>;
+  boss: RelayBoss;
+  clock: Clock;
+  batchSize: number;
+  logger: { error(obj: object, msg: string): void; warn(obj: object, msg: string): void };
+  /** Kept by the relay loop between batches; without it every batch scans and warns. */
+  unroutable?: UnroutableScan;
+};
+
+/** The types already warned about (each is reported once per process) and when the next scan may run. */
+export type UnroutableScan = { warned: Set<string>; nextScanAt: number };
+
+export type OutboxRelay = { stop(): Promise<void> };
+
+type OutboxRow = { id: string; type: string; payload: unknown; request_id: string | null };
+
+/** Lets pg-boss run its insert on the relay's transaction, so the job and `published_at` commit together. */
+function joinTransaction(trx: Transaction<DB>): Db {
+  return {
+    executeSql: async (text, values = []) => {
+      const result = await trx.executeQuery(CompiledQuery.raw(text, values));
+      return { rows: [...result.rows] };
+    },
+  };
+}
+
+const QUEUE_EXISTS = sql<boolean>`exists (select 1 from ${sql.id(BOSS_SCHEMA, "queue")} q where q.name = outbox.type)`;
+const QUEUE_MISSING = sql<boolean>`not ${QUEUE_EXISTS}`;
+
+/** Only events whose queue exists: an event waits, unlocked and unlogged, until a job with that queue name is registered. */
+function lockUnpublished(trx: Transaction<DB>, batchSize: number): Promise<OutboxRow[]> {
+  return trx
+    .selectFrom("outbox")
+    .select(["id", "type", "payload", "request_id"])
+    .where("published_at", "is", null)
+    .where(QUEUE_EXISTS)
+    .orderBy("created_at")
+    .orderBy("id")
+    .limit(batchSize)
+    .forUpdate()
+    .skipLocked()
+    .execute();
+}
+
+/** True when the unroutable scan may run now; it then books the next one an interval later. */
+export function claimUnroutableScan(scan: UnroutableScan, now: Date): boolean {
+  if (now.getTime() < scan.nextScanAt) return false;
+  scan.nextScanAt = now.getTime() + UNROUTABLE_SCAN_INTERVAL_MS;
+  return true;
+}
+
+/** One warning per type that has waiting events but no queue; a type that gets its queue can be warned about again later. */
+async function warnUnroutable(deps: RelayDeps): Promise<void> {
+  const scan = deps.unroutable ?? { warned: new Set<string>(), nextScanAt: 0 };
+  if (!claimUnroutableScan(scan, deps.clock.now())) return;
+  const { warned } = scan;
+  const rows = await deps.db
+    .selectFrom("outbox")
+    .select("type")
+    .distinct()
+    .where("published_at", "is", null)
+    .where(QUEUE_MISSING)
+    .execute();
+  const waiting = new Set(rows.map((row) => row.type));
+  for (const type of warned) if (!waiting.has(type)) warned.delete(type);
+  for (const type of waiting) {
+    if (warned.has(type)) continue;
+    warned.add(type);
+    deps.logger.warn({ type }, "outbox event has no queue");
+  }
+}
+
+/** The event ID is the job ID, so a second send of the same row is ignored by pg-boss and consumers see one job. */
+async function publishRow(deps: RelayDeps, trx: Transaction<DB>, row: OutboxRow): Promise<boolean> {
+  await sql`savepoint outbox_row`.execute(trx);
+  try {
+    const envelope = toEnvelope(row.payload, row.request_id);
+    await deps.boss.send(row.type, envelope, {
+      id: row.id,
+      singletonKey: row.id,
+      db: joinTransaction(trx),
+    });
+    await sql`release savepoint outbox_row`.execute(trx);
+    return true;
+  } catch (err) {
+    await sql`rollback to savepoint outbox_row`.execute(trx);
+    const fields = { err, outboxId: row.id, type: row.type, requestId: row.request_id };
+    deps.logger.error(fields, "outbox event not published");
+    return false;
+  }
+}
+
+/** Sends the oldest unpublished rows whose queue exists as jobs on that queue; a failed send is logged and the row stays unpublished. */
+export async function relayOutboxBatch(deps: RelayDeps): Promise<number> {
+  const { db, clock, batchSize } = deps;
+  const count = await withTransaction(db, async (trx) => {
+    const published: string[] = [];
+    for (const row of await lockUnpublished(trx, batchSize)) {
+      if (await publishRow(deps, trx, row)) published.push(row.id);
+    }
+    if (published.length > 0) {
+      await trx
+        .updateTable("outbox")
+        .set({ published_at: clock.now() })
+        .where("id", "in", published)
+        .execute();
+    }
+    return published.length;
+  });
+  await warnUnroutable(deps);
+  return count;
+}
+
+export type OutboxRelayDeps = Omit<RelayDeps, "clock" | "batchSize"> & {
+  clock?: Clock;
+  batchSize?: number;
+  intervalMs?: number;
+};
+
+async function runBatch(deps: RelayDeps): Promise<number> {
+  try {
+    return await relayOutboxBatch(deps);
+  } catch (err) {
+    deps.logger.error({ err }, "outbox relay batch failed");
+    return 0;
+  }
+}
+
+async function pause(intervalMs: number, signal: AbortSignal): Promise<void> {
+  try {
+    await sleep(intervalMs, undefined, { signal });
+  } catch {
+    // an abort is the stop signal
+  }
+}
+
+/** Polls the outbox until `stop()`; a full batch is followed by the next one at once, and `stop()` waits for the running batch. */
+export function startOutboxRelay(deps: OutboxRelayDeps): OutboxRelay {
+  const batchDeps = {
+    ...deps,
+    unroutable: deps.unroutable ?? { warned: new Set<string>(), nextScanAt: 0 },
+    clock: deps.clock ?? systemClock,
+    batchSize: deps.batchSize ?? DEFAULT_BATCH_SIZE,
+  };
+  const intervalMs = deps.intervalMs ?? DEFAULT_INTERVAL_MS;
+  const controller = new AbortController();
+  const loop = (async () => {
+    while (!controller.signal.aborted) {
+      const published = await runBatch(batchDeps);
+      if (published < batchDeps.batchSize) await pause(intervalMs, controller.signal);
+    }
+  })();
+  return {
+    stop: async () => {
+      controller.abort();
+      await loop;
+    },
+  };
+}

@@ -1,7 +1,7 @@
 import pytest
 from conftest import ROOT, git, run
 
-ANSWER_SETS = ["full", "api-only", "web-only", "free"]
+ANSWER_SETS = ["full", "api-only", "web-only", "worker-only", "free"]
 
 
 @pytest.mark.integration

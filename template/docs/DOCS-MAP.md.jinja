@@ -20,10 +20,30 @@ Maps each code area to the docs it affects (MAINT-7). A PR that touches an area 
 
 API areas:
 
-| Code area (glob)        | Docs to update             |
-| ----------------------- | -------------------------- |
-| `apps/api/**`           | `docs/api.md`              |
-| `packages/contracts/**` | `docs/api.md`              |
-| `make/api.mk`           | `docs/api.md`, `README.md` |
-| `postman/**`            | `docs/api.md`              |
+| Code area (glob)        | Docs to update                      |
+| ----------------------- | ----------------------------------- |
+| `apps/api/**`           | `docs/api.md`                       |
+| `packages/contracts/**` | `docs/api.md`                       |
+| `make/api.mk`           | `docs/api.md`, `README.md`          |
+| `postman/**`            | `docs/api.md`                       |
+| `tests/load/**`         | `tests/load/README.md`, `README.md` |
+{%- endif %}
+{%- if 'worker' in components %}
+
+Worker areas:
+
+| Code area (glob) | Docs to update                         |
+| ---------------- | -------------------------------------- |
+| `apps/worker/**` | `README.md`, `docs/CODING-STANDARD.md` |
+{%- endif %}
+{%- if 'web' in components %}
+
+Web areas:
+
+| Code area (glob)       | Docs to update                         |
+| ---------------------- | -------------------------------------- |
+| `apps/web/**`          | `README.md`, `docs/CODING-STANDARD.md` |
+| `make/web.mk`          | `README.md`                            |
+| `e2e/**`               | `README.md`, `CLAUDE.md`               |
+| `playwright.config.ts` | `README.md`, `CLAUDE.md`               |
 {%- endif %}

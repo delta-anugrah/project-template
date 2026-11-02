@@ -1,0 +1,16 @@
+project_name: Demo Shop
+project_slug: demo-shop
+description: Sells demos
+github_owner: acme
+github_repo: demo-shop
+visibility: private
+domain_staging: staging.example.test
+domain_production: app.example.test
+deploy_target: do-droplet
+maintainers: "alice,bob"
+required_approvals: 1
+notifications_discord: false
+components: [worker]
+database: postgres
+github_plan: team
+default_locale: id

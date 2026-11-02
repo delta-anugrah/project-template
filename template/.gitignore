@@ -2,6 +2,9 @@ node_modules/
 __pycache__/
 dist/
 .next/
+.sourcemaps/
+e2e/.output/
+next-env.d.ts
 coverage/
 *.tsbuildinfo
 

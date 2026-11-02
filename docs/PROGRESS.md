@@ -2,6 +2,52 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-11-02 · template · Plan 4 done: worker, web, e2e, release prep for v0.4.0 (no PR yet)
+
+**1. Result**
+- Plan 4 tasks 1 to 7 plus the whole-branch review fixes are on `feat/plan-4-worker-web-e2e`: pg-boss worker and outbox relay, the Next web app with the frontend error reporter and `onRequestError`, Playwright e2e, k6 scripts, and the web-only to full upgrade path.
+- Review fixes: each template integration test runs in exactly one CI entry (`ANSWERS=other`), the MAINT-1 literal JSX text lint, a global report cap charged only for well-formed reports, native `err.type` only, a `.test.tsx` guard, the email scrub for combining marks, pg-boss warnings, a throttled unroutable-outbox scan, and the error digest moved into the template-owned web platform.
+- Docs: `CHANGELOG.md` (v0.4.0 with upgrade notes), the spec (sections 4, 5, 6.3, 6.5, 11, 16, 17 and 19, following the plan 4 decisions), the roadmap, `README.md`, `CLAUDE.md`, `docs/TODO.md`, `template/README.md.jinja`, `template/CLAUDE.md.jinja`, `db/README.md.jinja`, `CODING-STANDARD.md.jinja`.
+
+**2. Tests**
+- `make lint`: pass, 25 files already formatted.
+- `make test`: 335 passed, 18 deselected.
+- `make test-integration`: 18 passed, 335 deselected.
+- `make e2e` in rendered `web-only` and `full`: 20 and 26 passed (run on b883fa4, after the digest move).
+
+**3. Needed from dev**
+- [ ] Approve pushing the branch, the PR (assignee `marcoabelz`, reviewer `supportusahaai`), the squash merge and the `v0.4.0` tag.
+
+**4. Next**
+- Task 8 step 4: push, PR, merge, tag `v0.4.0`.
+- Plan 5: Docker and supply chain.
+
+**Decisions**
+- Owner-approved plan 4 decisions 1 to 6 (2026-11-01) are now written into the spec: pg-boss, `dead_letter_jobs`, the migrator-installed pg-boss schema, `POST /client-errors` in `apps/web`, private source maps, and `worker-only` in template CI.
+- The global report cap is checked after the per-client limit, so one noisy client cannot use up everyone's budget (security review of the fix wave).
+
+## 2026-11-01 · template · Plan 4 tasks 1 to 3: worker, outbox relay, web skeleton (no PR yet)
+
+**1. Result**
+- `apps/worker` on pg-boss 12.38.0: role `app` runs it with `migrate: false`, the migrator installs the schema, exhausted jobs land in `dead_letter_jobs`.
+- Outbox relay: `FOR UPDATE SKIP LOCKED`, job and `published_at` in one transaction; events wait until a job with that queue name exists.
+- `apps/web` on Next 16.4.3: nonce CSP in `src/proxy.ts`, error pages that never read `error.message`.
+- Docs: `README.md`, `template/README.md.jinja`, `template/CLAUDE.md.jinja`, `db/README.md.jinja`, `CODING-STANDARD.md.jinja`, `DOCS-MAP.md.jinja`, `docs/TODO.md`.
+
+**2. Tests**
+- `make test-integration ANSWERS=worker-only`: 1 passed; `ANSWERS=web-only`: 1 passed; `ANSWERS=full`: 2 passed (implementer reports).
+- Not run: `make test`, integration `api-only` and `free`, `make dev` live. Task 8 runs them.
+
+**3. Needed from dev**
+- Nothing for these tasks.
+
+**4. Next**
+- Task 4: i18n and the typed API client, with the scope added by the rulings in the plan's SDD ledger (`.superpowers/sdd/2026-11-01-plan-4-worker-web-e2e/progress.md`).
+
+**Decisions**
+- `src/proxy.ts` instead of `src/middleware.ts`, because Next 16.4.3 deprecates middleware.
+- Outbox events with no queue are skipped and warned about once, instead of failing every second.
+
 ## 2026-11-01 · template · Owner decisions: template-owned edit guard and project extension files
 
 **1. Result**

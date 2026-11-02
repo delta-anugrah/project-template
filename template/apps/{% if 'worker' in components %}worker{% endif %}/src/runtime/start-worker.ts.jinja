@@ -1,0 +1,74 @@
+// managed by project-template: change it upstream
+import { systemClock, type Clock, type DB, type Logger } from "@{{ project_slug }}/core";
+import type { Kysely } from "kysely";
+import type { Job, JobResult, JobWithMetadata, PgBoss } from "pg-boss";
+import { recordDeadLetters } from "./dead-letter.js";
+import {
+  DEFAULT_RETRY_DELAY_SECONDS,
+  deadLetterQueue,
+  InvalidPayloadError,
+  runJob,
+  type JobDefinition,
+} from "./run-job.js";
+
+const DEFAULT_POLL_SECONDS = 2;
+const DEFAULT_STOP_TIMEOUT_MS = 30_000;
+
+export type WorkerDeps = {
+  boss: PgBoss;
+  db: Kysely<DB>;
+  logger: Logger;
+  jobs: JobDefinition<unknown>[];
+  clock?: Clock;
+  pollingIntervalSeconds?: number;
+  stopTimeoutMs?: number;
+};
+
+export type Worker = { stop(): Promise<void> };
+
+async function settle(job: JobDefinition<unknown>, pgJob: Job, logger: Logger): Promise<JobResult> {
+  const deps = { logger, jobId: pgJob.id, attempt: pgJob.retryCount };
+  try {
+    await runJob(job, pgJob.data, deps);
+    return { id: pgJob.id, status: "completed" };
+  } catch (err) {
+    if (!(err instanceof InvalidPayloadError)) throw err;
+    return { id: pgJob.id, status: "deadletter", output: { name: err.name, message: err.message } };
+  }
+}
+
+async function registerQueue(deps: WorkerDeps, job: JobDefinition<unknown>): Promise<void> {
+  const { boss, db, logger } = deps;
+  const dead = deadLetterQueue(job.queue);
+  const options = {
+    deadLetter: dead,
+    retryLimit: job.retryLimit,
+    retryBackoff: true,
+    retryDelay: DEFAULT_RETRY_DELAY_SECONDS,
+  };
+  const pollingIntervalSeconds = deps.pollingIntervalSeconds ?? DEFAULT_POLL_SECONDS;
+  await boss.createQueue(dead);
+  await boss.createQueue(job.queue, options);
+  // createQueue keeps the settings of a queue that exists, so a changed retryLimit needs this.
+  await boss.updateQueue(job.queue, options);
+  await boss.work(
+    dead,
+    { includeMetadata: true, pollingIntervalSeconds },
+    (jobs: JobWithMetadata[]) =>
+      recordDeadLetters({ db, clock: deps.clock ?? systemClock, logger }, jobs),
+  );
+  await boss.work(job.queue, { perJobResults: true, pollingIntervalSeconds }, (jobs: Job[]) =>
+    Promise.all(jobs.map((pgJob) => settle(job, pgJob, logger))),
+  );
+}
+
+/** Runs every job on its queue: retries with backoff, a `<queue>.dead` queue for the exhausted, a graceful stop. */
+export async function startWorker(deps: WorkerDeps): Promise<Worker> {
+  const { boss, logger, jobs } = deps;
+  boss.on("error", (err) => logger.error({ err }, "pg-boss error"));
+  boss.on("warning", (warning) => logger.warn({ warning }, "pg-boss warning"));
+  await boss.start();
+  for (const job of jobs) await registerQueue(deps, job);
+  const timeout = deps.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
+  return { stop: () => boss.stop({ graceful: true, timeout }) };
+}

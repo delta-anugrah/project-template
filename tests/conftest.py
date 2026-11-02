@@ -1,4 +1,6 @@
+import os
 import pathlib
+import shutil
 import subprocess
 
 import copier
@@ -23,6 +25,104 @@ def git(project, *args):
 def git_commit(project, message, allow_empty=False):
     cmd = ["commit", "-m", message] + (["--allow-empty"] if allow_empty else [])
     return git(project, *cmd)
+
+
+OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
+
+
+def make(project, *args, extra_env=None, drop=()):
+    """Runs make in a rendered project without the outer make's variables or the `drop` env vars."""
+    hidden = (*OUTER_MAKE_VARS, *drop)
+    env = {k: v for k, v in os.environ.items() if k not in hidden}
+    return run(
+        ["make", "--no-print-directory", *args],
+        cwd=project,
+        env={**env, **(extra_env or {})},
+    )
+
+
+TEMPLATE_COPY_IGNORE = (
+    ".git",
+    ".venv",
+    ".render",
+    ".superpowers",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+)
+
+
+def git_ok(cwd, *args):
+    result = git(cwd, *args)
+    assert result.returncode == 0, result.stderr
+    return result
+
+
+def init_repo(cwd, branch="main"):
+    git_ok(cwd, "init", "-b", branch)
+    # Background auto-maintenance can repack objects while copier clones the repo.
+    git_ok(cwd, "config", "gc.auto", "0")
+    git_ok(cwd, "config", "maintenance.auto", "false")
+
+
+def commit_all(cwd, message):
+    git_ok(cwd, "add", "-A")
+    git_ok(
+        cwd,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.test",
+        "commit",
+        "--no-verify",
+        "-m",
+        message,
+    )
+
+
+def tagged_template_repo(dst, tag):
+    """A git copy of this repo with one commit tagged `tag`, so copier can update from it."""
+    shutil.copytree(
+        ROOT, dst, symlinks=True, ignore=shutil.ignore_patterns(*TEMPLATE_COPY_IGNORE)
+    )
+    init_repo(dst)
+    commit_all(dst, "init")
+    git_ok(dst, "tag", tag)
+    return dst
+
+
+def update_after_edits(tmp_path, edits, answers_set="full"):
+    """Render v0.0.1, add a template line and a project edit per (template, project, edit), update to v0.0.2."""
+    tpl = tagged_template_repo(tmp_path / "tpl", "v0.0.1")
+    proj = tmp_path / "proj"
+    copier.run_copy(
+        src_path=str(tpl),
+        dst_path=str(proj),
+        data=load_answers(answers_set),
+        defaults=True,
+        unsafe=True,
+        vcs_ref="v0.0.1",
+        quiet=True,
+    )
+    init_repo(proj)
+    commit_all(proj, "init")
+    for template_file, project_file, project_edit in edits:
+        path_tpl = tpl / "template" / template_file
+        path_tpl.write_text(path_tpl.read_text() + "Template line\n")
+        path = proj / project_file
+        path.write_text(project_edit(path.read_text()))
+    commit_all(tpl, "change template")
+    git_ok(tpl, "tag", "v0.0.2")
+    commit_all(proj, "local edit")
+    copier.run_update(
+        dst_path=str(proj),
+        defaults=True,
+        unsafe=True,
+        overwrite=True,
+        vcs_ref="v0.0.2",
+        quiet=True,
+    )
+    return proj
 
 
 def load_answers(answers_set):

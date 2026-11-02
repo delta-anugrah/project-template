@@ -9,6 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 DB_KEYS = {"DATABASE_URL", "MIGRATOR_DATABASE_URL"}
 API_KEYS = {"API_PORT", "API_CORS_ORIGINS", "API_BODY_LIMIT_BYTES", "AUTH_DEV_SESSIONS"}
+WEB_API_KEYS = {"NEXT_PUBLIC_API_URL"}
 BASE_KEYS = {"APP_ENV", "APP_VERSION", "GIT_SHA", "LOG_LEVEL"}
 
 
@@ -110,7 +111,7 @@ def test_integration_project_is_separate_from_unit_tests(render):
 @pytest.mark.parametrize(
     ("answers_set", "expected"),
     [
-        ("full", BASE_KEYS | DB_KEYS | API_KEYS),
+        ("full", BASE_KEYS | DB_KEYS | API_KEYS | WEB_API_KEYS),
         ("api-only", BASE_KEYS | DB_KEYS | API_KEYS),
         ("web-only", BASE_KEYS),
     ],
@@ -165,6 +166,7 @@ def test_prod2_names_the_grafana_log_fields(render):
     row = next(line for line in text.splitlines() if line.startswith("| PROD-2 |"))
     for field in ("`project`", "`env`", "`release`", "`source`", "`at`", "`errorCode`"):
         assert field in row
+    assert "or the error's own `at` when it carries one" in row
     assert "`service`" not in row and "`version`" not in row
 
 

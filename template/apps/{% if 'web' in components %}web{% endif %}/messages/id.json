@@ -1,0 +1,35 @@
+{
+  "meta": {
+    "title": "Beranda"
+  },
+  "home": {
+    "title": "Berhasil jalan",
+    "description": "Ubah apps/web/src/app/page.tsx untuk mulai membangun.",
+    "start": "Mulai"
+  },
+  "notFound": {
+    "title": "Halaman tidak ditemukan",
+    "description": "Halaman yang kamu cari tidak ada.",
+    "home": "Kembali ke beranda"
+  },
+  "errorNotice": {
+    "title": "Terjadi kesalahan",
+    "hint": "Silakan coba lagi. Kalau terus terjadi, hubungi dukungan.",
+    "reference": "Referensi:",
+    "retry": "Coba lagi"
+  },
+  "errors": {
+    "generic": "Terjadi kesalahan. Silakan coba lagi.",
+    "VALIDATION": "Ada data yang tidak valid. Periksa lagi lalu coba kembali.",
+    "UNAUTHENTICATED": "Silakan masuk untuk melanjutkan.",
+    "FORBIDDEN": "Kamu tidak punya izin untuk melakukan ini.",
+    "NOT_FOUND": "Yang kamu minta tidak ditemukan.",
+    "CONFLICT": "Datanya sudah berubah. Muat ulang lalu coba lagi.",
+    "IDEMPOTENCY_IN_PROGRESS": "Permintaan yang sama masih berjalan. Tunggu sebentar.",
+    "IDEMPOTENCY_MISMATCH": "Kunci permintaan ini sudah dipakai untuk permintaan lain.",
+    "PAYLOAD_TOO_LARGE": "Permintaan terlalu besar.",
+    "RATE_LIMITED": "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
+    "INTERNAL": "Terjadi kesalahan. Silakan coba lagi.",
+    "UNAVAILABLE": "Layanan sedang tidak tersedia. Silakan coba lagi nanti."
+  }
+}

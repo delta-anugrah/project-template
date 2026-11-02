@@ -5,7 +5,8 @@ const DEFAULT_API_PORT = 3000;
 const MAX_PORT = 65_535;
 const DEFAULT_BODY_LIMIT_BYTES = 1_048_576;
 {% endif %}
-const baseSchema = z.object({
+/** The keys every process needs, and the only ones a process that just logs (the web app) has to set. */
+export const baseSchema = z.object({
   APP_ENV: z.enum(["local", "test", "staging", "prod"]),
   APP_VERSION: z.string().min(1).default("0.0.0"),
   GIT_SHA: z.string().min(1).default("unknown"),
@@ -35,6 +36,12 @@ const apiSchema = z.object({
   API_BODY_LIMIT_BYTES: z.coerce.number().int().min(1).default(DEFAULT_BODY_LIMIT_BYTES),
   AUTH_DEV_SESSIONS: z.stringbool({ truthy: ["true"], falsy: ["false"] }).default(false),
 });
+{% endif %}{% if 'web' in components and 'api' in components %}
+const webSchema = z.object({
+  NEXT_PUBLIC_API_URL: z
+    .url({ protocol: /^https?$/ })
+    .default(`http://localhost:${DEFAULT_API_PORT}`),
+});
 {% endif %}
 export const coreEnvSchema = z.object({
   ...baseSchema.shape,
@@ -42,5 +49,7 @@ export const coreEnvSchema = z.object({
   ...postgresSchema.shape,
 {%- endif %}{% if 'api' in components %}
   ...apiSchema.shape,
+{%- endif %}{% if 'web' in components and 'api' in components %}
+  ...webSchema.shape,
 {%- endif %}
 });

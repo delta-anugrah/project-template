@@ -84,12 +84,13 @@ Other constraints:
 - **Who owns which files (call):**
   - Template-owned: `.github/workflows/`, `.github/actions/`, `scripts/`, the generic hooks/agents/skills/rules in `.claude/`, `packages/tooling`, `packages/core`, and the `Makefile`. Project targets go in `project.mk`, which the Makefile includes. Each template-owned file starts with the header line `managed by project-template: change it upstream`.
   - Project-owned: `apps/*`, `packages/contracts`, `db/migrations/`, `deploy/` (app compose file and deploy config), `project.mk`, project rules, and the contents of the docs.
+  - Template-owned exceptions inside `apps/*` and the e2e folder are listed in `.template-owned` and carry the header: plan 3's api platform files (`apps/api/src/plugins/**` and the others listed there) and plan 4's `apps/worker/src/runtime/**`, `apps/web/src/platform/**`, `apps/web/scripts/**` and `e2e/fixtures.ts`.
   - Shared: `CLAUDE.md`.
   - `copier update` applies the template's diff as a 3-way merge. Local edits survive, and conflicts show up in the update PR. `file_guard` asks before Claude edits a template-owned file or `.template-owned` itself. Project extensions live in project-owned code (for example `apps/api/src/shared/`), never in template-owned `packages/core` files. The owner approved (2026-10-31) two project-owned extension files inside `packages/core`, because core reads them: `src/config/project-schema.ts` (env keys) and `src/errors/project-codes.ts` (error codes and safe messages). Core wins any name clash, and a core test fails on one.
 - **Access from other orgs (call):** the template stays private. A project records the URL it was copied from: the org repo, or the `marcoabelz` mirror for personal and other-org projects. `make template-update` uses the developer's own git credentials. `template-update.yml` uses an optional read token and skips with a notice when the token is missing.
 - **Adding components later (call):** `copier update` with new `components` answers must add a component cleanly. That covers contracts, compose services, workflows and the deploy `SERVICES` list. Template CI tests one upgrade path: web only → web + api + worker.
 
-Copier questions. `new-project` first asks the setup mode **(user)**: **quick** (Enter) asks only the owner, the repo and what you are building (plus a short project name when the repo name cannot be one), and takes every other answer from its default; **advanced** lets Copier ask every question. Every question shows what Enter gives. `make configure` (`copier update --trust --vcs-ref=:current:`) asks every question again later, with the current answers as defaults.
+Copier questions. `new-project` first asks the setup mode **(user)**: **quick** (Enter) asks only the owner, the repo and what you are building (plus a short project name when the repo name cannot be one), and takes every other answer from its default; **advanced** lets Copier ask every question. Every question shows what Enter gives. `make configure` (`copier update --trust --vcs-ref=:current:`) asks every question again later, with the current answers as defaults, then runs `pnpm install --no-frozen-lockfile` because new answers can add dependencies. `COPIER_ARGS` passes extra copier flags, for example `--defaults --data-file <file>` from a script.
 
 1. `project_name`, `project_slug`, `description`.
 2. `components` ("What are you building?"): any of `web`, `api`, `worker` (at least one; default `web` and `api`). `contracts` is included whenever `api` is.
@@ -125,6 +126,8 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 │  ├─ core/                  # config, logger, errors, ids, money, clock, db, idempotency, outbox, audit, http client
 │  └─ tooling/               # shared eslint, tsconfig, prettier, vitest presets
 ├─ db/migrations/            # SQL, forward-only
+├─ e2e/                      # Playwright specs, page guard (if web)
+├─ playwright.config.ts      # (if web)
 ├─ tests/load/               # k6 scripts
 ├─ postman/collections/  postman/environments/
 ├─ docs/                     # TODO, PROGRESS, CODING-STANDARD, REVIEW-CHECKLIST, architecture,
@@ -172,13 +175,13 @@ Fastify with the zod type provider **(call)**.
 
 ### 6.3 worker
 
-A job queue backed by Postgres, using pg-boss or graphile-worker (the builder decides). There is no Redis in v1 **(call)**.
+A job queue backed by Postgres: pg-boss (plan 4 decision 1). There is no Redis in v1 **(call)**. The pg-boss schema is installed by `scripts/boss-migrate.mjs` as the migrator, after dbmate, and the worker starts pg-boss with `migrate: false` (plan 4 decision 3).
 
 The worker runs the outbox relay. Every job:
 
 - is idempotent;
 - retries with backoff;
-- lands in a dead-letter table when it is exhausted;
+- lands in a dead-letter table when it is exhausted: a dead-letter handler moves it into the dbmate-managed `dead_letter_jobs` table (plan 4 decision 2);
 - shuts down gracefully.
 
 ### 6.4 core package
@@ -200,7 +203,7 @@ The worker runs the outbox relay. Every job:
 ### 6.5 database
 
 - **Engine:** Postgres, with Kysely **(call)** and plain SQL migrations through dbmate **(call)**. This is the jual-motor pattern.
-- **Roles:** two separate DB roles. `migrator` runs DDL, and `app` gets DML only (jual-motor ADR 0003).
+- **Roles:** two separate DB roles. `migrator` runs DDL, and `app` gets DML only (jual-motor ADR 0003). With the worker, the migrator also installs the pg-boss schema, and `app` gets row access to it only (plan 4 decision 3).
 - **Migration rules:** migrations follow expand/contract, and an applied migration is never edited. A file guard and a CI check enforce this.
 - **When they run:** the migrator image runs before the new app version starts.
 
@@ -348,7 +351,7 @@ Dockerfile (one per app, or one multi-target file):
 
 Local modes **(call)**:
 
-- `make dev`: services run in Docker and the apps run on the host, for fast reload.
+- `make dev`: services run in Docker and the apps run on the host, for fast reload. It starts every app target at once (`api-dev`, `web-dev`, through `DEV_TARGETS`); `make api-dev` is Postgres plus the api, and the worker runs with `pnpm --filter @<slug>/worker dev`.
 - `make up`: the full stack runs in Docker with production-like images.
 
 Makefile:
@@ -361,10 +364,10 @@ Targets:
 | Group | Targets |
 | --- | --- |
 | Setup | `doctor`, `setup` |
-| Run locally | `dev`, `up` |
+| Run locally | `dev`, `api-dev`, `web-dev`, `up` |
 | Checks | `check`, `fmt`, `lint`, `typecheck`, `ci` |
-| Tests | `test`, `test-integration`, `e2e`, `smoke`, `deploy-test` |
-| Build | `build`, `api-docs` |
+| Tests | `test`, `test-integration`, `e2e`, `load`, `smoke`, `deploy-test` |
+| Build | `build`, `web-build`, `api-docs` |
 | Database | `db-up`, `db-migrate`, `db-new-migration NAME=`, `db-reset` (local only, guarded) |
 | Release | `promote-staging`, `release V=`, `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
 | Repo | `github-setup`, `template-update` |
@@ -414,6 +417,7 @@ Every workflow:
 | --- | --- | --- |
 | `_verify.yml` | reusable | `make ci` with a Postgres service; uploads reports |
 | `ci.yml` | PR into dev/main, push to dev | `_verify` |
+| `e2e.yml` (if web) | `workflow_call` (the promote workflow, plan 6); nightly 02:00 UTC on dev; PRs into dev/main that touch `apps/web/**`, `e2e/**`, `playwright.config.ts`, `packages/core/**` or `pnpm-lock.yaml` | `make e2e`; uploads the traces on failure |
 | `promote.yml` | dispatch (`make promote-staging`) | Resolves the SHA (dev HEAD by default) → runs the checks → builds images once (`sha-<40>` with SBOM + provenance attestations) → Grype scans by digest → moves the `staging` ref → deploys staging → smoke → records the deployed digests → notify |
 | `release.yml` | dispatch (`make release V=`) | Runs the checks (main is an ancestor of staging; staging is healthy on that SHA; the version is unused) → moves the `main` ref → tags `vX.Y.Z` → retags the digest (`imagetools create`, no rebuild) → deploys prod → smoke through the public URL → creates a GitHub Release → notify. A hotfix SHA builds and scans its image first. On Free plans the same steps run locally through `scripts/release` (section 15). Release notes **(user: every new feature and fix is listed)**: git-cliff over the commits since the previous tag, skipping merge commits. They are grouped as Breaking changes, Features, Fixes, Security, Performance and Other, and each line links its PR. Upgrade notes follow: env vars added or removed in `.env.example`, and migrations added under `db/migrations/`. The notes go into the annotated tag and the GitHub Release. The release fails if a commit in the range isn't a Conventional Commit, or if the notes are empty. `make release-notes V=` previews them, and `release-gate` checks them against the PRs merged since the last tag |
 | `pr-lint.yml` | PR opened, edited, synchronized or reopened | `scripts/check-pr.mjs` on the PR title and body, both passed through `env:`; `check-docs-impact`; job `flow-guard`: a PR base must be `dev`, or `main` for `hotfix/*` (here, not in `ci.yml`, so retargeting a PR re-runs it; check name `pr-lint / flow-guard`) |
@@ -662,14 +666,14 @@ Monitoring is a **(call)**, required for production. Servers, uptime checks, hea
 - **Heartbeats:** scheduled jobs ping healthchecks.io (`infra` MON-2).
 - **Logs:** JSON to stdout, rotated by the Docker daemon (`infra` CTR-2) and shipped to Grafana Cloud through Grafana Alloy (`infra` MON-4). Every error line carries `project`, `env`, `release` (version and git SHA), `requestId`, `route`, `source` (`api`, `worker` or `frontend`) and `err` with its type, message, stack and the first app frame as `file:line`.
 - **Error alerts:** a Grafana Cloud rule owned by `infra` reads `level=error` lines grouped by project, env and error. A new error goes to `#<project>-alert`; a prod spike (over 50 in 5 minutes) goes to `#alert-darurat`. Expected delay is 1 to 2 minutes.
-- **Frontend errors:** a small reporter (`window.onerror`, `unhandledrejection`, a React error boundary) posts to an app endpoint that is rate-limited, size-capped and scrubs PII, then logs a `level=error`, `source=frontend` line with the fields above. Source maps are built but never served; the endpoint maps the stack to source `file:line` before logging.
+- **Frontend errors:** a small reporter (`window.onerror`, `unhandledrejection`, a React error boundary) posts to an app endpoint that is rate-limited, size-capped and scrubs PII, then logs a `level=error`, `source=frontend` line with the fields above. Source maps are built but never served; the endpoint maps the stack to source `file:line` before logging. The endpoint is `POST /client-errors`, a Next route handler in `apps/web`, so it works in web-only projects (plan 4 decision 4). Limits: a 16 KiB body, 30 reports a minute per IP, a global cap of 120 well-formed reports a minute per process across all clients (charged only after the per-IP check, so one client cannot use up the budget), and emails and long digit runs scrubbed. `err.type` keeps only native error names (`Error`, `TypeError`, `ChunkLoadError` and the like); any other name becomes `FrontendError`, so a client cannot open new error groups and alerts. The source maps are moved to the private, git-ignored `apps/web/.sourcemaps/` and never served (plan 4 decision 5); deploy must ship that folder (TODO, plan 5).
 - **Error tracking SDK:** optional and off by default. A Sentry-compatible SDK switches on only when `SENTRY_DSN` is set (Sentry or self-hosted GlitchTip). Events are tagged with `requestId`, the release and the environment, and PII is scrubbed before sending.
 - **Server metrics and host checks:** Grafana Alloy metrics and `resource-check.sh`, both run by `infra` (MON-3, MON-4).
 - **Discord:** the layout and Indonesian message template agreed on 2026-10-27 (shared `#alert-darurat` and `#alert-server`; per project `#<project>-diskusi`, `#<project>-alert`, `#<project>-deploy`). `.github/actions/discord-notify` sends the 🚀 DEPLOY message to `#<project>-deploy`; its webhook URL is a per-environment secret, never hardcoded.
 
 ## 17. Template self-test, versioning, mirror
 
-- **Template CI:** a matrix of Copier answer sets (full stack; api only; web only; free vs team). For each set, CI:
+- **Template CI:** a matrix of Copier answer sets (`full`, `api-only`, `web-only`, `worker-only` and `free` in `.github/workflows/template-ci.yml`; `worker-only` joined in plan 4, decision 6), plus an `other` entry for the integration tests no answer set selects, so each integration test runs in exactly one entry. An `e2e` job runs Playwright on the rendered `web-only` and `full` sets and uploads the traces on failure. For each set, CI:
   1. generates the project into a temp dir;
   2. runs `make ci` with Postgres;
   3. builds the images and runs a container smoke test;
@@ -741,7 +745,7 @@ Phase 1 needs sandbox repos on GitHub (one in delta-anugrah, one on a Free plan)
 ## 19. Left to the builder
 
 - **Versions:** exact versions of everything, taking the latest stable at build time and pinning it.
-- **Libraries:** the UI kit details; the job queue (pg-boss or graphile-worker); the OpenAPI generator; whether to add Turborepo.
+- **Libraries:** the UI kit details; the OpenAPI generator; whether to add Turborepo. The job queue is decided: pg-boss (plan 4 decision 1).
 - **Example module:** its domain.
 - **Copier internals:** the Jinja structure and `_tasks`.
 - **Tuning:** the Prettier details and the coverage numbers (adjusted during the pilot, never lowered after v1).

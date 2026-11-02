@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor configure setup fmt fmt-check lint typecheck test test-hooks dup-check check-docs check-comments check-workflows check-env-example ai-lint lint-workflows check ci
+.PHONY: help doctor configure setup dev fmt fmt-check lint typecheck test test-hooks dup-check check-docs check-comments check-workflows check-env-example ai-lint lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -10,11 +10,20 @@ help: ## Show this list
 doctor: ## Check local tools and versions
 	bash scripts/doctor.sh
 
-configure: ## Change the project answers (domains, deploy target, ...)
-	copier update --trust --vcs-ref=:current:
+# Extra copier update flags, for example --defaults --data-file answers.yml when a script runs it.
+COPIER_ARGS ?=
+
+# The answers can add components and their dependencies, so the lockfile is refreshed, not frozen.
+configure: ## Change the project answers (components, domains, deploy target, ...), then refresh the dependencies
+	copier update --trust --vcs-ref=:current: $(COPIER_ARGS)
+	pnpm install --no-frozen-lockfile
 
 setup: ## Install dependencies
 	if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else pnpm install; fi
+
+dev: ## Start every app (api, web) in watch mode at once
+	@test -n "$(DEV_TARGETS)" || { echo "make dev: this project has no api or web app to start" >&2; exit 1; }
+	@$(MAKE) --no-print-directory -j $(words $(DEV_TARGETS)) $(DEV_TARGETS)
 
 fmt: ## Format all files
 	pnpm run format

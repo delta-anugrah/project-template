@@ -1,0 +1,17 @@
+import { ERROR_CODES } from "@{{ project_slug }}/core";
+import { describe, expect, it } from "vitest";
+import { errorMessageKey } from "./api-error";
+
+describe("errorMessageKey", () => {
+  it("maps every error code to its own key", () => {
+    for (const code of Object.keys(ERROR_CODES)) {
+      expect(errorMessageKey(code)).toBe(`errors.${code}`);
+    }
+  });
+
+  it("unknown error code falls back to the generic key", () => {
+    expect(errorMessageKey("SOMETHING_NEW")).toBe("errors.generic");
+    expect(errorMessageKey("")).toBe("errors.generic");
+    expect(errorMessageKey("toString")).toBe("errors.generic");
+  });
+});

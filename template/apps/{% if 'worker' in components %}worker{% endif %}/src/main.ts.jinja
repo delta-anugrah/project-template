@@ -1,0 +1,21 @@
+import { createDatabase, createLogger, loadProcessConfig } from "@{{ project_slug }}/core";
+import { createBoss } from "./runtime/boss.js";
+import { startOutboxRelay } from "./runtime/outbox-relay.js";
+import { installShutdown } from "./runtime/shutdown.js";
+import type { JobDefinition } from "./runtime/run-job.js";
+import { startWorker } from "./runtime/start-worker.js";
+
+// Add the project's jobs here: defineJob({ queue, schema, handler }).
+const jobs: JobDefinition<unknown>[] = [];
+
+const config = loadProcessConfig();
+const logger = createLogger({ config, source: "worker" });
+const db = createDatabase(config.DATABASE_URL, {
+  onPoolError: (err) => logger.error({ err }, "idle database connection failed"),
+});
+const boss = createBoss(config);
+const worker = await startWorker({ boss, db, logger, jobs });
+// Every outbox event type needs a job with the same queue name, or the event waits (one warning) until it does.
+const relay = startOutboxRelay({ boss, db, logger });
+installShutdown(process, { relay, worker, db, logger, exit: (code) => process.exit(code) });
+logger.info({ queues: jobs.map((job) => job.queue) }, "worker started");

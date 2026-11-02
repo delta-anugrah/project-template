@@ -2,6 +2,9 @@
 import js from "@eslint/js";
 import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
 import tseslint from "typescript-eslint";
+{%- if 'web' in components %}
+import reactHooks from "eslint-plugin-react-hooks";
+{%- endif %}
 
 const MAX_LINES = 300;
 const MAX_LINES_PER_FUNCTION = 50;
@@ -14,6 +17,10 @@ const API_FILES = ["apps/api/**/*.ts"];
 const FETCH_MESSAGE =
   "call outbound services through createHttpClient from packages/core (SEC-7, PROD-3)";
 const MODULE_FILES = "apps/*/src/modules/**/*.ts";
+{%- if 'api' in components %}
+// k6 runs the load scripts in its own runtime, outside every tsconfig, so they are linted without types.
+const LOAD_FILES = ["tests/load/**/*.js"];
+{%- endif %}
 const LAYER_MESSAGE =
   "MAINT-2: a module's layers are routes, controller, service, repository; import only the next one";
 // A repository import that is not a sibling (./<name>.repository.js) reaches into another module.
@@ -36,6 +43,40 @@ const PROCESS_ENV_BAN = {
   message: "read config through packages/core config (PROD-5)",
 };
 
+const CLOCK_BANS = [
+  {
+    selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+    message: "inject the Clock from packages/core (DATA-5)",
+  },
+  {
+    selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']",
+    message: "inject the Clock from packages/core (DATA-5)",
+  },
+];
+{%- if 'web' in components %}
+const WEB_FILES = ["apps/web/**/*.ts", "apps/web/**/*.tsx"];
+const E2E_FILES = ["e2e/**/*.ts"];
+// Spec 8: no skipped or focused tests, and no fixed sleeps; wait for a state instead.
+const E2E_BANS = [
+  {
+    selector: "MemberExpression[property.name=/^(only|skip|fixme)$/]",
+    message: "e2e tests are never skipped or focused (spec 8)",
+  },
+  {
+    selector: "CallExpression[callee.property.name='waitForTimeout']",
+    message: "wait for a state with expect or a locator, never a fixed time (spec 8)",
+  },
+];
+const INNER_HTML_BAN = {
+  selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+  message: "render text, never raw HTML (SEC-5)",
+};
+const LITERAL_TEXT_BAN = {
+  selector: String.raw`JSXText[value=/\p{L}/u]`,
+  message: 'MAINT-1: put UI text in the next-intl messages and render it with t("key")',
+};
+{%- endif %}
+
 /** @type {import("eslint").Linter.RulesRecord} */
 const rules = {
   "no-undef": "off",
@@ -55,17 +96,7 @@ const rules = {
     },
   ],
   "no-restricted-properties": ["error", PROCESS_ENV_BAN],
-  "no-restricted-syntax": [
-    "error",
-    {
-      selector: "NewExpression[callee.name='Date'][arguments.length=0]",
-      message: "inject the Clock from packages/core (DATA-5)",
-    },
-    {
-      selector: "CallExpression[callee.object.name='Date'][callee.property.name='now']",
-      message: "inject the Clock from packages/core (DATA-5)",
-    },
-  ],
+  "no-restricted-syntax": ["error", ...CLOCK_BANS],
   "@eslint-community/eslint-comments/require-description": "error",
   "max-lines": ["error", { max: MAX_LINES, ...SKIP_BLANK_AND_COMMENTS }],
   "max-lines-per-function": ["error", { max: MAX_LINES_PER_FUNCTION, ...SKIP_BLANK_AND_COMMENTS }],
@@ -95,11 +126,38 @@ function layeringConfig() {
     ...layerBlocks,
   ];
 }
+{%- if 'web' in components %}
 
-/** @param {{ tsconfigRootDir: string }} options @returns {import("eslint").Linter.Config[]} */
+/** @returns {import("eslint").Linter.Config[]} React hook rules and the raw HTML and literal text bans for apps/web, and the e2e bans. */
+function webConfig() {
+  return [
+    { ...reactHooks.configs.flat.recommended, files: WEB_FILES },
+    {
+      files: WEB_FILES,
+      ignores: TEST_FILES,
+      rules: { "no-restricted-syntax": ["error", ...CLOCK_BANS, INNER_HTML_BAN, LITERAL_TEXT_BAN] },
+    },
+    {
+      files: E2E_FILES,
+      rules: {
+        "@typescript-eslint/no-magic-numbers": "off",
+        "max-lines-per-function": "off",
+        "no-restricted-syntax": ["error", ...E2E_BANS],
+      },
+    },
+  ];
+}
+{%- endif %}
+
+/** @param {% raw %}{{ tsconfigRootDir: string }}{% endraw %} options @returns {import("eslint").Linter.Config[]} */
 export function baseConfig({ tsconfigRootDir }) {
   return [
-    { ignores: ["**/dist/", "**/coverage/", "**/.next/"] },
+    // Generated files are rewritten by their tools, so lint cannot fix them.
+    { ignores: ["**/dist/", "**/coverage/", "**/.next/", "**/next-env.d.ts", "**/*.gen.ts"] },
+{%- if 'web' in components %}
+    // Playwright's traces and report.
+    { ignores: ["e2e/.output/"] },
+{%- endif %}
     { linterOptions: { reportUnusedDisableDirectives: "error" } },
     js.configs.recommended,
     ...tseslint.configs.recommendedTypeChecked,
@@ -116,6 +174,9 @@ export function baseConfig({ tsconfigRootDir }) {
         "no-restricted-syntax": "off",
       },
     },
+{%- if 'api' in components %}
+    { ...tseslint.configs.disableTypeChecked, files: LOAD_FILES },
+{%- endif %}
     { files: [CLOCK_FILE], rules: { "no-restricted-syntax": "off" } },
     { files: [CONFIG_LOADER_FILE], rules: { "no-restricted-properties": "off" } },
     {
@@ -131,5 +192,8 @@ export function baseConfig({ tsconfigRootDir }) {
       },
     },
     ...layeringConfig(),
+{%- if 'web' in components %}
+    ...webConfig(),
+{%- endif %}
   ];
 }

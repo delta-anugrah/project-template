@@ -38,6 +38,15 @@ export interface AuditLog {
   tenant_id: string;
 }
 
+export interface DeadLetterJobs {
+  error: string;
+  failed_at: Timestamp;
+  id: string;
+  payload: Json;
+  queue: string;
+  request_id: string | null;
+}
+
 export interface IdempotencyKeys {
   created_at: Timestamp;
   expires_at: Timestamp;
@@ -69,6 +78,7 @@ export interface IdempotencyKeys {
 
 export interface DB {
   audit_log: AuditLog;
+  dead_letter_jobs: DeadLetterJobs;
   idempotency_keys: IdempotencyKeys;
 {% if 'api' in components %}  orders: Orders;
 {% endif %}  outbox: Outbox;
