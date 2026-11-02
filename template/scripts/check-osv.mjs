@@ -27,13 +27,18 @@ export const LICENSE_ALLOWLIST = Object.freeze([
 
 export const MIN_CVSS = 7;
 const CRITICAL_CVSS = 9;
-// osv-scanner scores a group from its CVSS v3 and v4 vectors; the advisory label is the fallback.
+const MODERATE_CVSS = 4;
+const LOW_CVSS = 1;
+// osv-scanner scores a group from its CVSS v3 and v4 vectors; the advisory label is the fallback, at the lowest score of its band.
 const LABEL_SCORES = new Map([
+  ["LOW", LOW_CVSS],
+  ["MODERATE", MODERATE_CVSS],
   ["HIGH", MIN_CVSS],
   ["CRITICAL", CRITICAL_CVSS],
 ]);
 const UNKNOWN_LICENSE = "UNKNOWN";
 const NOT_A_REPORT = "not an osv-scanner report";
+const NO_PACKAGES = "osv-scanner found no packages";
 const FAILED_EXIT = 1;
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -86,39 +91,77 @@ function licenseFailures(pkg, allowed) {
     );
 }
 
-/** @param {Group} group @param {Vulnerability[]} vulns @returns {number} -Infinity when nothing scores it */
+/** @param {Group} group @param {Vulnerability[]} vulns @returns {number | undefined} the score, or undefined when nothing scores it */
 function scoreOf(group, vulns) {
   const score = Number.parseFloat(group.max_severity ?? "");
   if (Number.isFinite(score)) return score;
   const labels = vulns.flatMap((v) => LABEL_SCORES.get(v.database_specific?.severity ?? "") ?? []);
-  return Math.max(...labels);
+  return labels.length > 0 ? Math.max(...labels) : undefined;
 }
 
-/** The lowest fixed version above the installed one, or the lowest at all. @param {Pkg} pkg @param {Vulnerability[]} vulns @returns {string | undefined} the fix, or undefined */
+/** @param {string} a @param {string} b @returns {number} negative, zero or positive, like a sort comparator */
+function compareIdentifier(a, b) {
+  const [x, y] = [Number(a), Number(b)];
+  const [numX, numY] = [/^\d+$/.test(a), /^\d+$/.test(b)];
+  if (numX && numY) return x - y;
+  if (numX !== numY) return numX ? -1 : 1;
+  return a < b ? -1 : Number(a > b);
+}
+
+/** @param {string[]} a @param {string[]} b @returns {number} negative, zero or positive; no prerelease outranks any prerelease */
+function comparePrerelease(a, b) {
+  if (a.length === 0 || b.length === 0) return b.length - a.length;
+  for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
+    const diff = compareIdentifier(a[i] ?? "", b[i] ?? "");
+    if (diff !== 0) return diff;
+  }
+  return a.length - b.length;
+}
+
+/** @param {number[]} a @param {number[]} b @returns {number} negative, zero or positive; a missing part counts as 0 */
+function compareCore(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/** @param {string} version @returns {{ core: number[]; pre: string[] }} the numbers and the prerelease identifiers, without build metadata */
+function splitVersion(version) {
+  const [main = "", pre] = (version.split("+")[0] ?? "").split(/-(.*)/s);
+  return { core: main.split(".").map(Number), pre: pre === undefined ? [] : pre.split(".") };
+}
+
+/** Semver precedence: the numbers first, then a prerelease sorts below its release, and build metadata is ignored. @param {string} a @param {string} b @returns {number} negative, zero or positive */
+function compareVersions(a, b) {
+  const [left, right] = [splitVersion(a), splitVersion(b)];
+  return compareCore(left.core, right.core) || comparePrerelease(left.pre, right.pre);
+}
+
+/** @param {Pkg} pkg @param {Vulnerability[]} vulns @returns {string | undefined} the lowest fixed version above the installed one, or undefined when none is */
 function fixedIn(pkg, vulns) {
-  const natural = (/** @type {string} */ a, /** @type {string} */ b) =>
-    a.localeCompare(b, undefined, { numeric: true });
-  const fixes = vulns
+  return vulns
     .flatMap((v) => v.affected ?? [])
     .filter((a) => a.package?.name === pkg.package.name)
     .flatMap((a) => a.ranges ?? [])
     .flatMap((range) => range.events ?? [])
     .flatMap((event) => (event.fixed ? [event.fixed] : []))
-    .sort(natural);
-  return fixes.find((fix) => natural(fix, pkg.package.version) > 0) ?? fixes[0];
+    .filter((fix) => compareVersions(fix, pkg.package.version) > 0)
+    .sort(compareVersions)[0];
 }
 
 /** @param {Pkg} pkg @returns {string[]} */
 function vulnerabilityFailures(pkg) {
+  const who = `${pkg.package.name}@${pkg.package.version}`;
   return (pkg.groups ?? []).flatMap((group) => {
-    const ids = group.ids ?? [];
-    const vulns = (pkg.vulnerabilities ?? []).filter((v) => ids.includes(v.id));
-    const score = scoreOf(group, vulns);
+    const ids = (group.ids ?? []).join(", ");
+    const vulns = (pkg.vulnerabilities ?? []).filter((v) => group.ids?.includes(v.id));
     const fix = fixedIn(pkg, vulns);
-    if (!(score >= MIN_CVSS) || fix === undefined) return [];
-    return [
-      `${pkg.package.name}@${pkg.package.version}: ${ids.join(", ")} (CVSS ${score.toFixed(1)}, fixed in ${fix})`,
-    ];
+    if (fix === undefined) return [];
+    const score = scoreOf(group, vulns);
+    if (score === undefined) return [`${who}: ${ids} has no severity score (fixed in ${fix})`];
+    return score >= MIN_CVSS ? [`${who}: ${ids} (CVSS ${score.toFixed(1)}, fixed in ${fix})`] : [];
   });
 }
 
@@ -131,6 +174,7 @@ export function judgeOsv(report, allowlist) {
   const packages = /** @type {Pkg[]} */ (
     results.flatMap((r) => /** @type {Record<string, unknown[]>} */ (r).packages ?? [])
   );
+  if (packages.length === 0) return [NO_PACKAGES];
   return packages.flatMap((pkg) => [
     ...vulnerabilityFailures(pkg),
     ...licenseFailures(pkg, allowed),

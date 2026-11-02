@@ -72,7 +72,7 @@ describe("judgeOsv vulnerabilities", () => {
     expect(judge({ findings: [finding] })).toEqual([]);
   });
 
-  it("reads severity from CVSS v3 and v4 vectors", () => {
+  it("uses the osv-scanner score for CVSS v3 and v4 findings", () => {
     const v3 = { id: "GHSA-v3v3", score: "9.8", vector: V3, fixed: ["1.0.1"] };
     const v4 = { id: "GHSA-v4v4", score: "8.7", vector: V4, type: "CVSS_V4", fixed: ["1.0.2"] };
     expect(judge({ findings: [v3] }, { name: "other-pkg", findings: [v4] })).toEqual([
@@ -87,6 +87,34 @@ describe("judgeOsv vulnerabilities", () => {
     expect(judge({ findings: [high, moderate] })).toEqual([
       "left-pad@1.0.0: GHSA-hhhh (CVSS 7.0, fixed in 1.0.1)",
     ]);
+  });
+
+  it("fails a finding with a fix and no severity at all", () => {
+    const unscored = { id: "GHSA-uuuu", fixed: ["1.0.1"] };
+    expect(judge({ findings: [unscored] })).toEqual([
+      "left-pad@1.0.0: GHSA-uuuu has no severity score (fixed in 1.0.1)",
+    ]);
+    expect(judge({ findings: [{ id: "GHSA-nnnn" }] })).toEqual([]);
+  });
+
+  it("treats a fix at or below the installed version as no fix", () => {
+    const finding = { id: "GHSA-eeee", score: "9.8", fixed: ["1.0.0", "0.9.0"] };
+    expect(judge({ findings: [finding] })).toEqual([]);
+  });
+
+  it("orders prerelease versions the way semver does", () => {
+    const beta = {
+      id: "GHSA-pppp",
+      score: "8.0",
+      fixed: ["2.0.0", "2.0.0-beta.10", "2.0.0-beta.1"],
+    };
+    expect(judge({ version: "2.0.0-beta.2", findings: [beta] })).toEqual([
+      "left-pad@2.0.0-beta.2: GHSA-pppp (CVSS 8.0, fixed in 2.0.0-beta.10)",
+    ]);
+    const older = { id: "GHSA-qqqq", score: "8.0", fixed: ["2.0.0-rc.1"] };
+    expect(judge({ version: "2.0.0", findings: [older] })).toEqual([]);
+    const build = { id: "GHSA-rrrr", score: "8.0", fixed: ["1.0.0+build.5"] };
+    expect(judge({ version: "1.0.0", findings: [build] })).toEqual([]);
   });
 
   it("names the lowest fix above the installed version", () => {
@@ -161,8 +189,13 @@ describe("judgeOsv report shape", () => {
     }
   });
 
-  it("passes a clean report and an empty one", () => {
+  it("passes a clean report with packages", () => {
     expect(judge({})).toEqual([]);
-    expect(judgeOsv({ results: [] }, LICENSE_ALLOWLIST)).toEqual([]);
+  });
+
+  it("fails a report with no packages, so an unreadable lockfile is never green", () => {
+    for (const empty of [{ results: [] }, { results: [{ packages: [] }] }]) {
+      expect(judgeOsv(empty, LICENSE_ALLOWLIST)).toEqual(["osv-scanner found no packages"]);
+    }
   });
 });

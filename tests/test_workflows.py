@@ -2,7 +2,7 @@ import re
 
 import pytest
 import yaml
-from conftest import TEMPLATE_ROOT, run
+from conftest import TEMPLATE_ROOT, git_ok, init_repo, run
 
 # A conditional file name such as `{% if 'web' in components %}e2e.yml{% endif %}`.
 CONDITIONAL_NAME = re.compile(r"^\{%.*?%\}(?P<name>.+?)\{%.*?%\}$")
@@ -67,7 +67,55 @@ def test_verify_scans_the_commit_range_for_secrets(render):
     )
     # Event values reach the shell through env, never inline in the script.
     assert "${{" not in scan["run"]
-    assert "$BASE_SHA..$HEAD_SHA" in scan["run"]
+    assert 'bash scripts/secrets-range.sh "$BASE_SHA" "$HEAD_SHA"' in scan["run"]
+
+
+@pytest.fixture
+def commits(tmp_path):
+    """A repo of three commits, oldest first."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_repo(repo)
+    shas = []
+    for n in range(3):
+        git_ok(
+            repo,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.test",
+            "commit",
+            "--allow-empty",
+            "-m",
+            f"c{n}",
+        )
+        shas.append(git_ok(repo, "rev-parse", "HEAD").stdout.strip())
+    return repo, shas
+
+
+@pytest.mark.parametrize(
+    "case,expect",
+    [
+        ("pull request", "{c0}..{c2}"),
+        ("normal push", "{c1}..{c2}"),
+        ("new branch", "{c2}"),
+        ("empty before", "{c2}"),
+        ("force-pushed away", "{c2}"),
+    ],
+)
+def test_secrets_range_falls_back_to_the_head(render, commits, case, expect):
+    repo, (c0, c1, c2) = commits
+    bases = {
+        "pull request": c0,
+        "normal push": c1,
+        "new branch": "0" * 40,
+        "empty before": "",
+        "force-pushed away": "a" * 40,
+    }
+    script = render(answers_set="full") / "scripts/secrets-range.sh"
+    result = run(["bash", str(script), bases[case], c2], cwd=repo)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == expect.format(c0=c0, c1=c1, c2=c2)
 
 
 def test_workflows_are_template_owned(render):
