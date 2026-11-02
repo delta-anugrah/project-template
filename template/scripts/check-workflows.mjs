@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 
 const USES = /^\s*(?:-\s+)?uses:\s*(?<ref>\S+)(?<rest>.*)$/;
 const PINNED = /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-f]{40}$/;
+const EXPRESSION = /\$\{\{.*?\}\}/g;
 const JOB_KEY = /^ {2}[\w-]+:\s*$/;
 
 /** @param {string[]} lines @param {number} start @returns {string} */
@@ -52,7 +53,7 @@ function checkTopLevel(code, file) {
   else if (!/^permissions:\s*\{\s*\}\s*$/.test(permissions)) {
     found.push(`${file}: top-level permissions must be exactly {}`);
   }
-  if (code.some((line) => /\bpull_request\b/.test(line))) {
+  if (code.some((line) => /\bpull_request\b/.test(line.replace(EXPRESSION, "")))) {
     const start = code.findIndex((line) => /^concurrency:/.test(line));
     const block = start === -1 ? [] : code.slice(start + 1).filter((line) => /^\s/.test(line));
     if (!block.some((line) => /^\s+cancel-in-progress:\s*\S/.test(line))) {
