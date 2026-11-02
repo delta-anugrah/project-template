@@ -51,7 +51,9 @@ def test_renovate_holds_updates_for_three_days(render):
     config = renovate_config(render(answers_set="full"))
     (rule,) = [r for r in config["packageRules"] if "minimumReleaseAge" in r]
     assert rule["minimumReleaseAge"] == "3 days"
-    assert {"npm", "docker", "github-tags"} <= set(rule["matchDatasources"])
+    assert {"npm", "docker", "github-tags", "node-version"} <= set(
+        rule["matchDatasources"]
+    )
 
 
 def test_renovate_groups_minor_and_patch_per_manager_and_gates_majors(render):
@@ -66,6 +68,7 @@ def test_renovate_limits_node_to_lts_majors_in_one_group(render):
     config = renovate_config(render(answers_set="full"))
     (rule,) = rules_for(config, matchPackageNames=["node"])
     assert rule["groupName"] == "node"
+    assert rule["matchDatasources"] == ["docker", "node-version"]
     allowed = rule["allowedVersions"]
     assert allowed.startswith("/") and allowed.endswith("/")
     even = re.compile(allowed[1:-1])
@@ -253,3 +256,9 @@ def test_check_renovate_accepts_the_config_and_rejects_a_bad_one(render):
     (project / "renovate.json").write_text(json.dumps(config))
     bad = make(project, "check-renovate")
     assert bad.returncode != 0
+
+
+def test_renovate_groups_every_pnpm_pin_in_one_pr(render):
+    config = renovate_config(render(answers_set="full"))
+    (rule,) = rules_for(config, matchPackageNames=["pnpm"])
+    assert rule["groupName"] == "pnpm"

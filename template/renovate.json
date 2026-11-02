@@ -44,7 +44,7 @@
   "packageRules": [
     {
       "description": "Hold npm, docker and github-actions updates for 3 days after release",
-      "matchDatasources": ["npm", "docker", "github-tags", "github-releases"],
+      "matchDatasources": ["npm", "docker", "github-tags", "github-releases", "node-version"],
       "minimumReleaseAge": "3 days"
     },
     {
@@ -60,8 +60,14 @@
     {
       "description": "One node group across the Dockerfile and .nvmrc, LTS (even) majors only",
       "matchPackageNames": ["node"],
+      "matchDatasources": ["docker", "node-version"],
       "groupName": "node",
       "allowedVersions": "/^\\d*[02468]\\./"
+    },
+    {
+      "description": "Every pnpm pin (packageManager and the Dockerfile ARG) moves in one PR",
+      "matchPackageNames": ["pnpm"],
+      "groupName": "pnpm"
     },
     {
       "description": "A moved tag is the usual hijack pattern, so action digests are reviewed by hand",
