@@ -148,14 +148,12 @@ def test_web_image_keeps_maps_private(stack):
     web = "/app/apps/web"
     maps = shell_in(image, f"cd {web}/.sourcemaps && find . -name '*.js.map'")
     assert maps, "the web image has no private source maps"
-    served = shell_in(
-        image, f"find {web}/.next/static {web}/public -name '*.map' 2>/dev/null"
-    )
-    assert served == ""
-    chunk = maps.splitlines()[0].removeprefix("./")
-    base = f"http://127.0.0.1:{stack.env['WEB_PORT']}/_next/static/{chunk}"
-    assert http_status(base.removesuffix(".map")) == 200
-    assert http_status(base) == 404
+    served = f"find {web}/.next/static -name '*.map'; [ ! -d {web}/public ] || find {web}/public -name '*.map'"
+    assert shell_in(image, served) == ""
+    chunks = shell_in(image, f"cd {web}/.next/static && find . -name '*.js'")
+    static = f"http://127.0.0.1:{stack.env['WEB_PORT']}/_next/static/"
+    assert http_status(static + chunks.splitlines()[0].removeprefix("./")) == 200
+    assert http_status(static + maps.splitlines()[0].removeprefix("./")) == 404
 
 
 @pytest.mark.integration
@@ -201,13 +199,18 @@ def test_smoke_refuses_the_bad_test_image(render):
     assert "has a package manager: /usr/local/bin/npm" in smoke.stderr
 
 
-# Last for its set: it rebuilds the migrator with a broken migration, and the fixture removes it after.
 @pytest.mark.integration
 @pytest.mark.parametrize("answers_set", ["full"], scope="module")
 def test_up_fails_when_the_migrator_fails(stack):
-    (stack.project / BROKEN_MIGRATION).write_text(
+    broken = stack.project / BROKEN_MIGRATION
+    broken.write_text(
         "-- migrate:up\nSELECT missing_column FROM missing_table;\n\n-- migrate:down\n"
     )
-    up = stack.make("up")
+    try:
+        up = stack.make("up")
+    finally:
+        broken.unlink()
+        restored = stack.make("up")
     assert up.returncode != 0, up.stdout + up.stderr
     assert "migrator" in up.stderr, up.stderr
+    assert restored.returncode == 0, restored.stdout + restored.stderr
