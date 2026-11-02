@@ -16,6 +16,7 @@
 - `make check`: the gate. Run it before saying a task is done.
 - `make ci`: what CI runs (needs Docker).
 - `make audit`: osv-scanner on the pnpm lockfile; fails on a high or critical vulnerability that has a fix and on a license off the allowlist (needs Docker and network). Exceptions go in `osv-scanner.toml` with a reason.
+- `make check-grype-ignores`: check every `.grype.yaml` ignore has `reason: "expires=YYYY-MM-DD; owner=@handle; why=<text>"` and has not expired (UTC); part of `make check`. Fix the image first; an ignore needs the owner's approval.
 - `make secrets-scan RANGE=<a>..<b>`: gitleaks over the commits in the range; CI runs it on every PR and push.
 - `make test`: unit tests{% if database != 'postgres' %}, with the coverage gate (80% lines, 75% branches for `packages/core/src`){% endif %}.
 - `make ai-lint`: check the Claude files (agents, skills, hooks, settings).
@@ -40,6 +41,7 @@
 {%- endif %}
 - `make build`: build every app image as `{{ project_slug }}-<target>:local` from the `Dockerfile` (needs Docker); `APP_VERSION` and `GIT_SHA` label it{% if 'web' in components and 'api' in components %}; the web image bakes in `NEXT_PUBLIC_API_URL`, so set it when you build an image to deploy{% endif %}{% if 'api' in components or 'web' in components %}; behind a reverse proxy set `TRUST_PROXY` to the number of proxies{% endif %}.
 - `make up`, `make down`, `make smoke`: run the whole stack from the images in Docker (compose profile `full`), stop it, and smoke-test every built image (non-root, no package manager, healthy, right release).
+- `make scan`: Grype over every image `make build` tagged; fails on a high or critical finding that has a fix (`make scan-image IMAGE=<ref>` scans one image; needs Docker and network, not part of `make check` or `make ci`).
 - `make help`: list every target.
 
 ## 4. Rules

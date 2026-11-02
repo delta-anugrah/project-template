@@ -1,9 +1,12 @@
 # managed by project-template: change it upstream
 
-.PHONY: check-renovate audit secrets-scan
+.PHONY: check-renovate audit secrets-scan scan-image
 
 OSV_SCANNER = ghcr.io/google/osv-scanner:v2.7.0@sha256:4f3b7e2c64b9d38a5febc5a7e4a3dfef1d1362f726dea7a2ef4762b46469fcd0
 RENOVATE = renovate/renovate:44.169.0@sha256:99c305024372fe8fc928a187dccfa276ebfd3e6911b967cb7b8667376ed6c046
+GRYPE = anchore/grype:v0.121.0@sha256:621d56d1d68106b787022c81546f7e0a36202a25d1239f0c20195fab8c16f7ea
+# One named volume keeps the vulnerability database, so scanning several images downloads it once.
+GRYPE_DB_VOLUME = grype-db
 
 # The image's entrypoint runs renovate itself, so the validator is named as the entrypoint.
 check-renovate: ## Validate renovate.json with the renovate-config-validator (needs Docker)
@@ -16,3 +19,8 @@ audit: ## Fail on a fixable high or critical vulnerability or a license off the 
 secrets-scan: ## Scan the commits in RANGE=<a>..<b> for secrets (needs gitleaks)
 	@test -n "$(RANGE)" || { echo "usage: make secrets-scan RANGE=<a>..<b>" >&2; exit 1; }
 	gitleaks git --log-opts="$(RANGE)" --redact --no-banner
+
+# The Docker socket lets grype read an image make build tagged; exit code 2 means a high or critical finding with a fix.
+scan-image: ## Fail on a fixable high or critical vulnerability in IMAGE=<ref>; .grype.yaml holds the ignores (needs Docker and network)
+	@test -n "$(IMAGE)" || { echo "usage: make scan-image IMAGE=<ref>" >&2; exit 1; }
+	docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $(GRYPE_DB_VOLUME):/cache -e GRYPE_DB_CACHE_DIR=/cache -v "$(CURDIR)/.grype.yaml":/work/.grype.yaml:ro -w /work $(GRYPE) --config .grype.yaml --only-fixed --fail-on high $(IMAGE)

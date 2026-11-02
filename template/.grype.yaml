@@ -1,0 +1,10 @@
+# The project owns this file: project-template never updates it after the first render. make scan-image reads it.
+# Fix the image first (a newer base digest, a removed package). Ignore a finding only with the owner's approval.
+# Each entry needs a reason: "expires=YYYY-MM-DD; owner=@handle; why=<text>". make check-grype-ignores fails the build once the date is past.
+# Example:
+#   ignore:
+#     - vulnerability: CVE-2026-12345
+#       package:
+#         name: libexample
+#       reason: "expires=2027-01-31; owner=@alice; why=the fix ships in the next Debian point release"
+ignore: []

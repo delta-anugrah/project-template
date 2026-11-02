@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor configure setup dev fmt fmt-check lint typecheck test test-hooks dup-check check-docs check-comments check-workflows check-env-example ai-lint lint-workflows check ci
+.PHONY: help doctor configure setup dev fmt fmt-check lint typecheck test test-hooks dup-check check-docs check-comments check-workflows check-env-example check-grype-ignores ai-lint lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -58,6 +58,9 @@ check-workflows: ## Check workflow policy (pins, permissions, timeouts)
 check-env-example: ## Check .env.example lists exactly the config keys
 	node scripts/check-env-example.mjs
 
+check-grype-ignores: ## Check .grype.yaml ignores: reason format, real date, not expired (UTC)
+	node scripts/check-grype-ignores.mjs
+
 ai-lint: ## Check the Claude layer (frontmatter, links, hooks, guard table)
 	node scripts/ai-lint.mjs
 
@@ -68,7 +71,7 @@ lint-workflows: ## Lint workflows with actionlint and zizmor (needs Docker)
 	docker run --rm -v "$(CURDIR)":/repo -w /repo $(ACTIONLINT)
 	docker run --rm -v "$(CURDIR)":/repo -w /repo $(ZIZMOR) --offline .github/workflows
 
-check: fmt-check lint typecheck test dup-check check-docs check-comments check-workflows check-env-example ai-lint ## Run every check
+check: fmt-check lint typecheck test dup-check check-docs check-comments check-workflows check-env-example check-grype-ignores ai-lint ## Run every check
 
 ci: check lint-workflows check-renovate audit ## Run what CI runs
 

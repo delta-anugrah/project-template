@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: build up down smoke
+.PHONY: build up down smoke scan
 
 # One image per target in the Dockerfile; later make files (up, smoke, scan) read this list.
 IMAGE_TARGETS = {% for t in ['api', 'web', 'worker'] if t in components %}{{ t }} {% endfor %}{% if database == 'postgres' %}migrator{% endif %}
@@ -36,3 +36,7 @@ down: ## Stop the stack make up started (keeps the database volume)
 smoke: ## Check every image make build tagged: non-root, no package manager, healthy within 60 s, right release
 	status=0; $(foreach t,$(IMAGE_TARGETS),$(COMPOSE_ENV) node scripts/smoke-image.mjs $(IMAGE_PREFIX)-$(t):local --service $(t) --app-version $(APP_VERSION) --git-sha $(GIT_SHA) $(SMOKE_ARGS_$(t)) || status=1; ) \
 	docker compose --profile full stop; exit $$status
+
+# Every image is scanned even after a failure, so one run lists them all.
+scan: ## Scan every image make build tagged with Grype: fixable high or critical findings fail (needs Docker and network)
+	status=0; $(foreach t,$(IMAGE_TARGETS),$(MAKE) --no-print-directory scan-image IMAGE=$(IMAGE_PREFIX)-$(t):local || status=1; ) exit $$status
