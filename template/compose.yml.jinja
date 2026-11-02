@@ -64,8 +64,8 @@ services:
         condition: service_healthy
 {%- endif %}
 {%- for t in apps %}
-
-  {{ t }}:
+{% if database == 'postgres' or not loop.first %}
+{% endif %}  {{ t }}:
     <<: *app
     image: {{ project_slug }}-{{ t }}:local
     build:
