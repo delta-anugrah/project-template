@@ -186,17 +186,27 @@ def test_container_error_lines_keep_repo_relative_frames(stack):
 
 
 @pytest.mark.integration
-def test_smoke_refuses_the_bad_test_image(render):
+@pytest.mark.parametrize(
+    ("fixture", "failures"),
+    [
+        (
+            "bad-image",
+            ['runs as root (user "")', "package managers found: /usr/local/bin/npm"],
+        ),
+        ("pnpm-image", ["package managers found: /usr/local/bin/pnpm"]),
+    ],
+)
+def test_smoke_refuses_the_bad_test_image(render, fixture, failures):
     project = render(answers_set="web-only")
-    image = "demo-shop-bad:test"
-    docker_ok("build", "--tag", image, str(ROOT / "tests/fakes/bad-image"))
+    image = f"demo-shop-{fixture}:test"
+    docker_ok("build", "--tag", image, str(ROOT / "tests/fakes" / fixture))
     try:
         smoke = run(["node", "scripts/smoke-image.mjs", image], cwd=project)
     finally:
         run(["docker", "image", "rm", "--force", image])
     assert smoke.returncode == 1, smoke.stdout + smoke.stderr
-    assert f'smoke {image}: runs as root (user "")' in smoke.stderr
-    assert "has a package manager: /usr/local/bin/npm" in smoke.stderr
+    for failure in failures:
+        assert f"smoke {image}: {failure}" in smoke.stderr, smoke.stderr
 
 
 @pytest.mark.integration

@@ -16,17 +16,25 @@ const POLL_MS = 1000;
 const MS_PER_SECOND = 1000;
 const USAGE_EXIT = 2;
 const ROOT_USERS = new Set(["", "root", "0"]);
-const PACKAGE_MANAGERS = "npm pnpm yarn";
+// dash stops `command -v a b c` at the first name, so each manager gets its own lookup.
+export const FIND_MANAGERS = 'for m in npm pnpm yarn; do command -v "$m" || true; done';
 const NEVER_IN_APP = ["-name '.env*'", "-name .git", "-name .claude", "-name docs"].join(" -o ");
-const FIND_LEAKS = `find /app -path '*/node_modules' -prune -o \\( ${NEVER_IN_APP} \\) -print`;
+export const FIND_LEAKS = `test -d /app && find /app -path '*/node_modules' -prune -o \\( ${NEVER_IN_APP} \\) -print`;
 const LOG_LINES = "20";
 const FETCH_BODY =
   "fetch(process.argv[1]).then((r) => r.text()).then((t) => process.stdout.write(t), () => process.exit(1))";
 
-/** @param {DockerCli} docker @param {string} image @param {string} script @returns {Promise<string>} */
+/** @param {DockerCli} docker @param {string} image @param {string} script @returns {Promise<{ code: number; stdout: string }>} */
 async function shellIn(docker, image, script) {
-  const { stdout } = await docker(["run", "--rm", "--entrypoint", "sh", image, "-c", script]);
-  return stdout.trim();
+  const { code, stdout } = await docker(["run", "--rm", "--entrypoint", "sh", image, "-c", script]);
+  return { code, stdout: stdout.trim() };
+}
+
+/** A script that did not run is a failure, never a pass. @param {DockerCli} docker @param {string} image @param {string} script @param {string} what @returns {Promise<string | null>} the failure, or null */
+async function expectNothing(docker, image, script, what) {
+  const { code, stdout } = await shellIn(docker, image, script);
+  if (code !== 0) return `could not check for ${what} (exit ${code})`;
+  return stdout ? `${what} found: ${stdout.split("\n").join(", ")}` : null;
 }
 
 /** @param {DockerCli} docker @param {string} image @returns {Promise<{ User?: string; Healthcheck?: unknown } | null>} */
@@ -110,10 +118,9 @@ export async function smokeImage(image, opts, { docker, clock }) {
   const failures = [];
   const user = (config.User ?? "").split(":")[0] ?? "";
   if (ROOT_USERS.has(user)) failures.push(`runs as root (user "${config.User ?? ""}")`);
-  const managers = await shellIn(docker, image, `command -v ${PACKAGE_MANAGERS}`);
-  if (managers) failures.push(`has a package manager: ${managers.split("\n").join(", ")}`);
-  const leaks = await shellIn(docker, image, FIND_LEAKS);
-  if (leaks) failures.push(`holds repo-only files: ${leaks.split("\n").join(", ")}`);
+  const managers = await expectNothing(docker, image, FIND_MANAGERS, "package managers");
+  const leaks = await expectNothing(docker, image, FIND_LEAKS, "repo-only files");
+  for (const failure of [managers, leaks]) if (failure) failures.push(failure);
   if (config.Healthcheck) {
     const start = opts.start ?? ["run", "--detach", image];
     failures.push(...(await checkContainer(docker, start, opts, clock)));

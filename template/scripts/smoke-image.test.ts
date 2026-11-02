@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HEALTH_TIMEOUT_MS, smokeImage } from "./smoke-image.mjs";
+import { FIND_LEAKS, FIND_MANAGERS, HEALTH_TIMEOUT_MS, smokeImage } from "./smoke-image.mjs";
 
 const IMAGE = "demo-api:local";
 const OPTS = { expectRelease: "1.2.3+abc1234", healthUrl: "http://127.0.0.1:3000/health" };
@@ -12,6 +12,7 @@ type Image = {
   leaks?: string;
   health?: string[];
   body?: string;
+  failing?: "image inspect" | "managers" | "leaks";
 };
 
 function imageConfig(image: Image): string {
@@ -23,8 +24,11 @@ function fakeDocker(image: Image = {}) {
   const calls: string[][] = [];
   const health = [...(image.health ?? ["healthy"])];
   const nextHealth = () => (health.length > 1 ? health.shift() : health[0]) ?? "";
-  const shell = (script: string) =>
-    script.startsWith("command -v") ? (image.managers ?? "") : (image.leaks ?? "");
+  const shell = (script: string) => (script === FIND_MANAGERS ? image.managers : image.leaks) ?? "";
+  const failed = (args: string[]) =>
+    args.slice(0, 2).join(" ") === image.failing ||
+    (image.failing === "managers" && args.at(-1) === FIND_MANAGERS) ||
+    (image.failing === "leaks" && args.at(-1) === FIND_LEAKS);
   const answers: Record<string, (args: string[]) => string> = {
     "image inspect": () => imageConfig(image),
     "run --rm": (args) => shell(args.at(-1) ?? ""),
@@ -37,6 +41,7 @@ function fakeDocker(image: Image = {}) {
   const docker = (args: string[]): Promise<Answer> => {
     calls.push(args);
     const answer = answers[args.slice(0, 2).join(" ")] ?? answers[args[0] ?? ""];
+    if (failed(args)) return Promise.resolve({ code: 127, stdout: "" });
     return Promise.resolve({ code: 0, stdout: answer ? answer(args) : "" });
   };
   return { docker, calls };
@@ -75,13 +80,37 @@ describe("smokeImage", () => {
   it("smoke refuses a package manager", async () => {
     const { result } = smoke({ managers: "/usr/local/bin/npm\n/usr/local/bin/yarn" });
     expect(await result).toEqual([
-      "has a package manager: /usr/local/bin/npm, /usr/local/bin/yarn",
+      "package managers found: /usr/local/bin/npm, /usr/local/bin/yarn",
     ]);
+  });
+
+  it("looks up each package manager on its own, since dash stops at the first name", () => {
+    expect(FIND_MANAGERS).toBe('for m in npm pnpm yarn; do command -v "$m" || true; done');
+  });
+
+  it("fails closed when the image cannot be inspected", async () => {
+    const { result, calls } = smoke({ failing: "image inspect" });
+    expect(await result).toEqual([`image ${IMAGE} not found: run make build first`]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("fails closed when the package manager check cannot run", async () => {
+    const { result } = smoke({ failing: "managers" });
+    expect(await result).toEqual(["could not check for package managers (exit 127)"]);
+  });
+
+  it("fails closed when the repo-only file check cannot run", async () => {
+    const { result } = smoke({ failing: "leaks" });
+    expect(await result).toEqual(["could not check for repo-only files (exit 127)"]);
+  });
+
+  it("only scans /app when it exists", () => {
+    expect(FIND_LEAKS.startsWith("test -d /app && find /app ")).toBe(true);
   });
 
   it("refuses an image that holds repo-only files", async () => {
     const { result } = smoke({ leaks: "/app/.env\n/app/docs" });
-    expect(await result).toEqual(["holds repo-only files: /app/.env, /app/docs"]);
+    expect(await result).toEqual(["repo-only files found: /app/.env, /app/docs"]);
   });
 
   it("smoke reports a wrong release", async () => {
