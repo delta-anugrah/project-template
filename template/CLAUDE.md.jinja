@@ -36,7 +36,7 @@
 - `make web-dev`, `make web-build`: the web app in watch mode, and a production build (`make check` runs it).
 - `make e2e`: Playwright against a production build, desktop and mobile{% if 'api' in components %}, with the api on the local test DB (needs Docker){% endif %}; `make check` and `make ci` do not run it, so run it when a user flow changes. Install the browser once with `pnpm exec playwright install chromium`. Specs live in `e2e/` and import `test` from `e2e/fixtures.ts` (template-owned), whose page guard fails a test on a console error or a failed request and blocks other origins; focused or skipped tests (`only`, `skip`) and `waitForTimeout` fail lint.
 {%- endif %}
-- `make build`: build every app image as `{{ project_slug }}-<target>:local` from the `Dockerfile` (needs Docker); `APP_VERSION` and `GIT_SHA` label it.
+- `make build`: build every app image as `{{ project_slug }}-<target>:local` from the `Dockerfile` (needs Docker); `APP_VERSION` and `GIT_SHA` label it{% if 'web' in components and 'api' in components %}; the web image bakes in `NEXT_PUBLIC_API_URL`, so set it when you build an image to deploy{% endif %}{% if 'api' in components or 'web' in components %}; behind a reverse proxy set `TRUST_PROXY` to the number of proxies{% endif %}.
 - `make help`: list every target.
 
 ## 4. Rules
@@ -136,10 +136,10 @@ Rules for the report:
 - API: `docs/api.md`; `apps/api` (Fastify), `packages/contracts` (zod schemas)
 {%- endif %}
 {%- if 'worker' in components %}
-- Worker: `apps/worker` (pg-boss); add jobs in `apps/worker/src/main.ts` with `defineJob`; the outbox relay turns each `enqueueOutbox` event into a job on the queue named by its `type` and holds an event until a job with that queue name exists; `apps/worker/src/runtime/**` is template-owned; `db/README.md` covers the queue schema
+- Worker: `apps/worker` (pg-boss); add jobs in `apps/worker/src/main.ts` with `defineJob`; the outbox relay turns each `enqueueOutbox` event into a job on the queue named by its `type` and holds an event until a job with that queue name exists; `apps/worker/src/runtime/**` (with `apps/worker/src/runtime/heartbeat.ts`) and `apps/worker/src/healthcheck.ts` are template-owned; `db/README.md` covers the queue schema
 {%- endif %}
 {%- if 'web' in components %}
-- Web: `apps/web` (Next.js, Tailwind, shadcn/ui); CSP and security headers in `apps/web/src/proxy.ts` and `apps/web/src/platform/headers.ts`; error pages show only Next's digest and report the real error through `apps/web/src/components/error-reporter.tsx` (`POST /client-errors`; source maps stay private and the proxy answers 404 for any .map); server errors are logged with their digest by `apps/web/src/instrumentation.ts`; web tests are .test.ts files, never .test.tsx; `apps/web/src/platform/**` and `apps/web/scripts/**` are template-owned
+- Web: `apps/web` (Next.js, Tailwind, shadcn/ui); CSP and security headers in `apps/web/src/proxy.ts` and `apps/web/src/platform/headers.ts`; error pages show only Next's digest and report the real error through `apps/web/src/components/error-reporter.tsx` (`POST /client-errors`; source maps stay private and the proxy answers 404 for any .map); server errors are logged with their digest by `apps/web/src/instrumentation.ts`; web tests are .test.ts files, never .test.tsx; `apps/web/src/platform/**`, `apps/web/scripts/**` and `apps/web/src/app/health/**` are template-owned
 - Web text: every string comes from `apps/web/messages/<locale>.json` through next-intl (one language, `default_locale`, no locale routing); a test keeps the locales' keys equal and gives every core error code a message; a new project error code needs a message under `errors` in every locale file{% if 'api' in components %}; `apps/web/src/lib/api-client.ts` is the client typed by `packages/contracts/src/api-types.gen.ts` and `errorMessageKey` in `apps/web/src/lib/api-error.ts` maps an api error code to its message{% endif %}
 {%- endif %}
 - The Claude layer, explained for humans: `.claude/README.md`
