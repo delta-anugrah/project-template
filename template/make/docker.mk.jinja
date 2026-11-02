@@ -1,0 +1,21 @@
+# managed by project-template: change it upstream
+
+.PHONY: build
+
+# One image per target in the Dockerfile; later make files (up, smoke, scan) read this list.
+IMAGE_TARGETS = {% for t in ['api', 'web', 'worker'] if t in components %}{{ t }} {% endfor %}{% if database == 'postgres' %}migrator{% endif %}
+IMAGE_PREFIX = {{ project_slug }}
+APP_VERSION ?= 0.0.0
+GIT_SHA ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+DOCKER_BUILD_ARGS = --build-arg APP_VERSION=$(APP_VERSION) --build-arg GIT_SHA=$(GIT_SHA)
+{%- if 'web' in components and 'api' in components %}
+DOCKER_BUILD_ARGS += --build-arg NEXT_PUBLIC_API_URL=$(NEXT_PUBLIC_API_URL)
+{%- endif %}
+
+define newline
+
+
+endef
+
+build: ## Build every app image as <slug>-<target>:local (needs Docker); APP_VERSION and GIT_SHA label it
+	$(foreach t,$(IMAGE_TARGETS),docker build --target $(t) --tag $(IMAGE_PREFIX)-$(t):local $(DOCKER_BUILD_ARGS) .$(newline))

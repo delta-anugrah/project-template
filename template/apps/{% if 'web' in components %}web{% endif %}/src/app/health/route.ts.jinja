@@ -1,0 +1,10 @@
+// managed by project-template: change it upstream
+import { loadProcessLoggerConfigOrDefaults } from "@{{ project_slug }}/core";
+import { healthResponse } from "../../platform/health";
+
+// Read per request, so `next build` never bakes in a release or needs the runtime env.
+export const dynamic = "force-dynamic";
+
+export function GET(): Response {
+  return healthResponse(loadProcessLoggerConfigOrDefaults().config.release);
+}

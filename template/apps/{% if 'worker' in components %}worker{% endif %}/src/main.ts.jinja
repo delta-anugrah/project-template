@@ -1,5 +1,6 @@
-import { createDatabase, createLogger, loadProcessConfig } from "@{{ project_slug }}/core";
+import { createDatabase, createLogger, loadProcessConfig, systemClock } from "@{{ project_slug }}/core";
 import { createBoss } from "./runtime/boss.js";
+import { HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, startHeartbeat } from "./runtime/heartbeat.js";
 import { startOutboxRelay } from "./runtime/outbox-relay.js";
 import { installShutdown } from "./runtime/shutdown.js";
 import type { JobDefinition } from "./runtime/run-job.js";
@@ -17,5 +18,6 @@ const boss = createBoss(config);
 const worker = await startWorker({ boss, db, logger, jobs });
 // Every outbox event type needs a job with the same queue name, or the event waits (one warning) until it does.
 const relay = startOutboxRelay({ boss, db, logger });
+startHeartbeat(HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, systemClock);
 installShutdown(process, { relay, worker, db, logger, exit: (code) => process.exit(code) });
 logger.info({ queues: jobs.map((job) => job.queue) }, "worker started");

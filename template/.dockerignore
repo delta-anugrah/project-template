@@ -1,0 +1,17 @@
+# managed by project-template: change it upstream
+# Allowlist: nothing enters the build context unless a rule below lets it in.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/
+!packages/
+!scripts/
+!db/migrations/
+**/node_modules
+**/dist
+**/.next
+**/.sourcemaps
+**/coverage
+**/*.tsbuildinfo
+**/.env*

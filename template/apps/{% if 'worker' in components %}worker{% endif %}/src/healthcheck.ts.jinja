@@ -1,0 +1,16 @@
+// managed by project-template: change it upstream
+import { readFileSync } from "node:fs";
+import { systemClock } from "@{{ project_slug }}/core";
+import { HEARTBEAT_FILE, HEARTBEAT_MAX_AGE_MS, heartbeatIsFresh } from "./runtime/heartbeat.js";
+
+/** The image's HEALTHCHECK: exit 0 while the worker's heartbeat is recent, 1 when it is stale or missing. */
+function healthy(): boolean {
+  try {
+    const written = readFileSync(HEARTBEAT_FILE, "utf8");
+    return heartbeatIsFresh(written, systemClock.now(), HEARTBEAT_MAX_AGE_MS);
+  } catch {
+    return false;
+  }
+}
+
+process.exitCode = healthy() ? 0 : 1;

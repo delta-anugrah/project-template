@@ -22,6 +22,10 @@ apps/web/scripts/**
 e2e/fixtures.ts
 Makefile
 make/**
+Dockerfile
+.dockerignore
+apps/worker/src/healthcheck.ts
+apps/web/src/app/health/**
 db/init/**
 compose.yml
 .husky/**

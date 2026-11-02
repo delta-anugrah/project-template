@@ -36,6 +36,7 @@
 - `make web-dev`, `make web-build`: the web app in watch mode, and a production build (`make check` runs it).
 - `make e2e`: Playwright against a production build, desktop and mobile{% if 'api' in components %}, with the api on the local test DB (needs Docker){% endif %}; `make check` and `make ci` do not run it, so run it when a user flow changes. Install the browser once with `pnpm exec playwright install chromium`. Specs live in `e2e/` and import `test` from `e2e/fixtures.ts` (template-owned), whose page guard fails a test on a console error or a failed request and blocks other origins; focused or skipped tests (`only`, `skip`) and `waitForTimeout` fail lint.
 {%- endif %}
+- `make build`: build every app image as `{{ project_slug }}-<target>:local` from the `Dockerfile` (needs Docker); `APP_VERSION` and `GIT_SHA` label it.
 - `make help`: list every target.
 
 ## 4. Rules

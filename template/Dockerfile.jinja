@@ -1,0 +1,117 @@
+# managed by project-template: change it upstream
+{%- set node_apps = [] %}
+{%- for app in ['api', 'worker'] %}{% if app in components %}{% set _ = node_apps.append(app) %}{% endif %}{% endfor %}
+# Renovate bumps the tag and the digest together; every stage starts from this one image.
+ARG NODE_IMAGE=node:{{ node_version }}-trixie-slim@sha256:94816674c62774da0d099a947bf4613b9e1972a2733abd0d0cd80e795f8411d0
+
+FROM ${NODE_IMAGE} AS deps
+ARG PNPM_VERSION={{ pnpm_version }}
+RUN npm install -g pnpm@${PNPM_VERSION}
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/core/package.json packages/core/
+COPY packages/tooling/package.json packages/tooling/
+{%- if 'api' in components %}
+COPY packages/contracts/package.json packages/contracts/
+COPY apps/api/package.json apps/api/
+{%- endif %}
+{%- if 'web' in components %}
+COPY apps/web/package.json apps/web/
+{%- endif %}
+{%- if 'worker' in components %}
+COPY apps/worker/package.json apps/worker/
+{%- endif %}
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm/store
+
+FROM deps AS source
+COPY . .
+{%- for app in node_apps %}
+
+FROM source AS build-{{ app }}
+RUN pnpm exec tsc -b apps/{{ app }}
+
+# deploy copies the app with only its prod dependencies; its own workspace marker would hide the one at /app.
+FROM build-{{ app }} AS deploy-{{ app }}
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm --filter @{{ project_slug }}/{{ app }} deploy --frozen-lockfile --prod --ignore-scripts --store-dir /pnpm/store /out \
+    && rm -rf /out/pnpm-workspace.yaml /out/pnpm-lock.yaml /out/src /out/tsconfig.json /out/tsconfig.tsbuildinfo
+{%- endfor %}
+{%- if 'web' in components %}
+
+FROM source AS build-web
+{%- if 'api' in components %}
+# Next inlines NEXT_PUBLIC_ values at build time; they are public, never secrets.
+ARG NEXT_PUBLIC_API_URL=http://localhost:3000
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+{%- endif %}
+RUN pnpm --dir apps/web run build
+{%- endif %}
+{%- if database == 'postgres' %}
+
+FROM deps AS dbmate
+RUN cp "$(node --input-type=module -e "import { resolveBinary } from 'dbmate'; console.log(resolveBinary())")" /usr/local/bin/dbmate
+{%- endif %}
+
+FROM ${NODE_IMAGE} AS runtime
+ARG APP_VERSION=0.0.0
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.source="https://github.com/{{ github_owner }}/{{ github_repo }}" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.version="${APP_VERSION}"
+ENV NODE_ENV=production \
+    APP_VERSION=${APP_VERSION} \
+    GIT_SHA=${GIT_SHA}
+# The base image ships npm and npx only (no yarn); the runtime keeps no package manager.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+WORKDIR /app
+# The logger finds the repo root by this file, so stack frames read apps/<app>/src/... as on a laptop.
+COPY pnpm-workspace.yaml ./
+USER node
+{%- if 'api' in components %}
+
+FROM runtime AS api
+COPY --from=deploy-api /out /app/apps/api
+WORKDIR /app/apps/api
+EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
+    CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.API_PORT ?? 3000}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+CMD ["node", "--enable-source-maps", "dist/main.js"]
+{%- endif %}
+{%- if 'worker' in components %}
+
+FROM runtime AS worker
+COPY --from=deploy-worker /out /app/apps/worker
+WORKDIR /app/apps/worker
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 CMD ["node", "dist/healthcheck.js"]
+CMD ["node", "--enable-source-maps", "dist/main.js"]
+{%- endif %}
+{%- if 'web' in components %}
+
+# The standalone server reads the private maps from <cwd>/.sourcemaps, never from a served folder.
+FROM runtime AS web
+COPY --from=build-web /app/apps/web/.next/standalone /app/
+COPY --from=build-web /app/apps/web/.next/static /app/apps/web/.next/static
+COPY --from=build-web /app/apps/web/.sourcemaps /app/apps/web/.sourcemaps
+WORKDIR /app/apps/web
+ENV PORT=3000 \
+    HOSTNAME=0.0.0.0
+EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
+    CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+CMD ["node", "server.js"]
+{%- endif %}
+{%- if database == 'postgres' %}
+
+# Runs once and exits, so it has no HEALTHCHECK; the order matches MIGRATE_UP in make/db.mk.
+FROM runtime AS migrator
+COPY --from=dbmate /usr/local/bin/dbmate /usr/local/bin/dbmate
+COPY db/migrations /app/db/migrations
+{%- if 'worker' in components %}
+COPY --from=deploy-worker /out/node_modules /app/node_modules
+COPY apps/worker/package.json /app/apps/worker/
+COPY apps/worker/src/runtime/boss.ts /app/apps/worker/src/runtime/
+COPY scripts/boss-migrate.mjs /app/scripts/
+{%- endif %}
+CMD ["sh", "-c", "dbmate --env MIGRATOR_DATABASE_URL --no-dump-schema --migrations-dir db/migrations up{% if 'worker' in components %} && node scripts/boss-migrate.mjs{% endif %}"]
+{%- endif %}
