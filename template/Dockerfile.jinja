@@ -4,23 +4,18 @@
 # Renovate bumps the tag and the digest together; every stage starts from this one image.
 ARG NODE_IMAGE=node:{{ node_version }}-trixie-slim@sha256:94816674c62774da0d099a947bf4613b9e1972a2733abd0d0cd80e795f8411d0
 
+# Only the manifests reach deps, so a source change keeps the install layer and every workspace package is found.
+FROM ${NODE_IMAGE} AS manifests
+WORKDIR /app
+COPY . .
+RUN find . -type f ! -name package.json ! -name pnpm-lock.yaml ! -name pnpm-workspace.yaml -delete \
+    && find . -mindepth 1 -type d -empty -delete
+
 FROM ${NODE_IMAGE} AS deps
 ARG PNPM_VERSION={{ pnpm_version }}
 RUN npm install -g pnpm@${PNPM_VERSION}
 WORKDIR /app
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/core/package.json packages/core/
-COPY packages/tooling/package.json packages/tooling/
-{%- if 'api' in components %}
-COPY packages/contracts/package.json packages/contracts/
-COPY apps/api/package.json apps/api/
-{%- endif %}
-{%- if 'web' in components %}
-COPY apps/web/package.json apps/web/
-{%- endif %}
-{%- if 'worker' in components %}
-COPY apps/worker/package.json apps/worker/
-{%- endif %}
+COPY --from=manifests /app ./
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm/store
 
@@ -93,6 +88,10 @@ FROM runtime AS web
 COPY --from=build-web /app/apps/web/.next/standalone /app/
 COPY --from=build-web /app/apps/web/.next/static /app/apps/web/.next/static
 COPY --from=build-web /app/apps/web/.sourcemaps /app/apps/web/.sourcemaps
+# Next writes its runtime cache here; everything else stays read-only to the node user.
+USER root
+RUN mkdir -p /app/apps/web/.next/cache && chown node:node /app/apps/web/.next/cache
+USER node
 WORKDIR /app/apps/web
 ENV PORT=3000 \
     HOSTNAME=0.0.0.0

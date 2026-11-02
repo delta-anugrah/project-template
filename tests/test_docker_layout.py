@@ -166,6 +166,34 @@ def test_every_runtime_stage_has_user_healthcheck_and_labels(render, answers_set
         assert any(line.startswith("CMD ") for line in found[target][1]), target
 
 
+@pytest.mark.parametrize(
+    ("target", "probe"),
+    [("api", "/health`"), ("web", "/health`"), ("worker", '"dist/healthcheck.js"')],
+)
+def test_healthcheck_probes_each_app(render, target, probe):
+    found = stages(dockerfile(render(answers_set="full")))
+    checks = [line for line in found[target][1] if line.startswith("HEALTHCHECK ")]
+    assert len(checks) == 1 and probe in checks[0], checks
+
+
+def test_deps_install_from_every_workspace_manifest(render):
+    found = stages(dockerfile(render(answers_set="full")))
+    deps = found["deps"][1]
+    assert "COPY --from=manifests /app ./" in deps
+    assert not any(line.startswith("COPY ") and "package.json" in line for line in deps)
+    pruned = " ".join(found["manifests"][1])
+    for kept in ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"):
+        assert f"! -name {kept}" in pruned
+    assert "COPY . ." in found["manifests"][1] and "-delete" in pruned
+
+
+def test_web_image_can_write_the_next_cache(render):
+    web = stages(dockerfile(render(answers_set="web-only")))["web"][1]
+    cache = "/app/apps/web/.next/cache"
+    assert f"RUN mkdir -p {cache} && chown node:node {cache}" in web
+    assert web.index("USER root") < web.index("USER node")
+
+
 @pytest.mark.parametrize("target", ["api", "worker"])
 def test_node_apps_start_with_source_maps(render, target):
     found = stages(dockerfile(render(answers_set="full")))
@@ -206,6 +234,8 @@ def test_dockerignore_is_an_allowlist(render, answers_set):
     assert lines[0] == "*"
     allowed = [line[1:] for line in lines if line.startswith("!")]
     assert allowed
+    last_allow = max(i for i, line in enumerate(lines) if line.startswith("!"))
+    assert lines.index("**/.env*") > last_allow
     for path in NEVER_IN_IMAGE:
         for rule in allowed:
             top = rule.lstrip("/").split("/")[0]
@@ -250,3 +280,30 @@ def test_make_build_defaults_git_sha_to_head(render):
     out = make(project, "-n", "build").stdout
     assert "git rev-parse HEAD" in (project / "make/docker.mk").read_text()
     assert "--build-arg GIT_SHA=" in out
+
+
+@pytest.mark.parametrize(
+    ("answers_set", "api_url", "proxy"),
+    [("full", True, True), ("web-only", False, True), ("worker-only", False, False)],
+)
+def test_docs_name_the_image_settings(render, answers_set, api_url, proxy):
+    project = render(answers_set=answers_set)
+    readme = (project / "README.md").read_text()
+    claude = (project / "CLAUDE.md").read_text()
+    for text in (readme, claude):
+        assert (
+            "bakes `NEXT_PUBLIC_API_URL`" in text
+            or "bakes in `NEXT_PUBLIC_API_URL`" in text
+        ) == api_url
+        assert ("set `TRUST_PROXY` to the number of proxies" in text) == proxy
+    if "worker" in answers_set or answers_set == "full":
+        assert (
+            "`apps/worker/src/healthcheck.ts`" in readme
+            and "`apps/worker/src/healthcheck.ts`" in claude
+        )
+        assert "`apps/worker/src/runtime/heartbeat.ts`" in readme
+    if answers_set != "worker-only":
+        assert (
+            "`apps/web/src/app/health/**`" in readme
+            and "`apps/web/src/app/health/**`" in claude
+        )
