@@ -27,6 +27,7 @@ describe("handleClientError log line", () => {
       mapsDir: "/nonexistent",
       limiter: { allow: () => true },
       globalLimiter: { allow: () => true },
+      proxyHops: 0,
     });
     expect(response.status).toBe(204);
     const err = lines[0]?.err as Record<string, unknown>;

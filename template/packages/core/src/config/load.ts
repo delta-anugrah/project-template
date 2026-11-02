@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { LoggerConfig } from "../logger/logger.js";
 import { PROJECT } from "./project.js";
 import { projectEnvSchema } from "./project-schema.js";
-import { baseSchema, coreEnvSchema } from "./schema.js";
+import { baseSchema, coreEnvSchema, proxySchema } from "./schema.js";
 
 // Core keys come last, so a project key can never weaken a core one.
 export const envSchema = z.object({ ...projectEnvSchema.shape, ...coreEnvSchema.shape });
@@ -64,6 +64,13 @@ export function loadLoggerConfig(env: Env): LoggerConfig {
   if (!result.success) throw new ConfigError(badKeys(result.error));
   const { APP_ENV, LOG_LEVEL } = result.data;
   return { project: PROJECT, APP_ENV, LOG_LEVEL, release: releaseOf(result.data) };
+}
+
+/** Only the proxy hop count, so the web app can key its rate limit without the api's or database's settings. */
+export function loadProxyHops(env: Env = process.env): number {
+  const result = proxySchema.safeParse(env);
+  if (!result.success) throw new ConfigError(badKeys(result.error));
+  return result.data.TRUST_PROXY;
 }
 
 export interface LoggerConfigRepair {

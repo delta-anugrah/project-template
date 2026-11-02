@@ -1,6 +1,12 @@
 // managed by project-template: change it upstream
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig, loadLoggerConfig, loadLoggerConfigOrDefaults } from "./load.js";
+import {
+  ConfigError,
+  loadConfig,
+  loadLoggerConfig,
+  loadLoggerConfigOrDefaults,
+  loadProxyHops,
+} from "./load.js";
 import { PROJECT } from "./project.js";
 import { projectEnvSchema } from "./project-schema.js";
 import { coreEnvSchema } from "./schema.js";
@@ -92,6 +98,15 @@ describe("loadConfig", () => {
     ]);
   });
 {%- endif %}
+{%- if 'api' in components or 'web' in components %}
+  it("TRUST_PROXY defaults to 0 and rejects 6 and -1", () => {
+    expect(loadConfig(MINIMAL_ENV).TRUST_PROXY).toBe(0);
+    expect(loadConfig({ ...MINIMAL_ENV, TRUST_PROXY: "5" }).TRUST_PROXY).toBe(5);
+    for (const TRUST_PROXY of ["6", "-1", "1.5", "two"]) {
+      expect(configError({ ...MINIMAL_ENV, TRUST_PROXY }).keys).toEqual(["TRUST_PROXY"]);
+    }
+  });
+{%- endif %}
 {%- if 'api' in components %}
   it("staging refuses dev sessions but allows local defaults", () => {
     const staging = { ...MINIMAL_ENV, APP_ENV: "staging" };
@@ -152,6 +167,23 @@ describe("loadLoggerConfigOrDefaults", () => {
   });
   it("reports nothing for a valid env", () => {
     expect(loadLoggerConfigOrDefaults({ APP_ENV: "staging" }).invalid).toEqual([]);
+  });
+});
+
+describe("loadProxyHops", () => {
+  it("reads only TRUST_PROXY, which defaults to 0", () => {
+    expect(loadProxyHops({})).toBe(0);
+    expect(loadProxyHops({ TRUST_PROXY: "2", APP_ENV: "nonsense" })).toBe(2);
+  });
+  it("rejects a bad value by key name, without the value", () => {
+    expect.assertions(3);
+    try {
+      loadProxyHops({ TRUST_PROXY: SECRET });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).keys).toEqual(["TRUST_PROXY"]);
+      expect((error as ConfigError).message).not.toContain(SECRET);
+    }
   });
 });
 

@@ -12,6 +12,12 @@ export const baseSchema = z.object({
   GIT_SHA: z.string().min(1).default("unknown"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
+const MAX_PROXY_HOPS = 5;
+
+/** How many reverse proxies sit in front of the process: 0 means none, so X-Forwarded-For is never trusted. */
+export const proxySchema = z.object({
+  TRUST_PROXY: z.coerce.number().int().min(0).max(MAX_PROXY_HOPS).default(0),
+});
 {% if database == 'postgres' %}
 const postgresUrl = z.url({ protocol: /^postgres(ql)?$/ });
 
@@ -47,6 +53,8 @@ export const coreEnvSchema = z.object({
   ...baseSchema.shape,
 {%- if database == 'postgres' %}
   ...postgresSchema.shape,
+{%- endif %}{% if 'api' in components or 'web' in components %}
+  ...proxySchema.shape,
 {%- endif %}{% if 'api' in components %}
   ...apiSchema.shape,
 {%- endif %}{% if 'web' in components and 'api' in components %}

@@ -92,7 +92,7 @@ Both have a `public` policy with their own rate limit (600 requests per minute p
 
 - helmet sets the security headers; Fastify sends no `x-powered-by`.
 - CORS allows only the origins in `API_CORS_ORIGINS` (comma-separated); empty means no cross-origin access.
-- The global rate limit is 300 requests per minute per client IP, kept in memory per process. A `public` route uses its policy's limit instead. Behind a reverse proxy every client shares the proxy's IP until Fastify's `trustProxy` is set for that proxy.
+- The global rate limit is 300 requests per minute per client IP, kept in memory per process. A `public` route uses its policy's limit instead. `TRUST_PROXY` (0 to 5, default 0) is how many reverse proxies sit in front of the api and is passed to Fastify's `trustProxy`: at 0 `X-Forwarded-For` is ignored and the client IP is the socket's, so behind a proxy every client shares that proxy's bucket until you set it to the number of proxies.
 - `API_BODY_LIMIT_BYTES` caps every request body (default 1 MiB).
 
 ## Shutdown

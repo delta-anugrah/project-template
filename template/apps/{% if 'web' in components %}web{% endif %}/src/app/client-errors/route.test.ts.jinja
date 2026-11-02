@@ -67,4 +67,13 @@ describe("POST /client-errors", () => {
     expect(lines.every((line) => line.env === "prod")).toBe(true);
     expect(lines[0]).toMatchObject({ keys: ["LOG_LEVEL"] });
   });
+
+  it("still logs the report, plus a warning, when TRUST_PROXY is invalid", async () => {
+    vi.stubEnv("APP_ENV", "local");
+    vi.stubEnv("TRUST_PROXY", "9");
+    const { POST } = await loadRoute();
+    expect((await POST(report())).status).toBe(204);
+    expect(lines.map((line) => line.level)).toEqual(["warn", "error"]);
+    expect(lines[0]).toMatchObject({ keys: ["TRUST_PROXY"] });
+  });
 });
