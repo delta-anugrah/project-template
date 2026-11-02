@@ -150,7 +150,8 @@ def test_main_wires_config_logger_boss_and_shutdown(render):
     assert "onPoolError" in main
     assert "createBoss(config)" in main and "startWorker(" in main
     assert "installShutdown(" in main
-    assert "startHeartbeat(HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, systemClock)" in main
+    assert "startHeartbeat(HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, systemClock," in main
+    assert "heartbeat" in main.split("installShutdown(")[1]
     assert "startOutboxRelay(" in main and "relay" in main.split("installShutdown(")[1]
     shutdown = (project / f"{RUNTIME}/shutdown.ts").read_text()
     assert "installShutdownSteps" in shutdown and "worker.stop()" in shutdown

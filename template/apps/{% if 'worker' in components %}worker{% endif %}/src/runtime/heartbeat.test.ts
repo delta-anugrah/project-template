@@ -14,13 +14,22 @@ describe("worker heartbeat", () => {
 
   it("heartbeat writes on the interval and stops", () => {
     const file = join(mkdtempSync(join(tmpdir(), "heartbeat-")), "beat");
-    const beat = startHeartbeat(file, 10_000, clock);
+    const beat = startHeartbeat(file, 10_000, clock, () => undefined);
     expect(readFileSync(file, "utf8")).toBe("2026-11-02T00:00:00.000Z");
     vi.advanceTimersByTime(10_000);
     expect(readFileSync(file, "utf8")).toBe("2026-11-02T00:00:10.000Z");
     beat.stop();
     vi.advanceTimersByTime(30_000);
     expect(readFileSync(file, "utf8")).toBe("2026-11-02T00:00:10.000Z");
+  });
+
+  it("a failed write is reported and the next beat still runs", () => {
+    const errors: unknown[] = [];
+    const missingDir = join(mkdtempSync(join(tmpdir(), "heartbeat-")), "gone", "beat");
+    const beat = startHeartbeat(missingDir, 10_000, clock, (err) => void errors.push(err));
+    vi.advanceTimersByTime(10_000);
+    beat.stop();
+    expect(errors).toHaveLength(2);
   });
 
   it("a beat is fresh up to the max age and stale after it or when unreadable", () => {

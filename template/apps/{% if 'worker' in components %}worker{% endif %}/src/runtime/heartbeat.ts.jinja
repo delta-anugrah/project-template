@@ -8,12 +8,21 @@ export const HEARTBEAT_FILE = join(tmpdir(), "worker-heartbeat");
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const HEARTBEAT_MAX_AGE_MS = 30_000;
 
-/** Writes the clock's time to `path` now and every interval; the Docker HEALTHCHECK (src/healthcheck.ts) reads it. */
-export function startHeartbeat(path: string, intervalMs: number, clock: Clock): { stop(): void } {
+/** Writes the clock's time to `path` now and every interval; the Docker HEALTHCHECK (src/healthcheck.ts) reads it. A failed write goes to `onError` and never stops the worker. */
+export function startHeartbeat(
+  path: string,
+  intervalMs: number,
+  clock: Clock,
+  onError: (err: unknown) => void,
+): { stop(): void } {
   const beat = (): void => {
-    // A rename is atomic, so the healthcheck never reads a half-written time.
-    writeFileSync(`${path}.tmp`, clock.now().toISOString());
-    renameSync(`${path}.tmp`, path);
+    try {
+      // A rename is atomic, so the healthcheck never reads a half-written time.
+      writeFileSync(`${path}.tmp`, clock.now().toISOString());
+      renameSync(`${path}.tmp`, path);
+    } catch (err) {
+      onError(err);
+    }
   };
   beat();
   const timer = setInterval(beat, intervalMs);

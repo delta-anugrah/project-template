@@ -18,6 +18,15 @@ const boss = createBoss(config);
 const worker = await startWorker({ boss, db, logger, jobs });
 // Every outbox event type needs a job with the same queue name, or the event waits (one warning) until it does.
 const relay = startOutboxRelay({ boss, db, logger });
-startHeartbeat(HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, systemClock);
-installShutdown(process, { relay, worker, db, logger, exit: (code) => process.exit(code) });
+const heartbeat = startHeartbeat(HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS, systemClock, (err) =>
+  logger.error({ err }, "worker heartbeat write failed"),
+);
+installShutdown(process, {
+  heartbeat,
+  relay,
+  worker,
+  db,
+  logger,
+  exit: (code) => process.exit(code),
+});
 logger.info({ queues: jobs.map((job) => job.queue) }, "worker started");
