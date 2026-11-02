@@ -2,9 +2,8 @@
 export type { Clock } from "./clock.js";
 export { fixedClock, systemClock } from "./clock.js";
 export type { AppConfig } from "./config/load.js";
-export { ConfigError, loadConfig, loadProcessConfig } from "./config/load.js";
+export { ConfigError, envSchema, loadConfig, loadProcessConfig } from "./config/load.js";
 export { PROJECT } from "./config/project.js";
-export { envSchema } from "./config/schema.js";
 export type { RequestContext } from "./context.js";
 export { currentContext, requestContext, runWithContext } from "./context.js";
 {%- if database == 'postgres' %}

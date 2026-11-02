@@ -14,7 +14,7 @@ This folder sets up Claude Code for this repo. It is a guard rail, not a securit
 ## What each hook does
 
 - `bash_guard`: blocks or asks before risky shell commands (force-push, `reset --hard`, deploys). It denies reading or searching secret files, in any letter case and also through a wildcard, brace or backslash aimed at them (`cat .e*`), and asks when a reader's file argument holds any other wildcard, brace, variable or backslash (`cat src/*.ts`, `cat $F`). To search for a secret file's name, escape the dot (`grep -rn '\.env' docs`).
-- `file_guard`: stops edits to environment files, lockfiles, generated files and applied migrations, and stops reads, searches (`Grep`) and file listings (`Glob`) of environment files (except `.env.example`), `*.pem` and `*.key` files and `~/.ssh` and `~/.aws`, inside the project or outside it.
+- `file_guard`: asks before an edit to a file listed in `.template-owned` (or to that list), stops edits to environment files, lockfiles, generated files and applied migrations, and stops reads, searches (`Grep`) and file listings (`Glob`) of environment files (except `.env.example`), `*.pem` and `*.key` files and `~/.ssh` and `~/.aws`, inside the project or outside it.
 - `readonly_bash`: limits the read-only agents to an allowlist of read-only shell commands, and refuses file arguments with a wildcard, variable or backslash (name the files).
 - `post_edit`: formats and lints a file right after Claude edits it.
 - `stop_gate`: runs typecheck and the affected tests before Claude says it is done. A retry with `stop_hook_active` set is not checked again, so it cannot loop.

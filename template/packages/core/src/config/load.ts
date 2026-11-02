@@ -1,7 +1,11 @@
 // managed by project-template: change it upstream
-import type { z } from "zod";
+import { z } from "zod";
 import { PROJECT } from "./project.js";
-import { envSchema } from "./schema.js";
+import { projectEnvSchema } from "./project-schema.js";
+import { coreEnvSchema } from "./schema.js";
+
+// Core keys come last, so a project key can never weaken a core one.
+export const envSchema = z.object({ ...projectEnvSchema.shape, ...coreEnvSchema.shape });
 
 type Env = Record<string, string | undefined>;
 type ParsedEnv = z.infer<typeof envSchema>;

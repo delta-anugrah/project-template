@@ -62,6 +62,43 @@ class CheckPathTest(unittest.TestCase):
                 self.assertIsNone(file_guard.check_path(rel, tracked))
 
 
+class TemplateOwnedTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        (self.root / ".template-owned").write_text(
+            "packages/core/**\n!packages/core/src/config/project-schema.ts\nMakefile\n"
+        )
+
+    def verdict(self, rel: str, read: bool = False) -> tuple[str, str] | None:
+        return file_guard.check_file(rel, self.root, read)
+
+    def test_asks_before_editing_owned_files(self) -> None:
+        for rel in ("packages/core/src/clock.ts", "Makefile", "makefile", ".template-owned"):
+            with self.subTest(rel=rel):
+                decision, reason = self.verdict(rel)
+                self.assertEqual(decision, "ask")
+                self.assertIn("upstream", reason)
+
+    def test_allows_excluded_and_project_files(self) -> None:
+        for rel in ("packages/core/src/config/project-schema.ts", "apps/api/src/app.ts", "../Makefile"):
+            with self.subTest(rel=rel):
+                self.assertIsNone(self.verdict(rel))
+
+    def test_reads_never_ask(self) -> None:
+        self.assertIsNone(self.verdict("packages/core/src/clock.ts", read=True))
+
+    def test_no_list_means_no_ask(self) -> None:
+        (self.root / ".template-owned").unlink()
+        self.assertIsNone(self.verdict("packages/core/src/clock.ts"))
+
+    def test_deny_beats_ask(self) -> None:
+        (self.root / ".template-owned").write_text("db/**\n")
+        self.assertEqual(file_guard.strongest([("ask", "a"), None, ("deny", "d")]), ("deny", "d"))
+        self.assertEqual(self.verdict("db/x.gen.ts")[0], "deny")
+
+
 class ReadCheckTest(unittest.TestCase):
     def test_read_denies_secrets_only(self) -> None:
         for rel in (".env.prod", "apps/api/.env", "x.pem", "keys/a.KEY", ".ENV"):

@@ -1,7 +1,11 @@
 import json
+import pathlib
 import re
 
 import pytest
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 DB_KEYS = {"DATABASE_URL", "MIGRATOR_DATABASE_URL"}
 API_KEYS = {"API_PORT", "API_CORS_ORIGINS", "API_BODY_LIMIT_BYTES", "AUTH_DEV_SESSIONS"}
@@ -203,3 +207,31 @@ def test_db_pool_sets_connection_and_statement_timeouts(render):
         in (db / "database.test.ts").read_text()
     )
     assert "pg_sleep" in (db / "db.int.test.ts").read_text()
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "packages/core/src/config/project-schema.ts",
+        "packages/core/src/errors/project-codes.ts",
+    ],
+)
+def test_project_extension_files_are_project_owned(render, rel):
+    project = render(answers_set="web-only")
+    assert "managed by project-template" not in (project / rel).read_text()
+    owned = (project / ".template-owned").read_text().splitlines()
+    assert "packages/core/**" in owned and f"!{rel}" in owned
+    skip = yaml.safe_load((ROOT / "copier.yml").read_text())["_skip_if_exists"]
+    assert rel in skip
+
+
+def test_core_merges_project_extensions_with_core_last(render):
+    core = render(answers_set="web-only") / "packages/core/src"
+    assert (
+        "{ ...projectEnvSchema.shape, ...coreEnvSchema.shape }"
+        in (core / "config/load.ts").read_text()
+    )
+    assert (
+        "{ ...PROJECT_ERROR_CODES, ...CORE_ERROR_CODES }"
+        in (core / "errors/codes.ts").read_text()
+    )

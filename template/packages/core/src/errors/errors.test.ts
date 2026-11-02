@@ -2,8 +2,9 @@
 import { describe, expect, it } from "vitest";
 import { PROJECT } from "../config/project.js";
 import { AppError, isAppError } from "./app-error.js";
-import { ERROR_CODES } from "./codes.js";
-import { toErrorResponse } from "./mapper.js";
+import { CORE_ERROR_CODES, ERROR_CODES } from "./codes.js";
+import { SAFE_MESSAGES, toErrorResponse } from "./mapper.js";
+import { PROJECT_ERROR_CODES } from "./project-codes.js";
 
 describe("errors", () => {
   it("brand survives a second copy of the module", () => {
@@ -12,6 +13,17 @@ describe("errors", () => {
     expect(isAppError(new Error("x"))).toBe(false);
     expect(isAppError(null)).toBe(false);
     expect(isAppError(new AppError("NOT_FOUND", "x"))).toBe(true);
+  });
+
+  it("keeps project codes apart from core codes, each an error status with a message", () => {
+    for (const [code, status] of Object.entries<number>(PROJECT_ERROR_CODES)) {
+      expect(Object.keys(CORE_ERROR_CODES)).not.toContain(code);
+      expect(status).toBeGreaterThanOrEqual(400);
+      expect(status).toBeLessThan(600);
+    }
+    for (const code of Object.keys(ERROR_CODES)) {
+      expect(SAFE_MESSAGES[code as keyof typeof ERROR_CODES]).toBeTruthy();
+    }
   });
 
   it("maps every code to its status", () => {

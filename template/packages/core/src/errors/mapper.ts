@@ -1,8 +1,10 @@
 // managed by project-template: change it upstream
 import { isAppError, type FieldError } from "./app-error.js";
 import { ERROR_CODES, type ErrorCode } from "./codes.js";
+import { PROJECT_SAFE_MESSAGES } from "./project-codes.js";
 
 export const SAFE_MESSAGES: Record<ErrorCode, string> = {
+  ...PROJECT_SAFE_MESSAGES,
   VALIDATION: "The request is not valid.",
   UNAUTHENTICATED: "Authentication is required.",
   FORBIDDEN: "You are not allowed to do this.",

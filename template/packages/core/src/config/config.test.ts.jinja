@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { ConfigError, loadConfig } from "./load.js";
 import { PROJECT } from "./project.js";
+import { projectEnvSchema } from "./project-schema.js";
+import { coreEnvSchema } from "./schema.js";
 
 const SECRET = "s3cret-value-never-printed";
 {%- if database == 'postgres' %}
@@ -93,4 +95,12 @@ describe("loadConfig", () => {
     }
   });
 {%- endif %}
+});
+
+describe("project env keys", () => {
+  it("never redefine a core key", () => {
+    for (const key of Object.keys(projectEnvSchema.shape)) {
+      expect(Object.keys(coreEnvSchema.shape)).not.toContain(key);
+    }
+  });
 });

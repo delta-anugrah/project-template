@@ -1,7 +1,8 @@
 // managed by project-template: change it upstream
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { envSchema } from "../packages/core/src/config/schema.ts";
+import { projectEnvSchema } from "../packages/core/src/config/project-schema.ts";
+import { coreEnvSchema } from "../packages/core/src/config/schema.ts";
 
 /** @param {string} text @returns {string[]} */
 export function readEnvKeys(text) {
@@ -23,7 +24,8 @@ export function compareEnvKeys(schemaKeys, fileKeys) {
 /** @param {string} file */
 function main(file) {
   const fileKeys = readEnvKeys(readFileSync(file, "utf8"));
-  const { missing, extra } = compareEnvKeys(Object.keys(envSchema.shape), fileKeys);
+  const schemaKeys = Object.keys({ ...projectEnvSchema.shape, ...coreEnvSchema.shape });
+  const { missing, extra } = compareEnvKeys(schemaKeys, fileKeys);
   if (missing.length === 0 && extra.length === 0) {
     process.stdout.write(`check-env-example: ok (${fileKeys.length} keys)\n`);
     return 0;
