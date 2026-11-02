@@ -50,7 +50,7 @@ def test_generated_workflows_pass_policy(setup_project):
 
 def test_workflows_are_template_owned(render):
     project = render(answers_set="full")
-    for name in ("_verify.yml", "ci.yml", "pr-lint.yml", "e2e.yml"):
+    for name in ("_verify.yml", "ci.yml", "pr-lint.yml", "e2e.yml", "renovate.yml"):
         first = (project / ".github/workflows" / name).read_text().splitlines()[0]
         assert first == "# managed by project-template: change it upstream"
     assert (

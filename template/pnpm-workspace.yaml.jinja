@@ -2,6 +2,9 @@ packages:
   - apps/*
   - packages/*
 minimumReleaseAge: 4320
+# The project's own packages are built here, so the release age cannot apply to them.
+minimumReleaseAgeExclude:
+  - "@{{ project_slug }}/*"
 # Packages allowed to run install scripts; anything not listed here cannot.
 allowBuilds:
   # tsx works without esbuild's postinstall, which only re-checks its platform binary.

@@ -24,6 +24,7 @@ Makefile
 make/**
 Dockerfile
 .dockerignore
+renovate.json
 apps/worker/src/healthcheck.ts
 apps/web/src/app/health/**
 db/init/**
