@@ -375,6 +375,15 @@ def test_scan_image_runs_the_pinned_grype_with_the_gate_flags(render):
     assert "grype-db" in recipe and "GRYPE_DB_CACHE_DIR" in recipe
 
 
+def test_scan_image_needs_the_grype_config(render):
+    project = render(answers_set="full")
+    (project / ".grype.yaml").unlink()
+    refused = make(project, "scan-image", "IMAGE=demo:1")
+    assert refused.returncode != 0
+    assert ".grype.yaml" in refused.stderr
+    assert "docker" not in refused.stdout
+
+
 @pytest.mark.parametrize("image", [None, ""])
 def test_scan_image_needs_an_image(render, image):
     project = render(answers_set="full")
@@ -429,5 +438,9 @@ def test_grype_files_render_in_every_set(render, answers_set):
 def test_scan_image_fails_on_a_known_vulnerable_image(render):
     project = render(answers_set="free")
     scan = make(project, "scan-image", f"IMAGE={OLD_ALPINE}")
-    assert scan.returncode != 0, scan.stdout + scan.stderr
+    # make reports a failed recipe as 2, which is also grype's fail-on code; the stderr line shows grype caused it.
+    assert scan.returncode == 2, scan.stdout + scan.stderr
+    assert (
+        "discovered vulnerabilities at or above the severity threshold" in scan.stderr
+    )
     assert "CVE-" in scan.stdout, scan.stdout + scan.stderr

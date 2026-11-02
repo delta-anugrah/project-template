@@ -23,4 +23,5 @@ secrets-scan: ## Scan the commits in RANGE=<a>..<b> for secrets (needs gitleaks)
 # The Docker socket lets grype read an image make build tagged; exit code 2 means a high or critical finding with a fix.
 scan-image: ## Fail on a fixable high or critical vulnerability in IMAGE=<ref>; .grype.yaml holds the ignores (needs Docker and network)
 	@test -n "$(IMAGE)" || { echo "usage: make scan-image IMAGE=<ref>" >&2; exit 1; }
+	@test -f .grype.yaml || { echo "make scan-image: .grype.yaml is missing" >&2; exit 1; }
 	docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $(GRYPE_DB_VOLUME):/cache -e GRYPE_DB_CACHE_DIR=/cache -v "$(CURDIR)/.grype.yaml":/work/.grype.yaml:ro -w /work $(GRYPE) --config .grype.yaml --only-fixed --fail-on high $(IMAGE)

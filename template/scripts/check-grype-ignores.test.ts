@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkGrypeIgnores } from "./check-grype-ignores.mjs";
 
@@ -91,5 +95,39 @@ describe("checkGrypeIgnores", () => {
     ]) {
       expect(checkGrypeIgnores(bad, TODAY)).toHaveLength(1);
     }
+  });
+
+  it("accepts a block-scalar reason that ends in a newline", () => {
+    const text = `ignore:\n  - vulnerability: CVE-2026-1\n    reason: |\n      ${reasonFor("2026-12-01")}\n`;
+    expect(checkGrypeIgnores(text, TODAY)).toEqual([]);
+  });
+});
+
+describe("check-grype-ignores command", () => {
+  const script = join(import.meta.dirname, "check-grype-ignores.mjs");
+
+  function run(reason: string) {
+    const dir = mkdtempSync(join(tmpdir(), "grype-ignores-"));
+    try {
+      const file = join(dir, ".grype.yaml");
+      writeFileSync(file, config(reason));
+      return spawnSync(process.execPath, [script, file], { encoding: "utf8" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("exits 1 and names an expired entry", () => {
+    const result = run(reasonFor("2000-01-01"));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(
+      "check-grype-ignores: CVE-2026-0000: expired on 2000-01-01 (owner @alice)\n",
+    );
+  });
+
+  it("exits 0 for an entry that has not expired", () => {
+    const result = run(reasonFor("2999-12-31"));
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("check-grype-ignores: ok\n");
   });
 });

@@ -26,7 +26,8 @@ function entryFailures(entry, index, today) {
   if (!isRecord(entry)) return [`ignore entry ${index + 1}: not a mapping`];
   const name =
     typeof entry.vulnerability === "string" ? entry.vulnerability : `ignore entry ${index + 1}`;
-  const reason = typeof entry.reason === "string" ? REASON.exec(entry.reason)?.groups : undefined;
+  const reason =
+    typeof entry.reason === "string" ? REASON.exec(entry.reason.trim())?.groups : undefined;
   if (reason === undefined) return [`${name}: ${REASON_FORMAT}`];
   const { date = "", owner = "" } = reason;
   if (!isRealDate(date)) return [`${name}: ${date} is not a real date`];
