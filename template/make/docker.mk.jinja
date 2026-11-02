@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: build
+.PHONY: build up down smoke
 
 # One image per target in the Dockerfile; later make files (up, smoke, scan) read this list.
 IMAGE_TARGETS = {% for t in ['api', 'web', 'worker'] if t in components %}{{ t }} {% endfor %}{% if database == 'postgres' %}migrator{% endif %}
@@ -11,6 +11,12 @@ DOCKER_BUILD_ARGS = --build-arg APP_VERSION=$(APP_VERSION) --build-arg GIT_SHA=$
 {%- if 'web' in components and 'api' in components %}
 DOCKER_BUILD_ARGS += --build-arg NEXT_PUBLIC_API_URL=$(NEXT_PUBLIC_API_URL)
 {%- endif %}
+# compose.yml reads these, so the containers report the release the images were built with.
+COMPOSE_ENV = APP_VERSION=$(APP_VERSION) GIT_SHA=$(GIT_SHA){% if 'web' in components %} WEB_PORT=$(WEB_PORT){% endif %}
+# The api and web listen on 3000 inside their containers; smoke asks /health from inside.
+SMOKE_HEALTH_URL = http://127.0.0.1:3000/health
+SMOKE_ARGS_api = --health-url $(SMOKE_HEALTH_URL)
+SMOKE_ARGS_web = --health-url $(SMOKE_HEALTH_URL)
 
 define newline
 
@@ -19,3 +25,12 @@ endef
 
 build: ## Build every app image as <slug>-<target>:local (needs Docker); APP_VERSION and GIT_SHA label it
 	$(foreach t,$(IMAGE_TARGETS),docker build --target $(t) --tag $(IMAGE_PREFIX)-$(t):local $(DOCKER_BUILD_ARGS) .$(newline))
+
+up: build ## Build the images, then run the whole stack in Docker (compose profile full) and wait until it is healthy
+	$(COMPOSE_ENV) docker compose --profile full up --detach --wait
+
+down: ## Stop the stack make up started (keeps the database volume)
+	docker compose --profile full down
+
+smoke: ## Check every image make build tagged: non-root, no package manager, healthy within 60 s, right release
+	$(foreach t,$(IMAGE_TARGETS),$(COMPOSE_ENV) node scripts/smoke-image.mjs $(IMAGE_PREFIX)-$(t):local --service $(t) --app-version $(APP_VERSION) --git-sha $(GIT_SHA) $(SMOKE_ARGS_$(t))$(newline))

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { LoggerConfig } from "../logger/logger.js";
 import { PROJECT } from "./project.js";
 import { projectEnvSchema } from "./project-schema.js";
+import { releaseOf } from "./release.js";
 import { baseSchema, coreEnvSchema, proxySchema } from "./schema.js";
 
 // Core keys come last, so a project key can never weaken a core one.
@@ -13,7 +14,6 @@ type ParsedEnv = z.infer<typeof envSchema>;
 
 export type AppConfig = ParsedEnv & { project: string; release: string };
 
-const SHORT_SHA_LENGTH = 7;
 const FALLBACK_APP_ENV = "local";
 const PLACEHOLDER_SECRET = "change-me";
 const DEV_ONLY_FLAGS = ["AUTH_DEV_SESSIONS"];
@@ -44,10 +44,6 @@ function unsafeKeys(parsed: ParsedEnv): string[] {
 
 function badKeys(error: z.ZodError): string[] {
   return [...new Set(error.issues.map((issue) => String(issue.path[0])))];
-}
-
-function releaseOf({ APP_VERSION, GIT_SHA }: { APP_VERSION: string; GIT_SHA: string }): string {
-  return `${APP_VERSION}+${GIT_SHA.slice(0, SHORT_SHA_LENGTH)}`;
 }
 
 export function loadConfig(env: Env): AppConfig {

@@ -37,6 +37,7 @@
 - `make e2e`: Playwright against a production build, desktop and mobile{% if 'api' in components %}, with the api on the local test DB (needs Docker){% endif %}; `make check` and `make ci` do not run it, so run it when a user flow changes. Install the browser once with `pnpm exec playwright install chromium`. Specs live in `e2e/` and import `test` from `e2e/fixtures.ts` (template-owned), whose page guard fails a test on a console error or a failed request and blocks other origins; focused or skipped tests (`only`, `skip`) and `waitForTimeout` fail lint.
 {%- endif %}
 - `make build`: build every app image as `{{ project_slug }}-<target>:local` from the `Dockerfile` (needs Docker); `APP_VERSION` and `GIT_SHA` label it{% if 'web' in components and 'api' in components %}; the web image bakes in `NEXT_PUBLIC_API_URL`, so set it when you build an image to deploy{% endif %}{% if 'api' in components or 'web' in components %}; behind a reverse proxy set `TRUST_PROXY` to the number of proxies{% endif %}.
+- `make up`, `make down`, `make smoke`: run the whole stack from the images in Docker (compose profile `full`), stop it, and smoke-test every built image (non-root, no package manager, healthy, right release).
 - `make help`: list every target.
 
 ## 4. Rules

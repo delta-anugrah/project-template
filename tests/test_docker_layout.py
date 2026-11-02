@@ -1,6 +1,7 @@
 import re
 
 import pytest
+import yaml
 from conftest import make
 
 HEADER = "# managed by project-template: change it upstream"
@@ -307,3 +308,127 @@ def test_docs_name_the_image_settings(render, answers_set, api_url, proxy):
             "`apps/web/src/app/health/**`" in readme
             and "`apps/web/src/app/health/**`" in claude
         )
+
+
+def compose(project):
+    return yaml.safe_load((project / "compose.yml").read_text())
+
+
+def app_services(found):
+    return {
+        name: service
+        for name, service in found["services"].items()
+        if service.get("profiles") == ["full"]
+    }
+
+
+DB_HOST_URLS = {
+    "DATABASE_URL": "postgres://app:change-me@postgres:5432/demo-shop?sslmode=disable",
+    "MIGRATOR_DATABASE_URL": "postgres://migrator:change-me@postgres:5432/demo-shop?sslmode=disable",
+}
+
+
+@pytest.mark.parametrize("answers_set", sorted(TARGETS))
+def test_compose_full_profile_runs_every_image(render, answers_set):
+    found = compose(render(answers_set=answers_set))
+    services = app_services(found)
+    assert set(services) == TARGETS[answers_set]
+    for target, service in services.items():
+        assert service["image"] == f"demo-shop-{target}:local"
+        assert service["build"]["context"] == "."
+        assert service["build"]["target"] == target
+        assert service["build"]["args"] == {
+            "APP_VERSION": "${APP_VERSION:-0.0.0}",
+            "GIT_SHA": "${GIT_SHA:-unknown}",
+        }
+        assert service["env_file"] == [
+            {"path": ".env.example"},
+            {"path": ".env", "required": False},
+        ]
+        env = service["environment"]
+        assert env["APP_VERSION"] == "${APP_VERSION:-0.0.0}"
+        assert env["GIT_SHA"] == "${GIT_SHA:-unknown}"
+        assert env["APP_ENV"] == "staging"
+
+
+def test_compose_full_profile_binds_localhost(render):
+    found = compose(render(answers_set="full"))
+    services = app_services(found)
+    assert "profiles" not in found["services"]["postgres"]
+    for service in found["services"].values():
+        for port in service.get("ports", []):
+            assert str(port).startswith("127.0.0.1:"), port
+    assert services["api"]["ports"] == ["127.0.0.1:${API_PORT:-3000}:3000"]
+    assert services["api"]["environment"]["API_PORT"] == "3000"
+    assert services["web"]["ports"] == ["127.0.0.1:${WEB_PORT:-3001}:3000"]
+    assert "ports" not in services["worker"] and "ports" not in services["migrator"]
+    for target in ("migrator", "api", "worker"):
+        env = services[target]["environment"]
+        for key, url in DB_HOST_URLS.items():
+            assert env[key] == url, (target, key)
+    assert "DATABASE_URL" not in services["web"]["environment"]
+    assert services["migrator"]["depends_on"] == {
+        "postgres": {"condition": "service_healthy"}
+    }
+    for target in ("api", "worker"):
+        assert services[target]["depends_on"] == {
+            "migrator": {"condition": "service_completed_successfully"}
+        }
+
+
+def test_compose_renders_in_web_only_without_postgres(render):
+    project = render(answers_set="web-only")
+    text = (project / "compose.yml").read_text()
+    assert text.startswith(HEADER)
+    found = yaml.safe_load(text)
+    assert set(found["services"]) == {"web"}
+    assert "volumes" not in found
+    assert "DATABASE_URL" not in text and "depends_on" not in text
+
+
+@pytest.mark.parametrize("answers_set", ["full", "web-only"])
+def test_make_up_builds_then_starts_the_full_profile(render, answers_set):
+    project = render(answers_set=answers_set)
+    out = make(project, "-n", "up", "APP_VERSION=1.2.3", "GIT_SHA=abc1234").stdout
+    lines = out.splitlines()
+    builds = [i for i, line in enumerate(lines) if line.startswith("docker build")]
+    ups = [i for i, line in enumerate(lines) if "docker compose" in line]
+    assert len(builds) == len(TARGETS[answers_set]) and len(ups) == 1, out
+    assert max(builds) < ups[0]
+    up = lines[ups[0]]
+    assert up.endswith("docker compose --profile full up --detach --wait")
+    assert "APP_VERSION=1.2.3" in up and "GIT_SHA=abc1234" in up
+    down = make(project, "-n", "down").stdout.strip()
+    assert down.endswith("docker compose --profile full down")
+
+
+def test_make_db_up_still_starts_only_postgres(render):
+    out = make(render(answers_set="full"), "-n", "db-up").stdout.strip()
+    assert out == "docker compose up --detach --wait postgres"
+
+
+@pytest.mark.parametrize("answers_set", ["full", "web-only", "worker-only"])
+def test_make_smoke_checks_every_target(render, answers_set):
+    project = render(answers_set=answers_set)
+    out = make(project, "-n", "smoke", "APP_VERSION=1.2.3", "GIT_SHA=abc1234").stdout
+    smokes = [line for line in out.splitlines() if "scripts/smoke-image.mjs" in line]
+    assert len(smokes) == len(TARGETS[answers_set]), out
+    assert not any(line.startswith("docker build") for line in out.splitlines())
+    for target in TARGETS[answers_set]:
+        line = next(s for s in smokes if f" demo-shop-{target}:local " in s)
+        assert f"--service {target}" in line
+        assert "--app-version 1.2.3 --git-sha abc1234" in line
+        has_url = "--health-url http://127.0.0.1:3000/health" in line
+        assert has_url == (target in ("api", "web")), line
+
+
+@pytest.mark.parametrize(("answers_set", "db"), [("full", True), ("web-only", False)])
+def test_docs_name_make_up_and_smoke(render, answers_set, db):
+    project = render(answers_set=answers_set)
+    readme = (project / "README.md").read_text()
+    assert "`make up` builds the images" in readme and "`make smoke` checks" in readme
+    assert ("a failed migration stops `make up`" in readme) == db
+    assert "`make up`, `make down`, `make smoke`" in (project / "CLAUDE.md").read_text()
+    standard = (project / "docs/CODING-STANDARD.md").read_text()
+    prod4 = next(line for line in standard.splitlines() if line.startswith("| PROD-4"))
+    assert "`make smoke`" in prod4

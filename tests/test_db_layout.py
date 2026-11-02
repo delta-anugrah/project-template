@@ -8,7 +8,6 @@ from conftest import ROOT
 
 DB_PATHS = (
     "db",
-    "compose.yml",
     "make/db.mk",
     "scripts/db-safety.mjs",
     "scripts/db-safety.test.ts",
@@ -168,7 +167,8 @@ def test_db_paths_are_template_owned_and_mapped(render):
 
 def test_web_only_docs_map_has_no_db_rows(render):
     web_map = (render(answers_set="web-only") / "docs/DOCS-MAP.md").read_text()
-    assert "db/README.md" not in web_map and "compose.yml" not in web_map
+    assert "db/README.md" not in web_map and "`db/**`" not in web_map
+    assert "| `compose.yml`" in web_map
 
 
 def test_dbmate_and_pg_are_pinned_with_postgres(render):
