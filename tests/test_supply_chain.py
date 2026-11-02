@@ -176,6 +176,16 @@ def test_renovate_workflow_runs_renovate_for_this_repo(render):
     )
     assert token["with"]["private-key"] == "${{ secrets.RENOVATE_APP_PRIVATE_KEY }}"
     assert token["with"]["app-id"] == "${{ secrets.RENOVATE_APP_ID }}"
+    granted = {k: v for k, v in token["with"].items() if k.startswith("permission-")}
+    assert granted == {
+        "permission-checks": "write",
+        "permission-contents": "write",
+        "permission-issues": "write",
+        "permission-pull-requests": "write",
+        "permission-statuses": "write",
+        "permission-vulnerability-alerts": "read",
+        "permission-workflows": "write",
+    }
     run = next(
         s for s in job["steps"] if "renovatebot/github-action" in s.get("uses", "")
     )
