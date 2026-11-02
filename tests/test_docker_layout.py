@@ -1,4 +1,5 @@
 import re
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -337,7 +338,9 @@ def test_compose_full_profile_runs_every_image(render, answers_set):
         assert service["image"] == f"demo-shop-{target}:local"
         assert service["build"]["context"] == "."
         assert service["build"]["target"] == target
-        assert service["build"]["args"] == {
+        args = dict(service["build"]["args"])
+        args.pop("NEXT_PUBLIC_API_URL", None)
+        assert args == {
             "APP_VERSION": "${APP_VERSION:-0.0.0}",
             "GIT_SHA": "${GIT_SHA:-unknown}",
         }
@@ -348,19 +351,49 @@ def test_compose_full_profile_runs_every_image(render, answers_set):
         env = service["environment"]
         assert env["APP_VERSION"] == "${APP_VERSION:-0.0.0}"
         assert env["GIT_SHA"] == "${GIT_SHA:-unknown}"
-        assert env["APP_ENV"] == "staging"
+        assert "APP_ENV" not in env
+        assert (env.get("LISTEN_HOST") == "0.0.0.0") == (target == "api")
+
+
+@pytest.mark.parametrize("answers_set", sorted(TARGETS))
+def test_compose_ports_bind_localhost(render, answers_set):
+    ports = [
+        port
+        for service in compose(render(answers_set=answers_set))["services"].values()
+        for port in service.get("ports", [])
+    ]
+    assert ports
+    for port in ports:
+        assert str(port).startswith("127.0.0.1:"), port
+
+
+@pytest.mark.parametrize("answers_set", ["full", "worker-only"])
+def test_compose_database_urls_match_env_example(render, answers_set):
+    project = render(answers_set=answers_set)
+    env = dict(
+        line.split("=", 1)
+        for line in (project / ".env.example").read_text().splitlines()
+        if line and not line.startswith("#")
+    )
+    services = app_services(compose(project))
+    for key in DB_HOST_URLS:
+        local = urlsplit(env[key])
+        container = urlsplit(services["migrator"]["environment"][key])
+        assert container.hostname == "postgres" and local.hostname == "localhost"
+        for part in ("username", "password", "path", "query"):
+            assert getattr(container, part) == getattr(local, part), (key, part)
 
 
 def test_compose_full_profile_binds_localhost(render):
     found = compose(render(answers_set="full"))
     services = app_services(found)
     assert "profiles" not in found["services"]["postgres"]
-    for service in found["services"].values():
-        for port in service.get("ports", []):
-            assert str(port).startswith("127.0.0.1:"), port
     assert services["api"]["ports"] == ["127.0.0.1:${API_PORT:-3000}:3000"]
     assert services["api"]["environment"]["API_PORT"] == "3000"
     assert services["web"]["ports"] == ["127.0.0.1:${WEB_PORT:-3001}:3000"]
+    assert services["web"]["build"]["args"]["NEXT_PUBLIC_API_URL"] == (
+        "${NEXT_PUBLIC_API_URL:-http://localhost:3000}"
+    )
     assert "ports" not in services["worker"] and "ports" not in services["migrator"]
     for target in ("migrator", "api", "worker"):
         env = services[target]["environment"]
@@ -411,9 +444,12 @@ def test_make_db_up_still_starts_only_postgres(render):
 def test_make_smoke_checks_every_target(render, answers_set):
     project = render(answers_set=answers_set)
     out = make(project, "-n", "smoke", "APP_VERSION=1.2.3", "GIT_SHA=abc1234").stdout
-    smokes = [line for line in out.splitlines() if "scripts/smoke-image.mjs" in line]
+    steps = [step.strip() for step in out.replace("\\\n", " ").split(";")]
+    smokes = [step for step in steps if "scripts/smoke-image.mjs" in step]
     assert len(smokes) == len(TARGETS[answers_set]), out
+    assert all(step.endswith("|| status=1") for step in smokes), smokes
     assert not any(line.startswith("docker build") for line in out.splitlines())
+    assert steps[-2:] == ["docker compose --profile full stop", "exit $status"], steps
     for target in TARGETS[answers_set]:
         line = next(s for s in smokes if f" demo-shop-{target}:local " in s)
         assert f"--service {target}" in line
@@ -432,3 +468,12 @@ def test_docs_name_make_up_and_smoke(render, answers_set, db):
     standard = (project / "docs/CODING-STANDARD.md").read_text()
     prod4 = next(line for line in standard.splitlines() if line.startswith("| PROD-4"))
     assert "`make smoke`" in prod4
+
+
+def test_docs_name_the_bind_host_and_the_make_up_release(render):
+    project = render(answers_set="full")
+    readme = (project / "README.md").read_text()
+    assert "sets `LISTEN_HOST` to 0.0.0.0" in readme
+    assert "sets `HOSTNAME` to 0.0.0.0" in readme
+    assert "`0.0.0+unknown`" in readme and "Use `make up`" in readme
+    assert "`LISTEN_HOST`" in (project / "docs/api.md").read_text()

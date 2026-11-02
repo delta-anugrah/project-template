@@ -32,5 +32,7 @@ up: build ## Build the images, then run the whole stack in Docker (compose profi
 down: ## Stop the stack make up started (keeps the database volume)
 	docker compose --profile full down
 
+# Every image is checked even after a failure; the containers smoke started stop at the end, the volumes stay.
 smoke: ## Check every image make build tagged: non-root, no package manager, healthy within 60 s, right release
-	$(foreach t,$(IMAGE_TARGETS),$(COMPOSE_ENV) node scripts/smoke-image.mjs $(IMAGE_PREFIX)-$(t):local --service $(t) --app-version $(APP_VERSION) --git-sha $(GIT_SHA) $(SMOKE_ARGS_$(t))$(newline))
+	status=0; $(foreach t,$(IMAGE_TARGETS),$(COMPOSE_ENV) node scripts/smoke-image.mjs $(IMAGE_PREFIX)-$(t):local --service $(t) --app-version $(APP_VERSION) --git-sha $(GIT_SHA) $(SMOKE_ARGS_$(t)) || status=1; ) \
+	docker compose --profile full stop; exit $$status
