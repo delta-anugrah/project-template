@@ -1,14 +1,19 @@
 import json
 import re
+import tomllib
 
 import pytest
 import yaml
-from conftest import make
+from conftest import ROOT, make
 
 HEADER = "# managed by project-template: change it upstream"
 IMAGE_PIN = re.compile(
     r"^RENOVATE = renovate/renovate:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$"
 )
+OSV_PIN = re.compile(
+    r"^OSV_SCANNER = ghcr\.io/google/osv-scanner:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$"
+)
+GITLEAKS_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 PINNED_ACTION = re.compile(r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
 
 
@@ -231,11 +236,14 @@ def test_ci_runs_check_renovate_next_to_lint_workflows(render):
         "check",
         "lint-workflows",
         "check-renovate",
+        "audit",
     ]
     dry = make(project, "-n", "ci").stdout
     assert "renovate-config-validator" in dry
+    assert "scripts/check-osv.mjs" in dry
     # check stays Docker-free; the validator needs Docker so it belongs to ci only.
     assert "renovate-config-validator" not in make(project, "-n", "check").stdout
+    assert "osv-scanner" not in make(project, "-n", "check").stdout
 
 
 @pytest.mark.parametrize("answers_set", ["full", "free", "web-only"])
@@ -262,3 +270,91 @@ def test_renovate_groups_every_pnpm_pin_in_one_pr(render):
     config = renovate_config(render(answers_set="full"))
     (rule,) = rules_for(config, matchPackageNames=["pnpm"])
     assert rule["groupName"] == "pnpm"
+
+
+def make_lines(project):
+    return (project / "make/supply-chain.mk").read_text().splitlines()
+
+
+def test_audit_runs_the_pinned_osv_scanner_into_the_judge(render):
+    project = render(answers_set="full")
+    assert any(OSV_PIN.match(line) for line in make_lines(project))
+    recipe = make(project, "-n", "audit").stdout
+    assert "docker run --rm" in recipe and ":/repo:ro" in recipe
+    assert (
+        "scan source --lockfile pnpm-lock.yaml --format json"
+        " --config osv-scanner.toml --licenses --all-packages"
+    ) in recipe
+    assert recipe.strip().endswith("| node scripts/check-osv.mjs")
+
+
+def test_audit_joins_ci_and_leaves_check_free_of_docker(render):
+    project = render(answers_set="full")
+    assert "check-osv" not in make(project, "-n", "check").stdout
+    assert "check-osv" in make(project, "-n", "ci").stdout
+
+
+def test_secrets_scan_needs_a_range(render):
+    project = render(answers_set="full")
+    refused = make(project, "secrets-scan")
+    assert refused.returncode != 0
+    assert "RANGE" in refused.stderr
+    blank = make(project, "secrets-scan", "RANGE=")
+    assert blank.returncode != 0
+    recipe = make(project, "-n", "secrets-scan", "RANGE=aaa..bbb").stdout
+    assert 'gitleaks git --log-opts="aaa..bbb" --redact --no-banner' in recipe
+
+
+def test_osv_config_is_project_data(render):
+    copier = yaml.safe_load((ROOT / "copier.yml").read_text())
+    assert "osv-scanner.toml" in copier["_skip_if_exists"]
+    project = render(answers_set="full")
+    assert "osv-scanner.toml" not in (project / ".template-owned").read_text().split()
+    text = (project / "osv-scanner.toml").read_text()
+    assert HEADER not in text
+    assert "project owns" in text.splitlines()[0]
+    overrides = tomllib.loads(text)["PackageOverrides"]
+    assert overrides
+    for override in overrides:
+        assert override["reason"] and override["ecosystem"] == "npm"
+        assert override["license"]["override"]
+
+
+def gitleaks_action(project):
+    path = project / ".github/actions/setup-gitleaks/action.yml"
+    return path.read_text(), yaml.safe_load(path.read_text())
+
+
+def test_gitleaks_action_verifies_checksum(render):
+    text, action = gitleaks_action(render(answers_set="full"))
+    assert text.splitlines()[0] == HEADER
+    assert action["runs"]["using"] == "composite"
+    (step,) = action["runs"]["steps"]
+    assert step["shell"] == "bash"
+    assert GITLEAKS_VERSION.match(step["env"]["GITLEAKS_VERSION"])
+    run = step["run"]
+    assert "gitleaks_${GITLEAKS_VERSION}_checksums.txt" in run
+    assert "sha256sum -c -" in run
+    # The archive is verified before it is unpacked, and it never lands in the checkout.
+    assert run.index("sha256sum -c -") < run.index("tar -xzf")
+    assert "RUNNER_TEMP" in run or "mktemp" in run
+
+
+def test_gitleaks_version_matches_template_ci(render):
+    _, action = gitleaks_action(render(answers_set="full"))
+    (step,) = action["runs"]["steps"]
+    ci = yaml.safe_load((ROOT / ".github/workflows/template-ci.yml").read_text())
+    pins = {
+        job["env"]["GITLEAKS_VERSION"]
+        for job in ci["jobs"].values()
+        if "GITLEAKS_VERSION" in job.get("env", {})
+    }
+    assert pins == {step["env"]["GITLEAKS_VERSION"]}
+
+
+@pytest.mark.parametrize("answers_set", ["full", "free", "web-only"])
+def test_audit_files_render_in_every_set(render, answers_set):
+    project = render(answers_set=answers_set)
+    assert (project / "osv-scanner.toml").is_file()
+    assert (project / "scripts/check-osv.mjs").is_file()
+    assert (project / ".github/actions/setup-gitleaks/action.yml").is_file()

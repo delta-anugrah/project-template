@@ -48,6 +48,28 @@ def test_generated_workflows_pass_policy(setup_project):
     assert run(["make", "check-workflows"], cwd=setup_project).returncode == 0
 
 
+def test_verify_scans_the_commit_range_for_secrets(render):
+    flow = yaml.safe_load(
+        (render(answers_set="full") / ".github/workflows/_verify.yml").read_text()
+    )
+    steps = flow["jobs"]["verify"]["steps"]
+    uses = [step.get("uses", "") for step in steps]
+    assert steps[0]["uses"].startswith("actions/checkout@")
+    assert steps[0]["with"]["fetch-depth"] == 0
+    setup = uses.index("./.github/actions/setup-gitleaks")
+    (scan,) = [step for step in steps if "make secrets-scan" in step.get("run", "")]
+    assert 0 < setup < steps.index(scan)
+    assert scan["env"]["BASE_SHA"] == (
+        "${{ github.event.pull_request.base.sha || github.event.before }}"
+    )
+    assert scan["env"]["HEAD_SHA"] == (
+        "${{ github.event.pull_request.head.sha || github.sha }}"
+    )
+    # Event values reach the shell through env, never inline in the script.
+    assert "${{" not in scan["run"]
+    assert "$BASE_SHA..$HEAD_SHA" in scan["run"]
+
+
 def test_workflows_are_template_owned(render):
     project = render(answers_set="full")
     for name in ("_verify.yml", "ci.yml", "pr-lint.yml", "e2e.yml", "renovate.yml"):

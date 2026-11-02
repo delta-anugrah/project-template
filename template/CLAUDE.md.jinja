@@ -15,6 +15,8 @@
 - `make setup`: install dependencies.
 - `make check`: the gate. Run it before saying a task is done.
 - `make ci`: what CI runs (needs Docker).
+- `make audit`: osv-scanner on the pnpm lockfile; fails on a high or critical vulnerability that has a fix and on a license off the allowlist (needs Docker and network). Exceptions go in `osv-scanner.toml` with a reason.
+- `make secrets-scan RANGE=<a>..<b>`: gitleaks over the commits in the range; CI runs it on every PR and push.
 - `make test`: unit tests{% if database != 'postgres' %}, with the coverage gate (80% lines, 75% branches for `packages/core/src`){% endif %}.
 - `make ai-lint`: check the Claude files (agents, skills, hooks, settings).
 - `make check-env-example`: check `.env.example` lists exactly the config keys.

@@ -15,7 +15,7 @@ Run from the repo root and read the output before claiming anything.
 | `quick` (default) | `make check`                                                                    |
 | `full`            | `make ci`, then dispatch the `qa-runner` agent and pass it the `make ci` result |
 
-- `make ci` needs Docker. If Docker is not running, run `make check` instead and list `make lint-workflows` and `make check-renovate` as NOT RUN with that reason.
+- `make ci` needs Docker. If Docker is not running, run `make check` instead and list `make lint-workflows`, `make check-renovate` and `make audit` as NOT RUN with that reason.
 - If a check fails, fix the cause and rerun from the failed step. Never disable a test, add a lint ignore or loosen a type to get green.
 - A test that already failed before your change: prove it on a clean checkout (for example a scratch `git worktree`), then tell the user. Never use plain `git stash`: it is shared by every worktree and session.
 
@@ -32,6 +32,7 @@ NOT RUN
 
 - `make lint-workflows`: Docker is not running
 - `make check-renovate`: Docker is not running
+- `make audit`: Docker is not running
 ```
 
 A check that was not run is never reported as passing.

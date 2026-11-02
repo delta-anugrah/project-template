@@ -70,7 +70,7 @@ lint-workflows: ## Lint workflows with actionlint and zizmor (needs Docker)
 
 check: fmt-check lint typecheck test dup-check check-docs check-comments check-workflows check-env-example ai-lint ## Run every check
 
-ci: check lint-workflows check-renovate ## Run what CI runs
+ci: check lint-workflows check-renovate audit ## Run what CI runs
 
 -include make/*.mk
 -include project.mk
