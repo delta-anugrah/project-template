@@ -14,6 +14,16 @@ import bash_guard
 HOOK = pathlib.Path(__file__).resolve().parent / "bash_guard.py"
 
 DENY = [
+    "git push origin feat/x$(echo :main)",
+    "git push origin feat/x`printf :main`",
+    "git push origin feat/${B}",
+    "git push origin $(git branch --show-current)",
+    "rtk git push origin feat/x$(echo :main)",
+    "cd repo && git push origin fix/x$(echo :main)",
+    "git push -u origin feat/x`echo :main`",
+    'git push origin "feat/${B}"',
+    "git push origin main$(echo)",
+    "git push origin dev`echo`",
     "git push --force origin dev",
     "git push -f",
     "git push origin +dev",
@@ -124,15 +134,8 @@ ASK = [
     "git push origin feat",
     "git push origin feat/$B",
     "git push origin feat/x main",
-    "git push origin feat/x$(echo :main)",
-    "git push origin feat/x`printf :main`",
-    "git push origin feat/${B}",
     'git push origin "feat/$B"',
     "git push origin feat/x$B",
-    "git push origin $(git branch --show-current)",
-    "rtk git push origin feat/x$(echo :main)",
-    "cd repo && git push origin fix/x$(echo :main)",
-    "git push -u origin feat/x`echo :main`",
     "git push origin feat/x --no-verify",
     "git push upstream feat/x",
     "git push -u upstream fix/x",
@@ -249,6 +252,11 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(decision, "ask")
         self.assertIn("feat/", reason)
         self.assertIn("fix/", reason)
+
+    def test_substitution_push_deny_tells_the_user_to_run_it(self) -> None:
+        decision, reason = bash_guard.classify("git push origin feat/x$(echo :main)")
+        self.assertEqual(decision, "deny")
+        self.assertIn("run it yourself", reason)
 
     def test_work_branch_prefixes_are_feat_and_fix(self) -> None:
         self.assertEqual(bash_guard.WORK_PREFIXES, ("feat", "fix"))

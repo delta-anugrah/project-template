@@ -64,7 +64,7 @@
 
 ## 5. Never do
 
-- Push (except `git push origin feat/<name>` or `fix/<name>`, which run without a question; a push that holds `$(...)` or backticks still asks), tag, release, deploy (`make deploy-staging`, `make deploy-production`), roll back, `ssh` or `scp` without the owner's go-ahead (the guard asks).
+- Push (except `git push origin feat/<name>` or `fix/<name>`, which run without a question; a push that holds `$(...)`, backticks or `${...}` is denied: the user runs it), tag, release, deploy (`make deploy-staging`, `make deploy-production`), roll back, `ssh` or `scp` without the owner's go-ahead (the guard asks).
 - Force-push in any form, `git reset --hard`, `git diff --output`, `git diff --no-index`.
 - `docker compose down -v` or any destructive `rm` (`rm -rf /`, `~`, `.`, `*`).
 - Read or edit env files (all except `.env.example`), `*.pem`, `*.key`, `~/.ssh`, `~/.aws`.

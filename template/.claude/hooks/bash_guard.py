@@ -63,8 +63,11 @@ WORK_PUSH = (
     + r")/[\w.-]+(?:/[\w.-]+)*(?=\s*(?:$|[;&|)\n]))"
 )
 # expose() turns a substitution into a separator, so WORK_PUSH alone would let feat/x$(echo :main) through.
-PUSH_EXPANSION = START + GIT + r"push" + WORD_END + SEG + r"\$"
-PUSH_EXPANSION_ASK = "a push whose arguments hold $(...), backticks or a variable can reach any branch; confirm it."
+PUSH_SUBSTITUTION = START + GIT + r"push" + WORD_END + SEG + r"\$ ;"
+PUSH_BRACE = START + GIT + r"push" + WORD_END + SEG + r"\$\{"
+PUSH_VARIABLE = START + GIT + r"push" + WORD_END + SEG + r"\$"
+PUSH_SUBSTITUTION_DENY = "a push whose arguments hold $(...), backticks or ${...} can reach any branch; run it yourself."
+PUSH_VARIABLE_ASK = "a push whose arguments hold a variable can reach any branch; confirm it."
 RM_TARGET = r"(?:/\*?|~/?\*?|\.{1,2}/?\*?|\*|\$\{?HOME\}?/?\*?)"
 
 RULES: list[tuple[str, str, str]] = [
@@ -317,12 +320,15 @@ def classify(command: str, rules: list[tuple[str, str, str]] = RULES + LOCAL_RUL
     expanded = expanded_args(command)
     if any(glob_targets_secret(unescape(w)) for w in expanded):
         return "deny", WILDCARD_SECRET
+    masked = expose(command, mask=True)
     for wanted in ("deny", "ask"):
         for decision, pattern, reason in rules:
             if decision == wanted and re.search(START + pattern, code):
                 return decision, reason
-    if re.search(PUSH_EXPANSION, expose(command, mask=True)):
-        return "ask", PUSH_EXPANSION_ASK
+        if wanted == "deny" and (re.search(PUSH_SUBSTITUTION, masked) or re.search(PUSH_BRACE, code)):
+            return "deny", PUSH_SUBSTITUTION_DENY
+    if re.search(PUSH_VARIABLE, masked):
+        return "ask", PUSH_VARIABLE_ASK
     if expanded:
         return "ask", WILDCARD_ASK
     return "allow", ""

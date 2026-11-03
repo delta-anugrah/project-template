@@ -10,7 +10,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - Docs: `CHANGELOG.md` (v0.5.0 with upgrade notes), the spec (sections 5, 8, 9, 10, 11, 12, 13, 15, 16, 17 and a rewritten 18), the roadmap (plans 6 to 9, "Notes carried forward from plan 5", "Later"), `README.md`, `CLAUDE.md`, `docs/TODO.md`, and the template's README, CONTRIBUTING, security, DOCS-MAP, CODING-STANDARD, `db/README.md`, `.claude/settings.json`, the `ci-cd` rule and the `verify` skill; for task 9c also the template's `.claude/README.md`, `CLAUDE.md` and `docs/security.md` (section "Sharing output safely").
 - Template CI integration timeout raised from 30 to 60 minutes for the image builds.
 - Secret masking in the Claude layer (task 9c): `scripts/mask-secrets.mjs` and its pattern list `scripts/secret-patterns.json`, `make mask`, the `secret_notice` PostToolUse hook (after `Bash` and `Read`, same patterns), and three "Secrets" rules in the generated `CLAUDE.md`.
-- Fewer prompts (task 9c): `package.json` edits no longer ask, and `git push [-u|--set-upstream] origin feat/<name>` or `fix/<name>` runs without a question; every other push (and any push holding `$(...)` or backticks) still asks and force pushes stay denied.
+- Fewer prompts (task 9c): `package.json` edits no longer ask, and `git push [-u|--set-upstream] origin feat/<name>` or `fix/<name>` runs without a question; every other push still asks, a push holding `$(...)`, backticks or `${...}` is denied (any branch), and force pushes stay denied.
 
 **2. Tests**
 - `make lint`: pass.
