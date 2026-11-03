@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: api-dev api-build start-api api-docs check-api-docs load
+.PHONY: api-dev api-docs check-api-docs load
 
 API_DOCS = packages/contracts/openapi.json packages/contracts/src/api-types.gen.ts postman/collections
 API_TYPES_FILE = packages/contracts/src/api-types.gen.ts
@@ -13,19 +13,9 @@ LOAD_DIR = tests/load
 LOAD_SCRIPTS = $(filter-out shared,$(basename $(notdir $(wildcard $(LOAD_DIR)/*.js))))
 
 DEV_TARGETS += api-dev
-START_BUILD_TARGETS += api-build
-START_TARGETS += start-api
 
 api-dev: db-up ## Start the local Postgres, then the api in watch mode on API_PORT (env from .env, then .env.example)
 	@$(DB_ENV) pnpm --dir apps/api run dev
-
-# tsc -b builds packages/core and packages/contracts first (project references), then the api into apps/api/dist.
-api-build: ## Compile the api for production (tsc -b) into apps/api/dist
-	pnpm exec tsc -b apps/api
-
-# No db-up here: start has no Docker, so Postgres must already run and be migrated.
-start-api: ## Run the compiled api (make api-build first) on API_PORT (env from .env, then .env.example)
-	@$(DB_ENV) pnpm --dir apps/api run start
 
 # Prettier runs on the output because openapi-typescript formats with its own style.
 api-docs: ## Regenerate packages/contracts/openapi.json from the routes, then the Postman collection and the TypeScript types from it

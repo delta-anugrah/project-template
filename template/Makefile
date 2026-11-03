@@ -25,11 +25,7 @@ dev: ## Start every app (api, web) in watch mode at once
 	@test -n "$(DEV_TARGETS)" || { echo "make dev: this project has no api or web app to start" >&2; exit 1; }
 	@$(MAKE) --no-print-directory -j $(words $(DEV_TARGETS)) $(DEV_TARGETS)
 
-# Each app's mk file adds its build target (START_BUILD_TARGETS) and its start target (START_TARGETS).
-start: ## Build every app for production, then start them (no Docker)
-	@test -n "$(START_TARGETS)" || { echo "make start: this project has no api, web or worker app to start" >&2; exit 1; }
-	@$(MAKE) --no-print-directory $(START_BUILD_TARGETS)
-	@$(MAKE) --no-print-directory -j $(words $(START_TARGETS)) $(START_TARGETS)
+start: up ## Same as make up: build the images and run the whole stack in Docker
 
 format: ## Format all files
 	pnpm run format

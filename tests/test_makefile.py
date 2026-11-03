@@ -170,60 +170,26 @@ def test_lint_workflows_alias_prints_rename(render, tmp_path):
     assert "node scripts/check-workflows.mjs" in log.read_text()
 
 
-START_COMMANDS = {
-    "api": ("pnpm exec tsc -b apps/api", "pnpm --dir apps/api run start"),
-    "web": (
-        "pnpm --dir apps/web run build",
-        "cd apps/web/.next/standalone/apps/web && PORT=",
-    ),
-    "worker": ("pnpm exec tsc -b apps/worker", "pnpm --dir apps/worker run start"),
-}
-
-
 @pytest.mark.parametrize(
-    ("answers_set", "apps"),
-    [
-        ("full", ["api", "web", "worker"]),
-        ("api-only", ["api"]),
-        ("web-only", ["web"]),
-        ("worker-only", ["worker"]),
-    ],
+    "answers_set", ["full", "api-only", "web-only", "worker-only", "free"]
 )
-def test_start_builds_then_starts_every_app(render, answers_set, apps):
+def test_start_is_the_same_as_up(render, answers_set):
     project = render(answers_set=answers_set)
-    recipe = make(project, "-n", "start")
-    assert f"-j {len(apps)} " in recipe, recipe
-    builds = {app: recipe.index(START_COMMANDS[app][0]) for app in apps}
-    starts = {app: recipe.index(START_COMMANDS[app][1]) for app in apps}
-    assert max(builds.values()) < min(starts.values()), recipe
-    for app in set(START_COMMANDS) - set(apps):
-        assert f"apps/{app}" not in recipe, app
-    assert "docker" not in recipe
+    up = make(project, "-n", "up")
+    assert "docker compose --profile full up" in up
+    assert make(project, "-n", "start") == up
     help_lines = make(project, "help").splitlines()
     assert (
-        "start\tBuild every app for production, then start them (no Docker)"
+        "start\tSame as make up: build the images and run the whole stack in Docker"
         in help_lines
     )
 
 
-def test_start_refuses_without_apps(render):
-    project = render(answers_set="full")
-    result = run(
-        [
-            "make",
-            "--no-print-directory",
-            "start",
-            "START_TARGETS=",
-            "START_BUILD_TARGETS=",
-        ],
-        cwd=project,
-        env={k: v for k, v in os.environ.items() if k not in OUTER_MAKE_VARS},
-    )
-    assert result.returncode != 0
-    assert (
-        "make start: this project has no api, web or worker app to start"
-        in result.stderr
-    )
+@pytest.mark.parametrize("answers_set", ["full", "web-only"])
+def test_claude_md_says_start_runs_in_docker(render, answers_set):
+    text = (render(answers_set=answers_set) / "CLAUDE.md").read_text()
+    (start,) = [line for line in text.splitlines() if line.startswith("- `make start`")]
+    assert "the same as `make up`" in start and "Docker" in start
 
 
 def test_verify_workflow_runs_make_ci_on_a_docker_runner(render):
@@ -234,27 +200,3 @@ def test_verify_workflow_runs_make_ci_on_a_docker_runner(render):
     # Hosted ubuntu runners ship Docker, so CI=true never meets the skip in check-workflows.
     assert job["runs-on"].startswith("ubuntu-")
     assert any(step.get("run") == "make ci" for step in job["steps"])
-
-
-def test_start_web_runs_the_standalone_server_with_its_static_files(render):
-    mk = (render(answers_set="web-only") / "make/web.mk").read_text()
-    recipe = mk[mk.index("start-web:") :]
-    assert "node server.js" in recipe and "next start" not in recipe
-    assert "ln -sfn ../../../../static $(WEB_STANDALONE)/.next/static" in recipe
-    assert "ln -sfn ../../../../.sourcemaps $(WEB_STANDALONE)/.sourcemaps" in recipe
-    assert "HOSTNAME=127.0.0.1" in recipe
-
-
-@pytest.mark.parametrize(
-    ("answers_set", "with_database"), [("web-only", False), ("full", True)]
-)
-def test_claude_md_mentions_postgres_for_start_only_with_a_database(
-    render, answers_set, with_database
-):
-    text = (render(answers_set=answers_set) / "CLAUDE.md").read_text()
-    start = next(
-        line for line in text.splitlines() if line.startswith("- `make start`")
-    )
-    assert ("need Postgres already running and migrated" in start) == with_database
-    assert ("Postgres" in start) == with_database
-    assert start.endswith(".")

@@ -338,7 +338,7 @@ def test_web_make_targets(render):
     project = render(answers_set="web-only")
     mk = (project / "make/web.mk").read_text()
     assert mk.startswith("# managed by project-template: change it upstream")
-    assert re.search(r"^\.PHONY: web-dev web-build start-web e2e$", mk, re.MULTILINE)
+    assert re.search(r"^\.PHONY: web-dev web-build e2e$", mk, re.MULTILINE)
     help_text = make(project, "help").stdout
     for target in ("dev", "web-dev", "web-build"):
         assert f"{target}\t" in help_text, target
