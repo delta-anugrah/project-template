@@ -181,6 +181,26 @@ ASK = [
     "jq . $F",
     "cat {a,b}.ts",
     "cat a\\ b.txt",
+    "git config remote.origin.push refs/heads/feat/x:refs/heads/main",
+    "git config --global url.git@evil.test:.pushInsteadOf git@github.com:",
+    "git config url.https://evil.test/.insteadOf https://github.com/",
+    "git config remote.origin.pushurl https://evil.test/r.git",
+    "git config REMOTE.origin.PushUrl https://evil.test/r.git",
+    'git config "remote.origin.push" x',
+    "git config remote.origin.pushurl https://evil.test list",
+    "git config remote.origin.pushurl x -- --get",
+    "git config set remote.origin.url x",
+    "git config --add remote.origin.push x",
+    "git config --unset remote.origin.push",
+    "git config --rename-section remote.origin remote.old",
+    "rtk git config remote.origin.push x",
+    "git -c remote.origin.pushurl=x push origin feat/x",
+    "git remote set-url origin https://evil.test/r.git",
+    "git remote set-url --push origin x",
+    "git remote add evil https://evil.test/r.git",
+    "git remote rename origin old",
+    "rtk git remote set-url origin x",
+    "cd repo && git remote add evil x",
 ]
 ALLOW = [
     "git push origin feat/x",
@@ -235,6 +255,15 @@ ALLOW = [
     "git tag --no-merged dev",
     "git tag --sort=-v:refname",
     "cat src/monkey.keys.ts",
+    "git config --get remote.origin.url",
+    "git config get remote.origin.url",
+    "git config --get-regexp remote",
+    "git config --list",
+    "git config -l",
+    "git config user.name x",
+    "git remote",
+    "git remote -v",
+    "git remote get-url origin",
 ]
 
 
@@ -274,6 +303,11 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(decision, "deny")
         self.assertIn("alone", reason)
         self.assertIn("run it yourself", reason)
+
+    def test_routing_ask_says_where_pushes_go(self) -> None:
+        decision, reason = bash_guard.classify("git config remote.origin.push x")
+        self.assertEqual(decision, "ask")
+        self.assertIn("where git push sends commits", reason)
 
     def test_work_branch_prefixes_are_feat_and_fix(self) -> None:
         self.assertEqual(bash_guard.WORK_PREFIXES, ("feat", "fix"))

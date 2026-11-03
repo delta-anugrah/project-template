@@ -72,6 +72,14 @@ PUSH_BRACE = START + GIT + r"push" + WORD_END + SEG + r"\$\{"
 PUSH_VARIABLE = START + GIT + r"push" + WORD_END + SEG + r"\$"
 PUSH_SUBSTITUTION_DENY = "a push whose arguments hold $(...), backticks or ${...} can reach any branch; run it yourself."
 PUSH_VARIABLE_ASK = "a push whose arguments hold a variable can reach any branch; confirm it."
+# Push routing (remote URLs, push refspecs, insteadOf) decides where an allowed work-branch push really lands.
+ROUTING_KEY = r"(?i:(?<![\w-])(?:remote|url)\.)"
+# A read is a --get/--list option or a get/list subcommand; after a bare -- those words are values, so it counts as a write.
+CONFIG_READ = (
+    r"(?!" + SEG + r"\s--(?:\s|$))"
+    r"(?:" + SEG + r"\s(?:--get(?:-all|-regexp|-urlmatch)?|-l|--list)(?![\w-])|(?:\s+-\S+)*\s+(?:get|list)(?![\w-]))"
+)
+ROUTING_ASK = "this changes where git push sends commits (remote URL, push refspec or insteadOf); confirm it."
 RM_TARGET = r"(?:/\*?|~/?\*?|\.{1,2}/?\*?|\*|\$\{?HOME\}?/?\*?)"
 
 RULES: list[tuple[str, str, str]] = [
@@ -122,6 +130,9 @@ RULES: list[tuple[str, str, str]] = [
         GIT + r"push" + WORD_END + r"(?!" + WORK_PUSH + r")",
         "git push publishes commits; only `git push origin feat/<name>` and `fix/<name>` run without a question.",
     ),
+    ("ask", GIT + r"config" + WORD_END + r"(?!" + CONFIG_READ + r")" + SEG + r"\s" + ROUTING_KEY, ROUTING_ASK),
+    ("ask", r"git\s+" + SEG + r"(?:-c\s+|--config-env[=\s])" + ROUTING_KEY, ROUTING_ASK),
+    ("ask", GIT + r"remote" + WORD_END + r"(?:\s+-\S+)*\s+(?:set-url|add|rename)" + WORD_END, ROUTING_ASK),
     ("ask", GIT + r"tag\s+(?!(?:-l|--list|-n\d*|--contains|--points-at|--merged|--no-merged|--sort)(?![\w-]))\S", "git tag creates or deletes a release tag."),
     ("ask", r"gh\s+pr\s+merge\b", "merging a PR changes a shared branch."),
     ("ask", r"gh\s+release\s+(?:create|delete|edit|upload)\b", "gh release changes a published release."),

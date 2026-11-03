@@ -82,6 +82,24 @@ def test_settings_allows_work_branch_pushes_and_asks_for_the_rest(render):
     assert set(force) <= set(s["permissions"]["deny"])
 
 
+def test_settings_asks_before_push_routing_changes(render):
+    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
+    ask, allow = s["permissions"]["ask"], s["permissions"]["allow"]
+    for form in ("git", "rtk git"):
+        for rule in (
+            "config remote.*",
+            "config url.*",
+            "config *remote.*",
+            "config *url.*",
+            "remote add *",
+            "remote rename *",
+            "remote set-url *",
+        ):
+            assert f"Bash({form} {rule})" in ask
+    assert "Bash(git -c *)" in ask
+    assert not any("git config" in r or "git remote" in r for r in allow)
+
+
 def test_settings_deny_keeps_env_example_readable(render):
     s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
     assert not any(r.endswith(".env.*)") for r in s["permissions"]["deny"])
