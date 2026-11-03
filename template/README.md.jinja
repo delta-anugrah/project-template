@@ -16,7 +16,7 @@ Every env var is listed in `.env.example` with a safe placeholder. Config is rea
 
 Run `make configure` to change your answers later, for example when you know the domains and the deploy server, or to add a component (web, api, worker): it then runs `pnpm install` so the pnpm lockfile picks up the new dependencies; review that diff and commit both.
 
-Run `make start` to try the production builds on your machine without Docker: it builds {% for t in ['api', 'web', 'worker'] if t in components %}the {{ t }}{% if not loop.last %}, {% endif %}{% endfor %}, then starts {% if (['api', 'web', 'worker'] | select('in', components) | list | length) > 1 %}them together{% else %}it{% endif %} (`pnpm start` in each app){% if database == 'postgres' %}. Postgres must already run and be migrated (`make db-up`, `make db-migrate`); `make start` does not start it{% endif %}. `make format` writes the formatting and `make check-format` only checks it (`make fmt` and `make fmt-check` are the old names, kept for one version).
+Run `make start` to try the production builds on your machine without Docker: it builds {% for t in ['api', 'web', 'worker'] if t in components %}the {{ t }}{% if not loop.last %}, {% endif %}{% endfor %}, then starts {% if (['api', 'web', 'worker'] | select('in', components) | list | length) > 1 %}them together{% else %}it{% endif %} (the compiled output of each app){% if database == 'postgres' %}. Postgres must already run and be migrated (`make db-up`, `make db-migrate`); `make start` does not start it{% endif %}. `make format` writes the formatting and `make check-format` only checks it (`make fmt` and `make fmt-check` are the old names, kept for one version).
 
 ## Docker images
 

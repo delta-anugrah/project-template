@@ -32,7 +32,7 @@
 {%- if 'api' in components or 'web' in components %}
 - `make dev`: start {% if 'api' in components and 'web' in components %}the api and the web app{% elif 'api' in components %}the api{% else %}the web app{% endif %} in watch mode at once.
 {%- endif %}
-- `make start`: build every app for production ({% for t in ['api', 'web', 'worker'] if t in components %}`{{ t }}`{% if not loop.last %}, {% endif %}{% endfor %}), then start them together without Docker; the api and the worker need Postgres already running and migrated (`make start` does not start it).
+- `make start`: build every app for production ({% for t in ['api', 'web', 'worker'] if t in components %}`{{ t }}`{% if not loop.last %}, {% endif %}{% endfor %}), then start them together without Docker{% if database == 'postgres' %}; the api and the worker need Postgres already running and migrated (`make start` does not start it){% endif %}.
 {%- if 'api' in components %}
 - `make api-dev`: the local Postgres plus the api in watch mode (see `docs/api.md`).
 - `make api-docs`: regenerate `packages/contracts/openapi.json`, the Postman collection and `packages/contracts/src/api-types.gen.ts` after a route or schema change; `make check-api-docs` (part of `make check`) fails when they are stale.

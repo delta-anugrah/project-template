@@ -172,7 +172,10 @@ def test_lint_workflows_alias_prints_rename(render, tmp_path):
 
 START_COMMANDS = {
     "api": ("pnpm exec tsc -b apps/api", "pnpm --dir apps/api run start"),
-    "web": ("pnpm --dir apps/web run build", "pnpm --dir apps/web run start"),
+    "web": (
+        "pnpm --dir apps/web run build",
+        "cd apps/web/.next/standalone/apps/web && PORT=",
+    ),
     "worker": ("pnpm exec tsc -b apps/worker", "pnpm --dir apps/worker run start"),
 }
 
@@ -231,3 +234,27 @@ def test_verify_workflow_runs_make_ci_on_a_docker_runner(render):
     # Hosted ubuntu runners ship Docker, so CI=true never meets the skip in check-workflows.
     assert job["runs-on"].startswith("ubuntu-")
     assert any(step.get("run") == "make ci" for step in job["steps"])
+
+
+def test_start_web_runs_the_standalone_server_with_its_static_files(render):
+    mk = (render(answers_set="web-only") / "make/web.mk").read_text()
+    recipe = mk[mk.index("start-web:") :]
+    assert "node server.js" in recipe and "next start" not in recipe
+    assert "ln -sfn ../../../../static $(WEB_STANDALONE)/.next/static" in recipe
+    assert "ln -sfn ../../../../.sourcemaps $(WEB_STANDALONE)/.sourcemaps" in recipe
+    assert "HOSTNAME=127.0.0.1" in recipe
+
+
+@pytest.mark.parametrize(
+    ("answers_set", "with_database"), [("web-only", False), ("full", True)]
+)
+def test_claude_md_mentions_postgres_for_start_only_with_a_database(
+    render, answers_set, with_database
+):
+    text = (render(answers_set=answers_set) / "CLAUDE.md").read_text()
+    start = next(
+        line for line in text.splitlines() if line.startswith("- `make start`")
+    )
+    assert ("need Postgres already running and migrated" in start) == with_database
+    assert ("Postgres" in start) == with_database
+    assert start.endswith(".")
