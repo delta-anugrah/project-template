@@ -15,9 +15,11 @@
 - `make setup`: install dependencies.
 - `make check`: the gate. Run it before saying a task is done.
 - `make ci`: what CI runs (needs Docker).
+- `make check-workflows`: workflow policy, then actionlint and zizmor in Docker; without Docker the linters are skipped with a notice, and in CI (`CI=true`) that fails (`make lint-workflows` is the old name, kept for one version).
 - `make audit`: osv-scanner on the pnpm lockfile; fails on a high or critical vulnerability that has a fix and on a license off the allowlist (needs Docker and network). Exceptions go in `osv-scanner.toml` with a reason.
 - `make check-grype-ignores`: check every `.grype.yaml` ignore has `reason: "expires=YYYY-MM-DD; owner=@handle; why=<text>"` and has not expired (UTC); part of `make check`. Fix the image first; an ignore needs the owner's approval.
 - `make secrets-scan RANGE=<a>..<b>`: gitleaks over the commits in the range; CI runs it on every PR and push.
+- `make format`, `make check-format`: write the Prettier formatting, or only check it (`make check` runs the check; `make fmt` and `make fmt-check` still work for one version and print a rename notice).
 - `make test`: unit tests{% if database != 'postgres' %}, with the coverage gate (80% lines, 75% branches for `packages/core/src`){% endif %}.
 - `make ai-lint`: check the Claude files (agents, skills, hooks, settings).
 - `make check-env-example`: check `.env.example` lists exactly the config keys.
@@ -30,6 +32,7 @@
 {%- if 'api' in components or 'web' in components %}
 - `make dev`: start {% if 'api' in components and 'web' in components %}the api and the web app{% elif 'api' in components %}the api{% else %}the web app{% endif %} in watch mode at once.
 {%- endif %}
+- `make start`: build every app for production ({% for t in ['api', 'web', 'worker'] if t in components %}`{{ t }}`{% if not loop.last %}, {% endif %}{% endfor %}), then start them together without Docker; the api and the worker need Postgres already running and migrated (`make start` does not start it).
 {%- if 'api' in components %}
 - `make api-dev`: the local Postgres plus the api in watch mode (see `docs/api.md`).
 - `make api-docs`: regenerate `packages/contracts/openapi.json`, the Postman collection and `packages/contracts/src/api-types.gen.ts` after a route or schema change; `make check-api-docs` (part of `make check`) fails when they are stale.

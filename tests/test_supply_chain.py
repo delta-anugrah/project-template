@@ -229,7 +229,7 @@ def test_check_renovate_runs_the_pinned_strict_validator(render):
     assert "docker run --rm" in recipe and ":/repo" in recipe
 
 
-def test_ci_runs_check_renovate_next_to_lint_workflows(render):
+def test_ci_runs_check_renovate_and_audit_after_check(render):
     project = render(answers_set="full")
     ci = next(
         line
@@ -239,7 +239,6 @@ def test_ci_runs_check_renovate_next_to_lint_workflows(render):
     assert ci.split("##")[0].split() == [
         "ci:",
         "check",
-        "lint-workflows",
         "check-renovate",
         "audit",
     ]

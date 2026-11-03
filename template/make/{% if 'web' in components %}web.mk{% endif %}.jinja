@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: web-dev web-build e2e
+.PHONY: web-dev web-build start-web e2e
 
 # The one source of the web app's dev port; next dev and next start read PORT.
 WEB_PORT ?= 3001
@@ -15,6 +15,8 @@ export NEXT_PUBLIC_API_URL ?= http://localhost:3000
 {%- endif %}
 
 DEV_TARGETS += web-dev
+START_BUILD_TARGETS += web-build
+START_TARGETS += start-web
 
 # The error reporter's logger needs APP_ENV; a value in the shell wins.
 web-dev: ## Start the web app in watch mode on WEB_PORT
@@ -23,6 +25,10 @@ web-dev: ## Start the web app in watch mode on WEB_PORT
 # The web app's build script builds packages/core first (Next bundles its dist), then moves the source maps.
 web-build: ## Build the web app for production (next build), then move its source maps out of the served folder
 	pnpm --dir apps/web run build
+
+# next start serves the build web-build made; APP_ENV as in web-dev.
+start-web: ## Run the built web app (make web-build first) on WEB_PORT
+	PORT=$(WEB_PORT) APP_ENV="$${APP_ENV:-local}" pnpm --dir apps/web run start
 
 check: web-build
 {%- if 'api' in components %}

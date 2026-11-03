@@ -37,6 +37,7 @@ class AllowedTest(unittest.TestCase):
             "gh api -X GET /repos/o/r/pulls",
             "make check test",
             "make check-env-example",
+            "make check-format check-workflows",
             "uniq -c a",
             "pnpm exec tsc --noEmit",
             "pnpm exec playwright test",

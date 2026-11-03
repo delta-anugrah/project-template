@@ -27,7 +27,7 @@
       "Bash(make test)",
       "Bash(make lint)",
       "Bash(make typecheck)",
-      "Bash(make fmt)",
+      "Bash(make format)",
       "Bash(make ai-lint)",
       "Bash(make test-hooks)",
       "Bash(make doctor)",
