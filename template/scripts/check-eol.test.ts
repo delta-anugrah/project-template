@@ -81,6 +81,15 @@ describe("readCycles", () => {
     ]);
   });
 
+  it("reads the postgres major from a tag with a variant suffix", () => {
+    for (const image of ["postgres:18-trixie", "postgres:18.6-alpine", "postgres:18@sha256:abc"]) {
+      const compose = `services:\n  postgres:\n    image: ${image}\n`;
+      expect(readCycles({ nvmrc: "", compose, dockerfile: "" })).toEqual([
+        { name: "postgresql", cycle: "18" },
+      ]);
+    }
+  });
+
   it("skips a product its file does not mention", () => {
     expect(readCycles({ nvmrc: "v26.12.1", compose: "services: {}\n", dockerfile: "" })).toEqual([
       { name: "nodejs", cycle: "26" },

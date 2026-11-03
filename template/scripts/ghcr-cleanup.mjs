@@ -76,7 +76,7 @@ function main(repository, target, apply) {
   } catch (error) {
     if (!messageOf(error).includes("HTTP 404")) throw error;
     process.stdout.write(
-      `::notice::${repo}/${target} has no package yet, so there is nothing to clean\n`,
+      `::warning::${repo}/${target}: the package is missing or the token cannot see it. Check the package's Actions access and its link to this repository\n`,
     );
     return 0;
   }

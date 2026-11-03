@@ -20,9 +20,9 @@ Today the flow ends at an image in GHCR. Deploy comes in phase 2, so everything 
 - CVE fixes: immediately. Renovate raises a pull request labelled `security` the moment an advisory has a fix, outside its weekly schedule and without the 3-day hold.
 - Dependency updates: weekly, on Monday before 9am (Asia/Jakarta). Minor and patch updates are grouped per manager and held for 3 days after release.
 - Major updates: monthly. A major waits for approval on the Renovate Dependency Dashboard, so look at the dashboard once a month.
-- End of life: monthly. `.github/workflows/eol.yml` checks Node.js, PostgreSQL and the Debian base on the 1st and opens one issue labelled `eol` per product that is past end of life or within 90 days of it.
+- End of life: monthly. `.github/workflows/eol.yml` checks Node.js, PostgreSQL and the Debian base on the 1st and opens one issue labelled `eol` per product that is past end of life or within 90 days of it. If you close an issue while the product is still inside that window, the workflow opens a new issue next month.
 - Scan of the deployed images: daily, arrives with deploy (phase 2).
-- Old images: weekly. `.github/workflows/ghcr-cleanup.yml` keeps every `v*` image and the newest 20 `sha-*` images per target. It only prints what it would delete until you set the repository variable `GHCR_CLEANUP_APPLY` to `true`.
+- Old images: weekly. `.github/workflows/ghcr-cleanup.yml` keeps every `v*` image and the newest 20 `sha-*` images per target. It only prints what it would delete until you set the repository variable `GHCR_CLEANUP_APPLY` to `true`. It never deletes untagged versions, which are the attestation and platform children of an image, so they can pile up.
 
 ## SLA
 

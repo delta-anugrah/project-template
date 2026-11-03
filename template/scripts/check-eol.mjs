@@ -17,7 +17,7 @@ const FETCH_TIMEOUT_MS = 20_000;
 const DEFAULT_API = "https://endoflife.date/api";
 const UNKNOWN_DATE = "unknown";
 const NODE_MAJOR = /^v?(?<major>\d+)\./;
-const POSTGRES_IMAGE = /^\s*image:\s*postgres:(?<major>\d+)[.@\s]/m;
+const POSTGRES_IMAGE = /^\s*image:\s*postgres:(?<major>\d+)[.@\s-]/m;
 const DEBIAN_BASE = /^ARG NODE_IMAGE=node:[\d.]+-(?!slim|alpine)(?<codename>[a-z]+)/m;
 
 /** @param {string} date a YYYY-MM-DD string @returns {number} the UTC midnight of that day */

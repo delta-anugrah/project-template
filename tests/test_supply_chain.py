@@ -788,7 +788,9 @@ def test_cleanup_is_dry_run_without_the_variable(render, tmp_path):
 
     done, calls = cleanup("true", missing="1")
     assert done.returncode == 0, done.stderr
-    assert "::notice::" in done.stdout
+    assert "::warning::" in done.stdout and "::notice::" not in done.stdout
+    assert "missing or the token cannot see it" in done.stdout
+    assert "Actions access" in done.stdout
     assert not [c for c in calls if "DELETE" in c]
 
 
@@ -942,6 +944,8 @@ def test_security_doc_has_spec_sections(render):
     assert "osv-scanner.toml" in section("Adding an osv-scanner exception")
     assert "[[PackageOverrides]]" in section("Adding an osv-scanner exception")
     assert "GHCR_CLEANUP_APPLY" in text
+    assert "never deletes untagged versions" in text
+    assert "opens a new issue next month" in text
 
 
 def test_security_doc_license_list_is_the_one_the_gate_uses(render):
