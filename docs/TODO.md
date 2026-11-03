@@ -69,7 +69,8 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 - [ ] osv-scanner: the dbmate license overrides apply to every version (registry-dependent); SPDX `WITH` expressions fail closed and need an override; `make audit` needs network (deps.dev); `compareVersions` treats a non-semver version (`v` prefix) as 0 and fails open (npm only, low risk); the `judgeOsv` doc comment is incomplete
 - [ ] gitleaks: the checksum comes from the same release as the binary, so it proves integrity, not authenticity (plan 5 decision 10)
 - [ ] Guards: `readonly_bash` `TARGETS` lacks `check-grype-ignores` and `audit`
-- [ ] TRUST_PROXY: no route test proves a valid value reaches `handleClientError`; `trustProxyHops` is untested for 2 or more hops; `docs/api.md` should say a value above 0 means the api must be reachable only through those proxies; `app.int.test.ts` is near the 300-line lint cap, so the next api integration test must split it
+- [ ] Guards: push routing can still be changed without a prompt through `git config include.path` or `--edit`, `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n` env vars or a direct `.git/config` edit; settings also over-ask on every `git -c` and on reads of `remote.*` config
+- [ ] TRUST_PROXY: no route test proves a valid value reaches `handleClientError`; `trustProxyHops` is untested for 2 or more hops; `app.int.test.ts` is near the 300-line lint cap, so the next api integration test must split it
 
 ## Later
 

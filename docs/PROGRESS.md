@@ -16,7 +16,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - `make lint`: pass.
 - Task 9a: `make test-integration ANSWERS=full`: 10 passed (25 min 37 s on a loaded host).
 - On 8265c62: `make test` 519 passed, 39 deselected; `make test-integration` api-only 4, free 1, full 10, web-only 5, worker-only 4, other 15 passed.
-- After the final fix wave: `make test` 521 passed, 6 failed, 39 deselected (a doc-link hit and a missing header, both fixed); the 6 then passed on a rerun of those tests.
+- After the final fix wave (1ad5124): `make test` 527 passed, 39 deselected.
 - Not run: template CI e2e (Playwright) and the real-GitHub checks (GHCR push, a Renovate run); they need template CI or the plan 7 sandbox.
 
 **3. Needed from dev**
