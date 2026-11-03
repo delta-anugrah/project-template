@@ -11,7 +11,7 @@ from conftest import ROOT, make, run
 
 HEADER = "# managed by project-template: change it upstream"
 IMAGE_PIN = re.compile(
-    r"^RENOVATE = renovate/renovate:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$"
+    r"^RENOVATE = ghcr\.io/renovatebot/renovate:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$"
 )
 OSV_PIN = re.compile(
     r"^OSV_SCANNER = ghcr\.io/google/osv-scanner:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$"
@@ -96,40 +96,85 @@ def test_renovate_never_automerges_action_digests(render):
     assert automerging == []
 
 
-def js_search(pattern, text):
-    """Renovate runs JavaScript regexes; Python spells a named group (?P<name>...)."""
-    return re.search(re.sub(r"\(\?<(?![=!])", "(?P<", pattern), text, re.MULTILINE)
+# Renovate compiles each matchString with the "g" flag only, so ^ and $ anchor to the whole file.
+JS_MATCH_ALL = """
+const { pattern, text } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const found = [...text.matchAll(new RegExp(pattern, "g"))].map((m) => m.groups);
+process.stdout.write(JSON.stringify(found));
+"""
+PINNED_IMAGE = re.compile(
+    r"^[A-Z][A-Z0-9_]* = ([^\s:@]+):([^\s@]+)@(sha256:[a-f0-9]{64})$", re.MULTILINE
+)
+
+
+def js_match_all(pattern, text):
+    """Every match of a Renovate matchString over a whole file, run by node as Renovate does."""
+    result = run(
+        ["node", "-e", JS_MATCH_ALL],
+        stdin=json.dumps({"pattern": pattern, "text": text}),
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
 
 
 def covers(manager, path):
     return any(re.search(p[1:-1], path) for p in manager["managerFilePatterns"])
 
 
-def test_renovate_custom_managers_read_make_images_and_pnpm(render):
+def make_files(project):
+    return [project / "Makefile", *sorted((project / "make").glob("*.mk"))]
+
+
+def test_renovate_custom_managers_target_the_right_files(render):
     managers = renovate_config(render(answers_set="full"))["customManagers"]
     assert all(m["customType"] == "regex" for m in managers)
     (image,) = [m for m in managers if covers(m, "Makefile")]
-    assert covers(image, "Makefile") and covers(image, "make/docker.mk")
+    assert covers(image, "make/docker.mk")
     assert not covers(image, "Dockerfile") and not covers(image, "docs/make/notes.md")
-    digest = "sha256:" + "a1" * 32
-    line = f"ZIZMOR = ghcr.io/zizmorcore/zizmor:1.31.1@{digest}"
-    (pattern,) = image["matchStrings"]
-    found = js_search(pattern, line)
-    assert found["depName"] == "ghcr.io/zizmorcore/zizmor"
-    assert found["currentValue"] == "1.31.1"
-    assert found["currentDigest"] == digest
-    assert not js_search(pattern, "IMAGE_PREFIX = demo-shop")
     (pnpm,) = [m for m in managers if m["datasourceTemplate"] == "npm"]
     assert covers(pnpm, "Dockerfile") and not covers(pnpm, "Makefile")
-    (pattern,) = pnpm["matchStrings"]
-    found = js_search(pattern, "ARG PNPM_VERSION=12.15.0")
-    assert found["currentValue"] == "12.15.0"
     assert pnpm["depNameTemplate"] == "pnpm"
+
+
+@pytest.mark.parametrize("answers_set", ["full", "api-only", "web-only", "worker-only"])
+def test_renovate_reads_every_image_pin_in_the_make_files(render, answers_set):
+    project = render(answers_set=answers_set)
+    managers = renovate_config(project)["customManagers"]
+    (image,) = [m for m in managers if covers(m, "Makefile")]
+    (pattern,) = image["matchStrings"]
+    for path in make_files(project):
+        text = path.read_text()
+        expected = [
+            {"depName": d, "currentValue": v, "currentDigest": h}
+            for d, v, h in PINNED_IMAGE.findall(text)
+        ]
+        assert js_match_all(pattern, text) == expected, path.name
+    pins = "".join(p.read_text() for p in make_files(project))
+    assert len(PINNED_IMAGE.findall(pins)) >= 5
+    assert not js_match_all(pattern, "IMAGE_PREFIX = demo-shop\n")
+
+
+def test_renovate_reads_the_dockerfile_pnpm_pin(render):
+    project = render(answers_set="full")
+    managers = renovate_config(project)["customManagers"]
+    (pnpm,) = [m for m in managers if m["datasourceTemplate"] == "npm"]
+    (pattern,) = pnpm["matchStrings"]
+    version = json.loads((project / "package.json").read_text())["packageManager"]
+    found = js_match_all(pattern, (project / "Dockerfile").read_text())
+    assert found == [{"currentValue": version.split("@")[1]}]
+
+
+def test_renovate_reads_the_workflow_version_from_the_same_registry_as_make(render):
+    project = render(answers_set="full")
+    managers = renovate_config(project)["customManagers"]
     (renovate,) = [m for m in managers if covers(m, ".github/workflows/renovate.yml")]
     (pattern,) = renovate["matchStrings"]
-    found = js_search(pattern, "          renovate-version: 44.169.0")
-    assert found["currentValue"] == "44.169.0"
-    assert renovate["depNameTemplate"] == "ghcr.io/renovatebot/renovate"
+    text = (project / ".github/workflows/renovate.yml").read_text()
+    (found,) = js_match_all(pattern, text)
+    pins = PINNED_IMAGE.findall((project / "make/supply-chain.mk").read_text())
+    (make_pin,) = [pin for pin in pins if pin[0].endswith("/renovate")]
+    assert renovate["depNameTemplate"] == make_pin[0]
+    assert found["currentValue"] == make_pin[1]
 
 
 def test_pnpm_policy_keys(render):

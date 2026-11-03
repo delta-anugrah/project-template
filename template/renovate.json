@@ -20,7 +20,7 @@
       "description": "Docker images pinned as NAME = image:tag@sha256:... in the Makefile and make/*.mk",
       "managerFilePatterns": ["/(^|/)Makefile$/", "/(^|/)make/[^/]+\\.mk$/"],
       "matchStrings": [
-        "^[A-Z][A-Z0-9_]* = (?<depName>[^\\s:@]+):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})$"
+        "(?:^|\\n)[A-Z][A-Z0-9_]* = (?<depName>[^\\s:@]+):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
     },
@@ -28,7 +28,7 @@
       "customType": "regex",
       "description": "The pnpm version the Dockerfile installs",
       "managerFilePatterns": ["/(^|/)Dockerfile$/"],
-      "matchStrings": ["^ARG PNPM_VERSION=(?<currentValue>\\S+)$"],
+      "matchStrings": ["(?:^|\\n)ARG PNPM_VERSION=(?<currentValue>\\S+)"],
       "depNameTemplate": "pnpm",
       "datasourceTemplate": "npm"
     },
