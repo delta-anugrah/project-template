@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.5.0 (unreleased)
+
+- Docker: one multi-target `Dockerfile` (`api`, `web`, `worker`, `migrator`) on a digest-pinned `node:26.12.1-trixie-slim`, an allowlist `.dockerignore`, non-root images without npm, pnpm or yarn, a `HEALTHCHECK` per app (`GET /health` for web and api, a heartbeat file younger than 30 s for the worker; the migrator has none) and OCI labels. The web image runs Next's standalone server and keeps its source maps private; the migrator runs dbmate, then `scripts/boss-migrate.mjs` with a worker.
+- `make build`, `make up` (the `full` compose profile, ports on 127.0.0.1), `make down`, `make smoke` (non-root, no package manager, no repo-only files, healthy in 60 s, right release) and `make scan` / `make scan-image IMAGE=` (Grype; fixable high or critical findings fail) in `make/docker.mk`. `compose.yml` now renders in every answer set.
+- `make start`: a production build of every app, then every app runs without Docker (web on its standalone server, on 127.0.0.1).
+- Supply chain in `make/supply-chain.mk`: `make audit` (osv-scanner over the lockfile, with a license allowlist that blocks GPL and AGPL, exceptions in `osv-scanner.toml`), `make secrets-scan RANGE=` (gitleaks), `make check-renovate` and `make check-grype-ignores` (every `.grype.yaml` ignore needs `expires=YYYY-MM-DD; owner=@handle; why=…` and fails once expired).
+- `make ci` is now `check`, `check-renovate` and `audit` (plus `db-check` and `coverage` with a database), so it needs Docker and network. `_verify.yml` runs the gitleaks secrets scan over the commit range before `make ci`.
+- Self-hosted Renovate: `renovate.json` (weekly, 3-day hold, security updates at once, majors behind the dashboard) and `.github/workflows/renovate.yml` with a GitHub App token. pnpm holds back fresh packages with `minimumReleaseAge: 4320` (3 days) and allows build scripts explicitly.
+- Workflows: `_image.yml` builds the images into GHCR as `sha-<40>` with an SBOM and max provenance, scans every pushed digest with Grype and outputs the digests (manual dispatch or a caller only; a push to `dev` builds nothing); `eol.yml` opens an issue per product near end of life; `ghcr-cleanup.yml` keeps `v*` and the newest 20 `sha-*` images (dry run until `GHCR_CLEANUP_APPLY` is `true`).
+- `docs/security.md`: the update flow, intervals, fix deadlines (critical 48h, high 7d, medium 30d), expiring ignores, osv-scanner exceptions and the license allowlist.
+- New env keys: `TRUST_PROXY` (default 0, with api or web: the number of reverse proxies; 0 ignores `X-Forwarded-For`, so all clients share one rate-limit bucket) and `LISTEN_HOST` (with api). The api binds 127.0.0.1 when `APP_ENV` is `local` or `test`, 0.0.0.0 otherwise. Web gets `GET /health` and `output: "standalone"`.
+- Renamed make targets: `fmt` is `format`, `fmt-check` is `check-format`, and `lint-workflows` is merged into `check-workflows` (actionlint and zizmor run when Docker is reachable; without Docker a notice locally, a failure when `CI=true`).
+- Template CI builds and smokes the images in the integration job, so its timeout is now 60 minutes.
+- (9c) Secret masking in the Claude layer
+
+Upgrade notes:
+
+- Use `make format`, `make check-format` and `make check-workflows`. `make fmt`, `make fmt-check` and `make lint-workflows` still work for this version and print "use the new name"; they go away in the next one.
+- `make ci` now runs `make check-renovate` and `make audit`, which need Docker and network. A dependency with a license off the allowlist fails `make audit`: add a reasoned `[[PackageOverrides]]` entry to `osv-scanner.toml` after checking the real license.
+- Set the repository secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY` for a Renovate GitHub App; without them `renovate.yml` skips with a notice and no Renovate pull request appears.
+- New env keys `TRUST_PROXY` and `LISTEN_HOST` in `.env.example`. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies, or every client shares one rate-limit bucket.
+- `pnpm install` refuses packages younger than 3 days (`minimumReleaseAge: 4320`); a project's own scope is exempt.
+- `compose.yml` now renders in every answer set. A web-only project that has its own `compose.yml` gets a conflict on `copier update`: merge your services into the template's file.
+- `.grype.yaml` and `osv-scanner.toml` are created once and never overwritten afterwards; they hold your ignores.
+
 ## v0.4.0 (2026-11-02)
 
 - `apps/worker` (with `worker`, needs postgres): pg-boss 12.38.0 jobs with `defineJob`, retries with backoff, dead letters stored in the dbmate table `dead_letter_jobs`, graceful shutdown, and the outbox relay that turns `enqueueOutbox` events into jobs (`FOR UPDATE SKIP LOCKED`, one job per event ID, the request ID restored while a job runs). The migrator installs the pg-boss schema with `scripts/boss-migrate.mjs`, and the app runs pg-boss with `migrate: false` and row access only.

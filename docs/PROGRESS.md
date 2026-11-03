@@ -2,6 +2,33 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-11-03 · template · Plan 5 done: Docker and supply chain, release prep for v0.5.0 (no PR yet)
+
+**1. Result**
+- Plan 5 tasks 1 to 9 are on `feat/plan-5-docker-supply-chain`: the multi-target `Dockerfile`, `make build/up/down/smoke/scan/start`, `TRUST_PROXY` and `LISTEN_HOST`, web `/health` and the worker heartbeat, Renovate, the pnpm release-age policy, osv-scanner with the license allowlist, gitleaks in CI, the Grype gate with expiring ignores, `_image.yml`, `eol.yml`, `ghcr-cleanup.yml` and `docs/security.md`.
+- Renames with one-version aliases: `format`, `check-format`, and `check-workflows` absorbing `lint-workflows`.
+- Docs: `CHANGELOG.md` (v0.5.0 with upgrade notes), the spec (sections 5, 8, 9, 10, 11, 12, 13, 15, 16, 17 and a rewritten 18), the roadmap (plans 6 to 9, "Notes carried forward from plan 5", "Later"), `README.md`, `CLAUDE.md`, `docs/TODO.md`, and the template's README, CONTRIBUTING, security, DOCS-MAP, CODING-STANDARD, `db/README.md`, `.claude/settings.json`, the `ci-cd` rule and the `verify` skill.
+- Template CI integration timeout raised from 30 to 60 minutes for the image builds.
+
+**2. Tests**
+- `make lint`: pass.
+- Task 9a: `make test-integration ANSWERS=full`: 10 passed (25 min 37 s on a loaded host).
+- Task 9b: the render tests for the touched docs pass (see the task report); full `make test` and every integration set: run by the controller before the PR.
+
+**3. Needed from dev**
+- [ ] Approve pushing the branch, the PR (assignee `marcoabelz`, reviewer `supportusahaai`), the squash merge and the `v0.5.0` tag.
+
+**4. Next**
+- Push, PR, merge, tag `v0.5.0`.
+- Plan 6: Release to GHCR (phase 1).
+
+**Decisions**
+- Owner (2026-11-03): phase 1 ends at an image in GHCR built through GitHub Actions; everything that touches a server is phase 2. Written into spec section 18 and the roadmap.
+- Owner (2026-11-03): `make promote-staging` becomes `make deploy-staging` and `make release V=` becomes `make deploy-production` (suggests the next semver, `V=` optional). Both arrive in plan 6 and stop after the GHCR image, tag and GitHub Release in phase 1.
+- Owner (2026-11-03): `make start`; `fmt`/`fmt-check` renamed to `format`/`check-format`; `lint-workflows` merged into `check-workflows`; old names kept as aliases for one version.
+- `make audit` and `make check-renovate` join `make ci`, not `make check`, so `make check` stays Docker-optional.
+- The api's `trustProxy` is a hop function, because Fastify 5 treats a plain number as trust-none.
+
 ## 2026-11-02 · template · Plan 4 done: worker, web, e2e, release prep for v0.4.0 (no PR yet)
 
 **1. Result**

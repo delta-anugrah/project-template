@@ -4,19 +4,18 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] P5 Docker and supply chain (`v0.5.0`)
+- [ ] P6 Release to GHCR (phase 1, `v0.6.0`): `make deploy-staging` and `make deploy-production` up to the GHCR image, tag and GitHub Release, release notes (git-cliff), `backmerge.yml`, `template-update.yml` and the `release` skill
 
 ## Next
 
-- [ ] P3/P5: rate limit counts per client IP with Fastify `trustProxy` off; behind a reverse proxy all clients share one bucket (needs a `TRUST_PROXY` config key); the web's `POST /client-errors` per-client limiter (30 a minute) keys on the last `X-Forwarded-For` address, which a client can set when no trusted proxy sits in front, so it needs the same key; its global cap (120 well-formed reports a minute across all clients, charged after the per-client check) is per process, and a client that spoofs the header can rotate keys and still fill it
+- [ ] P3/P5: the web's `POST /client-errors` global cap (120 well-formed reports a minute across all clients) is per process, so N web processes allow N times that; `TRUST_PROXY` (plan 5) now picks the per-client key
 - [ ] P3/P5: `bash_guard` cannot see files a command reaches without naming them: `grep -r x .` (also reads `.env`) and `find . | xargs cat`; decide whether recursive grep without `--exclude=.env*` should ask
 - [ ] P3/P5: more `bash_guard` reader gaps (`readonly_bash` denies them): a redirect before the command (`< .env cat`), `diff`, `cut`, `wc`, `paste`, `tr a b < .env`, `dd if=.env`, `git grep x -- .env`, `find -exec cat`, `mv .env n && cat n`; and `cat ".e"*` only asks (quoting hides the prefix) where `cat .e*` denies
 - [ ] P3: known limit: Claude Code's `Glob` and `Grep` may reach dotfiles through a bare `*` or a Grep over the project root (depends on the tool's hidden-file and ignore rules); `file_guard` only judges the names it is given
 - [ ] P3 (owner decision): `remove-example` leaves the template-owned `docs/CODING-STANDARD.md` and `.claude/rules/api.md` citing orders files, and `copier update` brings them back together with the skill itself and its lines in `CLAUDE.md` and `.claude/README.md`; decide an upstream fix (for example a copier answer that drops the example and its citations)
 - [ ] Unplanned enforcers marked `(planned)` in the generated `docs/CODING-STANDARD.md`: SEC-3 raw-SQL lint ban, SEC-6 webhook example and tests, DATA-3 route policy requiring `Idempotency-Key`, DATA-4 float-money lint, EFF-1 N+1 integration test; assign each to a plan (this line names no plan yet)
 - [ ] P3/P5: more `bash_guard` gaps: interpreter reads (`python3 -c 'open(".env")'`, `node -e 'readFileSync(".env")'`) and `git show HEAD:.env` / `git show :.env` are allowed
-- [ ] P5: the web Dockerfile and deploy must ship the private source-maps folder `apps/web/.sourcemaps` (never served) next to the build, build `packages/core` before `next build`, and set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`)
-- [ ] P5: the migrator image or target must run `scripts/boss-migrate.mjs` (after dbmate, as `make db-migrate` does), or the worker cannot start: it runs pg-boss with `migrate: false`
+- [ ] P8 (server deploy): the deploy config must set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`) and `TRUST_PROXY` per environment
 - [ ] P6: the web image bakes in `NEXT_PUBLIC_API_URL` at build time (`_image.yml` passes none, so the Dockerfile default `http://localhost:3000` is used), which conflicts with promoting one digest by retag from staging to production; decide per-environment API URLs at runtime or same-origin
 - [ ] P6: `_image.yml` uploads artifacts named `digest-<target>`, so a caller that invokes it twice in one run collides on the names; add a caller-unique suffix before plan 6 calls it more than once
 
@@ -26,7 +25,7 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 
 - [ ] Logger: redact paths (`*.password` and the rest) cover one level only, so `err.*.password` is effectively dead
 - [ ] Logger: `{ err: undefined }` logs `errorCode` INTERNAL; a runtime `logger.level = "debug"` is not refused in prod
-- [ ] Logger: the `FRAME` regex skips stack paths with spaces; no test runs from a sub-package cwd, and the cwd fallback without `pnpm-workspace.yaml` is undocumented (matters for the plan 5 Dockerfile)
+- [ ] Logger: the `FRAME` regex skips stack paths with spaces; no test runs from a sub-package cwd, and the cwd fallback without `pnpm-workspace.yaml` is undocumented (the images copy that file, so they resolve the repo root)
 - [ ] Config: the prod placeholder check is a substring match on every key; `check-env-example` misses duplicate keys and `export FOO=`
 - [ ] Config: an empty shell variable overrides the file value in `db-env.mjs`; the Date ban misses `globalThis.Date`; `no-restricted-syntax: off` in the test and clock overrides would also drop later bans that use that rule
 - [ ] DATA-5: `outbox.created_at` and `audit_log.created_at` default to the DB's `now()`, so the injected clock does not reach them; pass `clock.now()` or note the exception in DATA-5
@@ -51,12 +50,32 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 - [ ] API docs and CI: one blanket 20 s integration `testTimeout`; `make ci` runs the unit tests twice
 - [ ] Guards: `cat .env\.example` is over-denied
 - [ ] Ownership: `scripts/*.test.ts` fall under template-owned `scripts/**` but carry no header; add it or note the exemption in `.claude/README.md`
-- [ ] Ownership: `.template-owned` lists paths that never render in some sets: web-only and worker-only list `apps/api/**` and `make/**` paths that never render there; web-only and api-only list `apps/worker/src/runtime/**`; api-only and worker-only list `apps/web/src/platform/**`, `apps/web/scripts/**` and `e2e/fixtures.ts`; so `file_guard` asks before creating a file on those paths
+- [ ] Ownership: `.template-owned` lists paths that never render in some sets: web-only and worker-only list `apps/api/**` and `make/**` paths that never render there; web-only and api-only list `apps/worker/src/runtime/**` and `apps/worker/src/healthcheck.ts`; api-only and worker-only list `apps/web/src/platform/**`, `apps/web/src/app/health/**`, `apps/web/scripts/**` and `e2e/fixtures.ts`; so `file_guard` asks before creating a file on those paths
+
+### Plan 5 deferred minors
+
+Found in the plan 5 task reviews; none blocks a generated project today.
+
+- [ ] P6: `_image.yml` pushes an image before Grype scans it; a failed scan leaves an unscanned tag in GHCR until `ghcr-cleanup.yml` removes it (promote only from the `digests` output)
+- [ ] P6/P8: images are amd64 only, and `_image.yml` outputs the index digest
+- [ ] P7: the Grype registry auth and the digest merge in `_image.yml` need a real GitHub run (sandbox repo)
+- [ ] Owner decision: `ghcr-cleanup.yml` never deletes untagged versions (attestation and platform children), so they pile up
+- [ ] Template CI does not exercise `eol.yml` or `ghcr-cleanup.yml` beyond the render tests
+- [ ] DRY: the `NEXT_PUBLIC_API_URL` default `http://localhost:3000` is written in three places (`Dockerfile.jinja`, `web.mk`, `schema.ts.jinja`)
+- [ ] Docker: the deps-stage manifest `find` is untested on a real project tree; `.npmrc` and `patches/` do not reach the deps stage; no test asserts the absence of `chown -R`
+- [ ] Worker: the heartbeat stops first during shutdown, so it goes stale during a drain longer than 30 s (consider stopping it last); the `heartbeat.ts` mention is asserted only in the README
+- [ ] Smoke: `imageConfig` says "run make build first" for any `docker inspect` failure
+- [ ] Renovate: the Renovate action's image is pinned by tag, not digest; `actions/create-github-app-token` v3 deprecates `app-id` (rename the secret to the client id); GHCR images may lack release timestamps under `minimumReleaseAge` (watch the first real run)
+- [ ] osv-scanner: the dbmate license overrides apply to every version (registry-dependent); SPDX `WITH` expressions fail closed and need an override; `make audit` needs network (deps.dev); `compareVersions` treats a non-semver version (`v` prefix) as 0 and fails open (npm only, low risk); the `judgeOsv` doc comment is incomplete
+- [ ] gitleaks: the checksum comes from the same release as the binary, so it proves integrity, not authenticity (plan 5 decision 10)
+- [ ] Guards: `readonly_bash` `TARGETS` lacks `check-grype-ignores` and `audit`
+- [ ] TRUST_PROXY: no route test proves a valid value reaches `handleClientError`; `trustProxyHops` is untested for 2 or more hops; `docs/api.md` should say a value above 0 means the api must be reachable only through those proxies; `app.int.test.ts` is near the 300-line lint cap, so the next api integration test must split it
 
 ## Later
 
-- [ ] P6 Release and deploy (`v0.6.0`), including the `release` skill and 🚀 DEPLOY notifications to `#<project>-deploy`
+- [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`)
+- [ ] P8 Phase 2: server deploy (`deploy/`, compose policy, `infra` pinned tag, throwaway-server test, rollback, scan-deployed, restore-drill, 🚀 DEPLOY Discord notify, `make logs`, runbooks)
+- [ ] P9 Phase 2: DigitalOcean final check (`v1.0.0`)
+- [ ] Future plans in the roadmap's "Later" section: edge mode and multi-language
 - [ ] Flaky test: `flow-guard` exited with git status 128 once in a test run; capture output next time
 - [ ] Flaky test: prettier/eslint failed once in a test run and passed on rerun; capture output next time
-- [ ] P7 GitHub setup, mirror, acceptance (`v0.9.0`)
-- [ ] P8 Phase 2: DigitalOcean final check (`v1.0.0`)
