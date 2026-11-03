@@ -35,6 +35,7 @@ commitlint.config.mjs
 .gitleaks.toml
 docs/CODING-STANDARD.md
 docs/REVIEW-CHECKLIST.md
+docs/security.md
 docs/adr/0000-template.md
 CONTRIBUTING.md
 .github/pull_request_template.md

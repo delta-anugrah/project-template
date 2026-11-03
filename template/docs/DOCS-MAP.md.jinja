@@ -12,6 +12,10 @@ Maps each code area to the docs it affects (MAINT-7). A PR that touches an area 
 | `scripts/**`           | `CONTRIBUTING.md`                      |
 | `packages/core/**`     | `docs/CODING-STANDARD.md`, `README.md` |
 | `compose.yml`          | `README.md`                            |
+| `Dockerfile`           | `README.md`, `docs/security.md`        |
+| `renovate.json`        | `docs/security.md`                     |
+| `.grype.yaml`          | `docs/security.md`                     |
+| `osv-scanner.toml`     | `docs/security.md`                     |
 {%- if database == 'postgres' %}
 | `db/**`                | `db/README.md`                         |
 | `make/db.mk`           | `db/README.md`, `README.md`            |

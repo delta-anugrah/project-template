@@ -1,0 +1,67 @@
+# managed by project-template: change it upstream
+name: eol
+
+on:
+  schedule:
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: eol
+  cancel-in-progress: false
+
+jobs:
+  eol:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      # When the API is down or answers badly this step fails, so no later step runs and no issue is opened.
+      - id: findings
+        run: |
+          set -euo pipefail
+          list="$(node scripts/check-eol.mjs)"
+          echo "list=${list}" >> "$GITHUB_OUTPUT"
+      - name: Open or update one issue per product
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          FINDINGS: ${{ steps.findings.outputs.list }}
+        run: |
+          set -euo pipefail
+          if [ "$(jq 'length' <<< "$FINDINGS")" -eq 0 ]; then
+            echo "::notice::No product is within 90 days of end of life"
+            exit 0
+          fi
+          gh label create eol --description "A runtime is near or past end of life" --color B60205 --force
+          while read -r finding; do
+            name="$(jq -r '.name' <<< "$finding")"
+            cycle="$(jq -r '.cycle' <<< "$finding")"
+            eol="$(jq -r '.eol' <<< "$finding")"
+            days="$(jq -r '.daysLeft' <<< "$finding")"
+            title="EOL: ${name} ${cycle}"
+            if [ "$eol" = "unknown" ]; then
+              when="has reached end of life"
+            elif [ "$days" -lt 0 ]; then
+              when="reached end of life on ${eol}"
+            else
+              when="reaches end of life on ${eol} (${days} days left)"
+            fi
+            body="${name} ${cycle} ${when}. Move to a supported cycle: https://endoflife.date/${name}. See docs/security.md for the update cadence."
+            number="$(gh issue list --state open --label eol --limit 100 --json number,title | jq -r --arg title "$title" 'map(select(.title == $title)) | .[0].number // empty')"
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --body "$body"
+            else
+              gh issue create --title "$title" --body "$body" --label eol
+            fi
+          done <<< "$(jq -c '.[]' <<< "$FINDINGS")"

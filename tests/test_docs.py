@@ -108,3 +108,13 @@ def test_docs_map_has_plan_one_rows(render):
     text = (project / "docs/DOCS-MAP.md").read_text()
     assert re.search(r"^\| `Makefile`\s+\|", text, re.MULTILINE)
     assert re.search(r"^\| `.github/workflows/\*\*`\s+\|", text, re.MULTILINE)
+
+
+def test_docs_map_covers_supply_chain_files(render):
+    text = (render(answers_set="full") / "docs/DOCS-MAP.md").read_text()
+    for area in ("Dockerfile", "renovate.json", ".grype.yaml", "osv-scanner.toml"):
+        row = re.search(
+            rf"^\| `{re.escape(area)}`\s+\|(?P<docs>.*)\|$", text, re.MULTILINE
+        )
+        assert row, area
+        assert "docs/security.md" in row.group("docs"), area

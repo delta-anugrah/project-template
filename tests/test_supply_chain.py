@@ -1,5 +1,8 @@
+import http.server
 import json
+import os
 import re
+import threading
 import tomllib
 
 import pytest
@@ -696,3 +699,266 @@ def test_image_workflow_renders_in_every_set(render, answers_set):
     assert not list((project / ".github/workflows").glob("*.jinja"))
     checked = run(["node", "scripts/check-workflows.mjs"], cwd=project)
     assert checked.returncode == 0, checked.stderr
+
+
+def scheduled_workflow(project, name):
+    return yaml.safe_load((project / ".github/workflows" / name).read_text())
+
+
+def step_runs(flow, job):
+    return "\n".join(s.get("run", "") for s in flow["jobs"][job]["steps"])
+
+
+@pytest.mark.parametrize(("answers_set", "targets"), IMAGE_SETS)
+def test_cleanup_workflow_covers_the_image_targets(render, answers_set, targets):
+    flow = scheduled_workflow(render(answers_set=answers_set), "ghcr-cleanup.yml")
+    assert flow["jobs"]["cleanup"]["strategy"]["matrix"]["target"] == targets
+    assert flow["jobs"]["cleanup"]["strategy"]["fail-fast"] is False
+
+
+def test_cleanup_is_dry_run_without_the_variable(render, tmp_path):
+    project = render(answers_set="full")
+    flow = scheduled_workflow(project, "ghcr-cleanup.yml")
+    (step,) = [
+        s
+        for s in flow["jobs"]["cleanup"]["steps"]
+        if "ghcr-cleanup" in s.get("run", "")
+    ]
+    assert step["env"]["APPLY"] == "${{ vars.GHCR_CLEANUP_APPLY }}"
+    assert step["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+    assert step["env"]["REPOSITORY"] == "${{ github.repository }}"
+    assert step["env"]["TARGET"] == "${{ matrix.target }}"
+
+    versions = tmp_path / "versions.ndjson"
+    lines = [
+        {"id": i, "tags": [f"sha-{i:040d}"], "created": f"2026-01-01T00:{i:02d}:00Z"}
+        for i in range(1, 23)
+    ]
+    lines.append({"id": 900, "tags": ["v0.1.0"], "created": "2020-01-01T00:00:00Z"})
+    versions.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    gh = fake / "gh"
+    gh.write_text(
+        "#!/bin/bash\n"
+        'echo "$*" >> "$FAKE_GH_LOG"\n'
+        'case "$*" in\n'
+        '  "api users/acme --jq .type") echo Organization ;;\n'
+        '  *"-X DELETE"*) ;;\n'
+        '  *"--paginate"*) [ -n "$FAKE_GH_MISSING" ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }; cat "$FAKE_GH_VERSIONS" ;;\n'
+        "  *) exit 9 ;;\n"
+        "esac\n"
+    )
+    gh.chmod(0o755)
+
+    def cleanup(apply=None, missing=""):
+        log = tmp_path / "gh.log"
+        log.write_text("")
+        env = {
+            **os.environ,
+            "PATH": f"{fake}:{os.environ['PATH']}",
+            "FAKE_GH_LOG": str(log),
+            "FAKE_GH_VERSIONS": str(versions),
+            "FAKE_GH_MISSING": missing,
+        }
+        if apply is not None:
+            env["APPLY"] = apply
+        done = run(
+            ["node", "scripts/ghcr-cleanup.mjs", "acme/Demo-Shop", "api"],
+            cwd=project,
+            env=env,
+        )
+        return done, log.read_text().splitlines()
+
+    package = "orgs/acme/packages/container/demo-shop%2Fapi/versions"
+    for apply in (None, "", "false", "TRUE", "1"):
+        done, calls = cleanup(apply)
+        assert done.returncode == 0, done.stderr
+        assert not [c for c in calls if "DELETE" in c], apply
+        assert "would delete 2 versions" in done.stdout
+        assert "GHCR_CLEANUP_APPLY" in done.stdout
+        assert [c for c in calls if "--paginate" in c and package in c]
+
+    done, calls = cleanup("true")
+    assert done.returncode == 0, done.stderr
+    assert [c for c in calls if "DELETE" in c] == [
+        f"api -X DELETE {package}/2",
+        f"api -X DELETE {package}/1",
+    ]
+
+    done, calls = cleanup("true", missing="1")
+    assert done.returncode == 0, done.stderr
+    assert "::notice::" in done.stdout
+    assert not [c for c in calls if "DELETE" in c]
+
+
+def serve_eol(tmp_path, payloads):
+    """Serves {product: json} like endoflife.date/api; a product missing from the map answers 404."""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            product = self.path.rsplit("/", 1)[-1].removesuffix(".json")
+            body = payloads.get(product)
+            self.send_response(200 if body is not None else 404)
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode() if body is not None else b"{}")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def run_eol(project, base):
+    env = {**os.environ, "EOL_API_BASE": base}
+    return run(["node", "scripts/check-eol.mjs"], cwd=project, env=env)
+
+
+def test_check_eol_prints_findings_as_json(render, tmp_path):
+    project = render(answers_set="full")
+    payloads = {
+        "nodejs": [{"cycle": "26", "eol": "2000-01-01"}],
+        "postgresql": [{"cycle": "18", "eol": "2999-01-01"}],
+        "debian": [{"cycle": "13", "codename": "Trixie", "eol": False}],
+    }
+    server = serve_eol(tmp_path, payloads)
+    try:
+        done = run_eol(project, f"http://127.0.0.1:{server.server_port}")
+    finally:
+        server.shutdown()
+    assert done.returncode == 0, done.stderr
+    (finding,) = json.loads(done.stdout)
+    assert finding["name"] == "nodejs" and finding["cycle"] == "26"
+    assert finding["eol"] == "2000-01-01" and finding["daysLeft"] < 0
+
+
+def test_check_eol_fails_without_findings_when_the_api_is_down(render, tmp_path):
+    project = render(answers_set="full")
+    server = serve_eol(tmp_path, {})
+    try:
+        missing = run_eol(project, f"http://127.0.0.1:{server.server_port}")
+    finally:
+        server.shutdown()
+    unreachable = run_eol(project, "http://127.0.0.1:1")
+    for done in (missing, unreachable):
+        assert done.returncode == 1 and done.stdout == ""
+        assert "check-eol:" in done.stderr
+
+
+def test_check_eol_fails_when_a_cycle_is_unknown_to_the_api(render, tmp_path):
+    project = render(answers_set="full")
+    payloads = {
+        "nodejs": [{"cycle": "26", "eol": False}],
+        "postgresql": [{"cycle": "99", "eol": False}],
+        "debian": [{"cycle": "13", "codename": "Trixie", "eol": False}],
+    }
+    server = serve_eol(tmp_path, payloads)
+    try:
+        done = run_eol(project, f"http://127.0.0.1:{server.server_port}")
+    finally:
+        server.shutdown()
+    assert done.returncode == 1 and done.stdout == ""
+    assert "postgresql 18" in done.stderr
+
+
+def test_eol_workflow_opens_one_idempotent_issue_per_product(render):
+    flow = scheduled_workflow(render(answers_set="full"), "eol.yml")
+    assert list(flow["jobs"]) == ["eol"]
+    steps = flow["jobs"]["eol"]["steps"]
+    assert steps[0]["uses"].startswith("actions/checkout@")
+    (check,) = [s for s in steps if "check-eol.mjs" in s.get("run", "")]
+    assert check["id"] == "findings"
+    text = step_runs(flow, "eol")
+    # The check runs first and alone: when it fails, no later step runs, so no issue is created.
+    assert steps.index(check) < min(
+        i for i, s in enumerate(steps) if "gh issue" in s.get("run", "")
+    )
+    assert "set -euo pipefail" in check["run"]
+    assert "gh label create eol" in text and "--force" in text
+    list_at, edit_at, create_at = (
+        text.index("gh issue list"),
+        text.index("gh issue edit"),
+        text.index("gh issue create"),
+    )
+    assert list_at < edit_at and list_at < create_at
+    assert "--state open" in text and "--label eol" in text
+    assert "EOL: " in text
+    # Only the job token is used.
+    for step in steps:
+        if "gh " in step.get("run", ""):
+            assert step["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+
+
+def doc_section(text, name):
+    return text.split(f"## {name}\n", 1)[1].split("\n## ", 1)[0]
+
+
+def test_security_doc_has_spec_sections(render):
+    project = render(answers_set="full")
+    text = (project / "docs/security.md").read_text()
+    assert (
+        text.splitlines()[0]
+        == "<!-- managed by project-template: change it upstream -->"
+    )
+    assert "docs/security.md" in (project / ".template-owned").read_text().splitlines()
+    headings = re.findall(r"^## (.+)$", text, re.MULTILINE)
+    assert headings == [
+        "Flow",
+        "Intervals",
+        "SLA",
+        "Handling a scan finding",
+        "Adding an expiring ignore",
+        "Rollback",
+        "License allowlist",
+        "Adding an osv-scanner exception",
+    ]
+
+    def section(name):
+        return doc_section(text, name)
+
+    sla = section("SLA")
+    assert re.search(r"critical.*48 ?h", sla, re.IGNORECASE) and re.search(
+        r"high.*7 ?d", sla, re.IGNORECASE
+    )
+    assert re.search(r"medium.*30 ?d", sla, re.IGNORECASE)
+    intervals = section("Intervals")
+    for word in ("CVE", "weekly", "monthly", "daily"):
+        assert word in intervals
+    phase_two = "arrives with deploy (phase 2)"
+    assert phase_two in section("Rollback")
+    assert phase_two in next(
+        line for line in intervals.splitlines() if "deployed" in line
+    )
+    flow = section("Flow")
+    assert "make deploy-staging" in flow and "make deploy-production" in flow
+    for old in ("promote-staging", "release V="):
+        assert old not in text
+    assert "expires=YYYY-MM-DD; owner=@handle; why=" in section(
+        "Adding an expiring ignore"
+    )
+    assert "make check-grype-ignores" in section("Adding an expiring ignore")
+    assert "osv-scanner.toml" in section("Adding an osv-scanner exception")
+    assert "[[PackageOverrides]]" in section("Adding an osv-scanner exception")
+    assert "GHCR_CLEANUP_APPLY" in text
+
+
+def test_security_doc_license_list_is_the_one_the_gate_uses(render):
+    project = render(answers_set="full")
+    script = "import('./scripts/check-osv.mjs').then((m) => console.log(JSON.stringify(m.LICENSE_ALLOWLIST)))"
+    allowed = json.loads(run(["node", "-e", script], cwd=project).stdout)
+    listed = re.findall(
+        r"^- (\S+)$",
+        (project / "docs/security.md")
+        .read_text()
+        .split("## License allowlist\n", 1)[1]
+        .split("\n## ", 1)[0],
+        re.MULTILINE,
+    )
+    assert listed == allowed
+
+
+def test_security_policy_links_the_security_doc(render):
+    text = (render(answers_set="full") / "SECURITY.md").read_text()
+    assert "(docs/security.md)" in text

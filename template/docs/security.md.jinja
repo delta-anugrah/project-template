@@ -1,0 +1,96 @@
+<!-- managed by project-template: change it upstream -->
+
+# Security
+
+How this repo keeps its dependencies and images safe, and what to do when a scan complains. The report channel for a vulnerability is in [SECURITY.md](../SECURITY.md).
+
+Today the flow ends at an image in GHCR. Deploy comes in phase 2, so everything marked "arrives with deploy (phase 2)" is planned and does not run yet.
+
+## Flow
+
+1. Renovate opens a pull request for a dependency update.
+2. CI runs `make ci`: checks, `make audit` (osv-scanner) and the secrets scan.
+3. A person reviews the pull request and merges it into `dev`.
+4. `.github/workflows/_image.yml` builds the images into `ghcr.io/{{ github_owner }}/{{ github_repo }}/<target>:sha-<40-character sha>` ({% for t in image_targets %}`{{ t }}`{% if not loop.last %}, {% endif %}{% endfor %}) with an SBOM and provenance from BuildKit, and Grype scans every pushed digest. A finding at or above the gate fails the build.
+5. Staging: `make deploy-staging` builds the image and deploys it to staging. Arrives with deploy (phase 2).
+6. Release: `make deploy-production` retags the same image and asks for the next version. Arrives with deploy (phase 2).
+
+## Intervals
+
+- CVE fixes: immediately. Renovate raises a pull request labelled `security` the moment an advisory has a fix, outside its weekly schedule and without the 3-day hold.
+- Dependency updates: weekly, on Monday before 9am (Asia/Jakarta). Minor and patch updates are grouped per manager and held for 3 days after release.
+- Major updates: monthly. A major waits for approval on the Renovate Dependency Dashboard, so look at the dashboard once a month.
+- End of life: monthly. `.github/workflows/eol.yml` checks Node.js, PostgreSQL and the Debian base on the 1st and opens one issue labelled `eol` per product that is past end of life or within 90 days of it.
+- Scan of the deployed images: daily, arrives with deploy (phase 2).
+- Old images: weekly. `.github/workflows/ghcr-cleanup.yml` keeps every `v*` image and the newest 20 `sha-*` images per target. It only prints what it would delete until you set the repository variable `GHCR_CLEANUP_APPLY` to `true`.
+
+## SLA
+
+The clock starts when a scan or an alert shows a finding that has a fix. A finding without a fix does not fail a gate.
+
+- Critical: 48h
+- High: 7d
+- Medium: 30d
+
+## Handling a scan finding
+
+1. Read the finding: the CVE id, the package, the installed and the fixed version. `make audit` (dependencies), `make scan` (the local images) and the Grype step of `.github/workflows/_image.yml` print them.
+2. Fix it first: merge the Renovate pull request, or raise the package or the base image digest in the `Dockerfile` yourself.
+3. If a fix exists but you cannot take it within the SLA, add an expiring ignore (next section). It needs the owner's approval.
+4. When the fix ships, delete the ignore entry in the same pull request.
+
+## Adding an expiring ignore
+
+An ignore for an image finding goes in `.grype.yaml`. Its `reason` must read `expires=YYYY-MM-DD; owner=@handle; why=<text>`:
+
+```yaml
+ignore:
+  - vulnerability: CVE-2026-12345
+    package:
+      name: libexample
+    reason: "expires=2027-01-31; owner=@alice; why=the fix ships in the next Debian point release"
+```
+
+- Pick an expiry that is no later than the SLA date of the finding.
+- `make check-grype-ignores` (part of `make check`) fails when an entry has no valid reason, names an impossible date, or is past its date. The day itself still passes; dates count in UTC.
+- Renew an entry only with a new approval from the owner.
+
+## Rollback
+
+Rollback arrives with deploy (phase 2). The plan is to deploy the previous release image again by its digest. `.github/workflows/ghcr-cleanup.yml` never deletes a `v*` image, so the releases stay available. Until deploy exists nothing is running from this repo, so fix forward with a new commit.
+
+## License allowlist
+
+`make audit` fails on a dependency whose license is not one of these, which blocks GPL and AGPL:
+
+- MIT
+- ISC
+- Apache-2.0
+- BSD-2-Clause
+- BSD-3-Clause
+- 0BSD
+- BlueOak-1.0.0
+- CC0-1.0
+- CC-BY-4.0
+- Unlicense
+- Python-2.0
+- MPL-2.0
+- LGPL-3.0-or-later
+
+LGPL-3.0-or-later is there because Next's optional `sharp` ships libvips under it. The list lives in `scripts/check-osv.mjs`.
+
+## Adding an osv-scanner exception
+
+`osv-scanner.toml` is yours: project-template never updates it. Add one block per exception, each with a reason.
+
+For a package whose license the registry data lacks or gets wrong, override the license after you checked the real one:
+
+```toml
+[[PackageOverrides]]
+name = "example-package"
+ecosystem = "npm"
+license.override = ["MIT"]
+reason = "MIT per the project repository; the registry data has no license"
+```
+
+For a vulnerability that has no fix yet, use `[[IgnoredVulns]]` with an `id` and a `reason`; add `ignoreUntil` with a date so it does not stay forever. A finding that has a fix is not ignored: take the fix.

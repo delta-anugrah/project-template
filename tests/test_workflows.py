@@ -127,6 +127,8 @@ def test_workflows_are_template_owned(render):
         "pr-lint.yml",
         "e2e.yml",
         "renovate.yml",
+        "eol.yml",
+        "ghcr-cleanup.yml",
     )
     for name in names:
         first = (project / ".github/workflows" / name).read_text().splitlines()[0]
@@ -185,3 +187,30 @@ def test_e2e_job_triggers(render):
     assert "make e2e" in runs
     upload = next(s for s in job["steps"] if "upload-artifact" in s.get("uses", ""))
     assert upload["if"] == "failure()" and upload["with"]["path"] == "e2e/.output/"
+
+
+SCHEDULED = {
+    "eol.yml": ("0 3 1 * *", {"contents": "read", "issues": "write"}),
+    "ghcr-cleanup.yml": ("0 4 * * 0", {"contents": "read", "packages": "write"}),
+}
+
+
+def test_eol_and_cleanup_workflows_follow_policy(render):
+    project = render(answers_set="full")
+    for name, (cron, permissions) in SCHEDULED.items():
+        text = (project / ".github/workflows" / name).read_text()
+        flow = yaml.safe_load(text)
+        assert (
+            text.splitlines()[0] == "# managed by project-template: change it upstream"
+        )
+        assert flow["permissions"] == {}
+        assert flow[True] == {"schedule": [{"cron": cron}], "workflow_dispatch": None}
+        for job_name, job in flow["jobs"].items():
+            assert job["timeout-minutes"], job_name
+            assert job["permissions"] == permissions, job_name
+            for step in job["steps"]:
+                assert "${{" not in step.get("run", ""), job_name
+                if step.get("uses", "").startswith("actions/checkout@"):
+                    assert step["with"]["persist-credentials"] is False
+    checked = run(["node", "scripts/check-workflows.mjs"], cwd=project)
+    assert checked.returncode == 0, checked.stderr
