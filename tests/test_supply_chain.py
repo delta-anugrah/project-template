@@ -587,7 +587,18 @@ def test_image_workflow_keeps_the_token_out_of_scripts(render):
     text, flow = image_workflow(render(answers_set="full"))
     for script in run_texts(flow):
         assert "secrets." not in script and "${{" not in script
-    assert text.count("secrets.GITHUB_TOKEN") == 2
+    token = "${{ secrets.GITHUB_TOKEN }}"
+    job = build_job(flow)
+    holders = [
+        step.get("name") or step["uses"].split("@")[0]
+        for step in job["steps"]
+        if token in str(step.get("with", {})) or token in str(step.get("env", {}))
+    ]
+    assert holders == ["docker/login-action", "Scan the pushed digest"]
+    assert step_using(job, "docker/login-action")["with"]["password"] == token
+    (scan,) = [s for s in job["steps"] if s.get("name") == "Scan the pushed digest"]
+    assert scan["env"]["GRYPE_REGISTRY_AUTH_PASSWORD"] == token
+    assert text.count(token) == len(holders)
 
 
 def test_image_workflow_checks_grype_ignores_before_any_build(render):

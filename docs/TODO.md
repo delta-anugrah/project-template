@@ -17,6 +17,8 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 - [ ] P3/P5: more `bash_guard` gaps: interpreter reads (`python3 -c 'open(".env")'`, `node -e 'readFileSync(".env")'`) and `git show HEAD:.env` / `git show :.env` are allowed
 - [ ] P5: the web Dockerfile and deploy must ship the private source-maps folder `apps/web/.sourcemaps` (never served) next to the build, build `packages/core` before `next build`, and set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`)
 - [ ] P5: the migrator image or target must run `scripts/boss-migrate.mjs` (after dbmate, as `make db-migrate` does), or the worker cannot start: it runs pg-boss with `migrate: false`
+- [ ] P6: the web image bakes in `NEXT_PUBLIC_API_URL` at build time (`_image.yml` passes none, so the Dockerfile default `http://localhost:3000` is used), which conflicts with promoting one digest by retag from staging to production; decide per-environment API URLs at runtime or same-origin
+- [ ] P6: `_image.yml` uploads artifacts named `digest-<target>`, so a caller that invokes it twice in one run collides on the names; add a caller-unique suffix before plan 6 calls it more than once
 
 ### Plan 3 deferred minors
 
