@@ -1,5 +1,0 @@
-/** The api's public URL; Next inlines NEXT_PUBLIC_ variables at build time, so each one is read by its literal name. */
-export function publicApiUrl(): string | undefined {
-  // eslint-disable-next-line no-restricted-properties -- Next inlines NEXT_PUBLIC_ vars at build time; core config cannot reach the browser.
-  return process.env.NEXT_PUBLIC_API_URL;
-}

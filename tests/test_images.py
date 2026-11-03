@@ -23,6 +23,7 @@ FIND_LEAKS = (
     r"\( -name '.env*' -o -name .git -o -name .claude -o -name docs \) -print"
 )
 FETCH = "fetch(process.argv[1]).then((r) => process.stdout.write(String(r.status)))"
+API_URLS = ("https://api.one.test", "https://api.two.test")
 BROKEN_MIGRATION = "db/migrations/99991231000000_broken.sql"
 
 
@@ -161,6 +162,38 @@ def test_web_image_keeps_maps_private(stack):
     static = f"http://127.0.0.1:{stack.env['WEB_PORT']}/_next/static/"
     assert http_status(static + chunks.splitlines()[0].removeprefix("./")) == 200
     assert http_status(static + maps.splitlines()[0].removeprefix("./")) == 404
+
+
+def csp_connect_src(url):
+    with urllib.request.urlopen(url, timeout=10) as response:
+        csp = response.headers["Content-Security-Policy"]
+    return next(d for d in csp.split(";") if d.strip().startswith("connect-src"))
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("answers_set", ["full"], scope="module")
+def test_one_web_image_serves_two_api_urls(stack):
+    for api_url in API_URLS:
+        port = free_port()
+        container = docker_ok(
+            "run",
+            "--detach",
+            "--env-file",
+            str(stack.project / ".env.example"),
+            "--env",
+            f"PUBLIC_API_URL={api_url}",
+            "--publish",
+            f"127.0.0.1:{port}:3000",
+            "demo-shop-web:local",
+        ).strip()
+        try:
+            wait_healthy(container)
+            connect_src = csp_connect_src(f"http://127.0.0.1:{port}/")
+            assert api_url in connect_src, connect_src
+            other = API_URLS[1 - API_URLS.index(api_url)]
+            assert other not in connect_src, connect_src
+        finally:
+            run(["docker", "rm", "--force", container])
 
 
 @pytest.mark.integration

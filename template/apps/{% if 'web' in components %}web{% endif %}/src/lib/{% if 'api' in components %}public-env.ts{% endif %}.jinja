@@ -1,0 +1,6 @@
+import { loadPublicApiUrl } from "@{{ project_slug }}/core";
+
+/** The api's public URL from PUBLIC_API_URL, read per request, so one build serves every environment. */
+export function publicApiUrl(): string {
+  return loadPublicApiUrl();
+}

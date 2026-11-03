@@ -252,11 +252,13 @@ def test_web_only_has_no_api_client(render):
     assert "openapi-fetch" not in deps and "@demo-shop/contracts" not in deps
     for path in (project / WEB / "src").rglob("*"):
         if path.is_file():
-            assert "NEXT_PUBLIC_API_URL" not in path.read_text(), path
-    assert "NEXT_PUBLIC_API_URL" not in (project / ".env.example").read_text()
+            assert "PUBLIC_API_URL" not in path.read_text(), path
     schema = (project / "packages/core/src/config/schema.ts").read_text()
-    assert "NEXT_PUBLIC_API_URL" not in schema
-    assert "NEXT_PUBLIC_API_URL" not in (project / "make/web.mk").read_text()
+    assert "PUBLIC_API_URL" not in schema
+    assert (
+        "loadPublicApiUrl" not in (project / "packages/core/src/index.ts").read_text()
+    )
+    assert "PUBLIC_API_URL" not in (project / "make/web.mk").read_text()
     assert "apiUrl" not in (project / WEB / "src/proxy.ts").read_text()
 
 
@@ -289,35 +291,43 @@ def test_api_url_reaches_the_csp_only_with_the_api(render):
     full = render(answers_set="full")
     proxy = (full / WEB / "src/proxy.ts").read_text()
     assert "apiUrl: publicApiUrl()" in proxy
+    public_env = (full / WEB / "src/lib/public-env.ts").read_text()
+    assert "return loadPublicApiUrl();" in public_env
+    assert "process.env" not in public_env
     assert (
-        "process.env.NEXT_PUBLIC_API_URL"
-        in (full / WEB / "src/lib/public-env.ts").read_text()
-    )
-    assert (
-        "NEXT_PUBLIC_API_URL=http://localhost:3000"
-        in (full / ".env.example").read_text()
-    )
-    assert (
-        "NEXT_PUBLIC_API_URL"
+        "PUBLIC_API_URL: z.url({ protocol: /^https?$/ }).default(`http://localhost:${DEFAULT_API_PORT}`)"
         in (full / "packages/core/src/config/schema.ts").read_text()
     )
-    assert (
-        "export NEXT_PUBLIC_API_URL ?= http://localhost:3000"
-        in (full / "make/web.mk").read_text()
-    )
+    load = (full / "packages/core/src/config/load.ts").read_text()
+    assert "export function loadPublicApiUrl(env: Env = process.env): string" in load
+    assert "loadPublicApiUrl," in (full / "packages/core/src/index.ts").read_text()
     tests = (full / PLATFORM / "headers.test.ts").read_text()
     assert 'it("connect-src adds the origin of the api url, never its path"' in tests
     assert 'it("connect-src is self only without an api url"' in tests
+    config_tests = (full / "packages/core/src/config/config.test.ts").read_text()
+    assert 'it("loadPublicApiUrl reads the runtime value"' in config_tests
+    assert 'it("loadPublicApiUrl rejects ftp"' in config_tests
 
 
-@pytest.mark.parametrize("answers_set", ["api-only", "worker-only"])
-def test_api_url_is_not_a_key_without_the_web(render, answers_set):
+@pytest.mark.parametrize(
+    ("answers_set", "listed"),
+    [("full", True), ("web-only", False), ("api-only", False), ("worker-only", False)],
+)
+def test_env_example_lists_public_api_url_with_web_and_api(render, answers_set, listed):
     project = render(answers_set=answers_set)
-    assert "NEXT_PUBLIC_API_URL" not in (project / ".env.example").read_text()
-    assert (
-        "NEXT_PUBLIC_API_URL"
-        not in (project / "packages/core/src/config/schema.ts").read_text()
-    )
+    env_example = (project / ".env.example").read_text()
+    assert ("PUBLIC_API_URL=http://localhost:3000" in env_example) == listed
+    assert "NEXT_PUBLIC_API_URL" not in env_example
+    schema = (project / "packages/core/src/config/schema.ts").read_text()
+    assert ("PUBLIC_API_URL" in schema) == listed
+
+
+def test_web_make_targets_pass_the_api_url_at_runtime_only(render):
+    web_mk = (render(answers_set="full") / "make/web.mk").read_text()
+    assert "NEXT_PUBLIC_API_URL" not in web_mk
+    for line in web_mk.splitlines():
+        if "run build" in line:
+            assert "API_URL" not in line, line
 
 
 def test_proxy_sets_the_security_headers_with_a_nonce(render):
@@ -417,7 +427,8 @@ def test_readme_explains_the_texts_and_the_api_client(render):
     readme = (render(answers_set="full") / "README.md").read_text()
     assert "apps/web/messages/<locale>.json" in readme
     assert "`createApiClient` in `apps/web/src/lib/api-client.ts`" in readme
-    assert "NEXT_PUBLIC_API_URL" in readme and "api-types.gen.ts" in readme
+    assert "`PUBLIC_API_URL`" in readme and "api-types.gen.ts" in readme
+    assert "NEXT_PUBLIC_API_URL" not in readme
 
 
 @pytest.mark.parametrize("answers_set", ["api-only", "worker-only"])
@@ -441,10 +452,10 @@ def test_error_code_message_hint_needs_the_web(render, answers_set):
         assert "apps/web/messages" not in (project / name).read_text(), name
 
 
-def test_api_url_comment_names_what_reaches_next_build(render):
+def test_api_url_comment_says_the_web_reads_it_at_runtime(render):
     env = (render(answers_set="full") / ".env.example").read_text()
-    assert "Only the shell or the make/web.mk default reach next build" in env
-    assert "Read by the web app at build time" not in env
+    assert "the web reads it at runtime" in env
+    assert "next build" not in env and "build time" not in env
 
 
 def test_web_only_env_example_has_no_api_url_comment(render):
@@ -735,7 +746,8 @@ def test_e2e_make_target(render, answers_set):
     assert ("--database-suffix=_test" in recipe) == with_api
     assert ("db-safety.mjs" in recipe) == with_api
     assert ("E2E_API_PORT=3100" in recipe) == with_api
-    assert ("NEXT_PUBLIC_API_URL=http://127.0.0.1:3100" in recipe) == with_api
+    assert ("PUBLIC_API_URL=http://127.0.0.1:3100" in recipe) == with_api
+    assert "NEXT_PUBLIC_API_URL" not in recipe
 
 
 @pytest.mark.parametrize("answers_set", ["web-only", "full"])

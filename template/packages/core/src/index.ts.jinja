@@ -12,6 +12,9 @@ export {
   loadProcessLoggerConfig,
   loadProcessLoggerConfigOrDefaults,
   loadProxyHops,
+{%- if 'web' in components and 'api' in components %}
+  loadPublicApiUrl,
+{%- endif %}
 } from "./config/load.js";
 export { PROJECT } from "./config/project.js";
 export type { RequestContext } from "./context.js";

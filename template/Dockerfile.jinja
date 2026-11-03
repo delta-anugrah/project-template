@@ -35,11 +35,6 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 {%- if 'web' in components %}
 
 FROM source AS build-web
-{%- if 'api' in components %}
-# Next inlines NEXT_PUBLIC_ values at build time; they are public, never secrets.
-ARG NEXT_PUBLIC_API_URL=http://localhost:3000
-ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
-{%- endif %}
 RUN pnpm --dir apps/web run build
 {%- endif %}
 {%- if database == 'postgres' %}

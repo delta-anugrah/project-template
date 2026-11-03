@@ -16,7 +16,6 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 - [ ] Unplanned enforcers marked `(planned)` in the generated `docs/CODING-STANDARD.md`: SEC-3 raw-SQL lint ban, SEC-6 webhook example and tests, DATA-3 route policy requiring `Idempotency-Key`, DATA-4 float-money lint, EFF-1 N+1 integration test; assign each to a plan (this line names no plan yet)
 - [ ] P3/P5: more `bash_guard` gaps: interpreter reads (`python3 -c 'open(".env")'`, `node -e 'readFileSync(".env")'`) and `git show HEAD:.env` / `git show :.env` are allowed
 - [ ] P8 (server deploy): the deploy config must set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`) and `TRUST_PROXY` per environment
-- [ ] P6: the web image bakes in `NEXT_PUBLIC_API_URL` at build time (`_image.yml` passes none, so the Dockerfile default `http://localhost:3000` is used), which conflicts with promoting one digest by retag from staging to production; decide per-environment API URLs at runtime or same-origin
 - [ ] P6: `_image.yml` uploads artifacts named `digest-<target>`, so a caller that invokes it twice in one run collides on the names; add a caller-unique suffix before plan 6 calls it more than once
 
 ### Plan 3 deferred minors
@@ -61,7 +60,6 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 - [ ] P7: the Grype registry auth and the digest merge in `_image.yml` need a real GitHub run (sandbox repo)
 - [ ] Owner decision: `ghcr-cleanup.yml` never deletes untagged versions (attestation and platform children), so they pile up
 - [ ] Template CI does not exercise `eol.yml` or `ghcr-cleanup.yml` beyond the render tests
-- [ ] DRY: the `NEXT_PUBLIC_API_URL` default `http://localhost:3000` is written in three places (`Dockerfile.jinja`, `web.mk`, `schema.ts.jinja`)
 - [ ] Docker: the deps-stage manifest `find` is untested on a real project tree; `.npmrc` and `patches/` do not reach the deps stage; no test asserts the absence of `chown -R`
 - [ ] Worker: the heartbeat stops first during shutdown, so it goes stale during a drain longer than 30 s (consider stopping it last); the `heartbeat.ts` mention is asserted only in the README
 - [ ] Smoke: `imageConfig` says "run make build first" for any `docker inspect` failure

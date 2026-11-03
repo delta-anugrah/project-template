@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.0 (unreleased)
+
+- The web app reads the api's address at runtime as `PUBLIC_API_URL` (with web and api), through `loadPublicApiUrl` in `packages/core`, so one web image serves staging and production and promotion by retag keeps the digest. The `Dockerfile` and `make build` no longer take an api URL build arg.
+
+Upgrade notes:
+
+- Rename `NEXT_PUBLIC_API_URL` to `PUBLIC_API_URL` in `.env`, CI variables and deploy config, and set it where the web container runs, not at build time; `make build NEXT_PUBLIC_API_URL=…` no longer changes the image.
+
 ## v0.5.0 (unreleased)
 
 - Docker: one multi-target `Dockerfile` (`api`, `web`, `worker`, `migrator`) on a digest-pinned `node:26.12.1-trixie-slim`, an allowlist `.dockerignore`, non-root images without npm, pnpm or yarn, a `HEALTHCHECK` per app (`GET /health` for web and api, a heartbeat file younger than 30 s for the worker; the migrator has none) and OCI labels. The web image runs Next's standalone server and keeps its source maps private; the migrator runs dbmate, then `scripts/boss-migrate.mjs` with a worker.

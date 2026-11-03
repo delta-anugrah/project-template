@@ -4,7 +4,7 @@ import type { LoggerConfig } from "../logger/logger.js";
 import { PROJECT } from "./project.js";
 import { projectEnvSchema } from "./project-schema.js";
 import { releaseOf } from "./release.js";
-import { baseSchema, coreEnvSchema, proxySchema } from "./schema.js";
+import { baseSchema, coreEnvSchema, proxySchema{% if 'web' in components and 'api' in components %}, webSchema{% endif %} } from "./schema.js";
 
 // Core keys come last, so a project key can never weaken a core one.
 export const envSchema = z.object({ ...projectEnvSchema.shape, ...coreEnvSchema.shape });
@@ -68,6 +68,16 @@ export function loadProxyHops(env: Env = process.env): number {
   if (!result.success) throw new ConfigError(badKeys(result.error));
   return result.data.TRUST_PROXY;
 }
+
+{%- if 'web' in components and 'api' in components %}
+
+/** Only the api's public URL, read when called, so one web image serves every environment. */
+export function loadPublicApiUrl(env: Env = process.env): string {
+  const result = webSchema.safeParse(env);
+  if (!result.success) throw new ConfigError(badKeys(result.error));
+  return result.data.PUBLIC_API_URL;
+}
+{%- endif %}
 
 export interface LoggerConfigRepair {
   config: LoggerConfig;

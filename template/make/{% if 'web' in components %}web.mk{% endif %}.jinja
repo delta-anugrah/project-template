@@ -9,9 +9,6 @@ E2E_WEB_PORT ?= 3101
 {%- if 'api' in components %}
 E2E_API_PORT ?= 3100
 E2E_API_URL = http://127.0.0.1:$(E2E_API_PORT)
-
-# Next inlines NEXT_PUBLIC_ variables into the bundle at build time; a value in the shell wins.
-export NEXT_PUBLIC_API_URL ?= http://localhost:3000
 {%- endif %}
 
 DEV_TARGETS += web-dev
@@ -27,12 +24,12 @@ web-build: ## Build the web app for production (next build), then move its sourc
 check: web-build
 {%- if 'api' in components %}
 
-# The build bakes in the e2e api's URL; Playwright starts the api and the web servers and stops them after the run.
+# Playwright starts the api and the web servers (next start reads PUBLIC_API_URL at runtime) and stops them after the run.
 e2e: db-up ## Build the web app and the api, then run the Playwright tests against them on the local test DB (needs Docker and Chromium)
-	NEXT_PUBLIC_API_URL=$(E2E_API_URL) pnpm --dir apps/web run build
+	pnpm --dir apps/web run build
 	pnpm exec tsc -b apps/api
 	@$(DB_ENV) $(DB_SAFETY) && $(DB_ENV) --database-suffix=_test bash -c '$(MIGRATE_UP) && \
-	E2E_WEB_PORT=$(E2E_WEB_PORT) E2E_API_PORT=$(E2E_API_PORT) pnpm exec playwright test'
+	PUBLIC_API_URL=$(E2E_API_URL) E2E_WEB_PORT=$(E2E_WEB_PORT) E2E_API_PORT=$(E2E_API_PORT) pnpm exec playwright test'
 {%- else %}
 
 # Playwright starts the web servers on the production build and stops them after the run.

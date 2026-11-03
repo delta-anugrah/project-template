@@ -6,6 +6,9 @@ import {
   loadLoggerConfig,
   loadLoggerConfigOrDefaults,
   loadProxyHops,
+{%- if 'web' in components and 'api' in components %}
+  loadPublicApiUrl,
+{%- endif %}
 } from "./load.js";
 import { PROJECT } from "./project.js";
 import { projectEnvSchema } from "./project-schema.js";
@@ -97,14 +100,14 @@ describe("loadConfig", () => {
 {%- endif %}
 {%- if 'web' in components and 'api' in components %}
   it("the web app's api url defaults to the local api and must be http or https", () => {
-    expect(loadConfig(MINIMAL_ENV).NEXT_PUBLIC_API_URL).toBe("http://localhost:3000");
+    expect(loadConfig(MINIMAL_ENV).PUBLIC_API_URL).toBe("http://localhost:3000");
     expect(
-      loadConfig({ ...MINIMAL_ENV, NEXT_PUBLIC_API_URL: "https://api.example.test" }),
+      loadConfig({ ...MINIMAL_ENV, PUBLIC_API_URL: "https://api.example.test" }),
     ).toMatchObject({
-      NEXT_PUBLIC_API_URL: "https://api.example.test",
+      PUBLIC_API_URL: "https://api.example.test",
     });
-    expect(configError({ ...MINIMAL_ENV, NEXT_PUBLIC_API_URL: "ftp://x.test" }).keys).toEqual([
-      "NEXT_PUBLIC_API_URL",
+    expect(configError({ ...MINIMAL_ENV, PUBLIC_API_URL: "ftp://x.test" }).keys).toEqual([
+      "PUBLIC_API_URL",
     ]);
   });
 {%- endif %}
@@ -197,6 +200,25 @@ describe("loadProxyHops", () => {
   });
 });
 
+{%- if 'web' in components and 'api' in components %}
+
+describe("loadPublicApiUrl", () => {
+  it("loadPublicApiUrl reads the runtime value", () => {
+    expect(loadPublicApiUrl({})).toBe("http://localhost:3000");
+    const env = { PUBLIC_API_URL: "https://api.one.test", APP_ENV: "nonsense" };
+    expect(loadPublicApiUrl(env)).toBe("https://api.one.test");
+  });
+  it("loadPublicApiUrl rejects ftp", () => {
+    expect.assertions(2);
+    try {
+      loadPublicApiUrl({ PUBLIC_API_URL: "ftp://x.test" });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).keys).toEqual(["PUBLIC_API_URL"]);
+    }
+  });
+});
+{% endif %}
 describe("project env keys", () => {
   it("never redefine a core key", () => {
     for (const key of Object.keys(projectEnvSchema.shape)) {

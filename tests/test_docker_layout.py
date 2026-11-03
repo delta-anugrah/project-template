@@ -293,10 +293,8 @@ def test_docs_name_the_image_settings(render, answers_set, api_url, proxy):
     readme = (project / "README.md").read_text()
     claude = (project / "CLAUDE.md").read_text()
     for text in (readme, claude):
-        assert (
-            "bakes `NEXT_PUBLIC_API_URL`" in text
-            or "bakes in `NEXT_PUBLIC_API_URL`" in text
-        ) == api_url
+        assert "NEXT_PUBLIC_API_URL" not in text
+        assert ("reads `PUBLIC_API_URL` at runtime" in text) == api_url
         assert ("set `TRUST_PROXY` to the number of proxies" in text) == proxy
     if "worker" in answers_set or answers_set == "full":
         assert (
@@ -338,9 +336,7 @@ def test_compose_full_profile_runs_every_image(render, answers_set):
         assert service["image"] == f"demo-shop-{target}:local"
         assert service["build"]["context"] == "."
         assert service["build"]["target"] == target
-        args = dict(service["build"]["args"])
-        args.pop("NEXT_PUBLIC_API_URL", None)
-        assert args == {
+        assert service["build"]["args"] == {
             "APP_VERSION": "${APP_VERSION:-0.0.0}",
             "GIT_SHA": "${GIT_SHA:-unknown}",
         }
@@ -353,6 +349,20 @@ def test_compose_full_profile_runs_every_image(render, answers_set):
         assert env["GIT_SHA"] == "${GIT_SHA:-unknown}"
         assert "APP_ENV" not in env
         assert (env.get("LISTEN_HOST") == "0.0.0.0") == (target == "api")
+
+
+def test_web_image_has_no_api_url_build_arg(render):
+    project = render(answers_set="full")
+    for path in project.rglob("*"):
+        if (
+            path.is_file()
+            and "node_modules" not in path.parts
+            and ".git" not in path.parts
+        ):
+            assert "NEXT_PUBLIC_API_URL" not in path.read_text(errors="ignore"), path
+    args = [line for line in dockerfile(project).splitlines() if line.startswith("ARG")]
+    assert not [line for line in args if "API_URL" in line], args
+    assert "API_URL" not in (project / "make/docker.mk").read_text()
 
 
 @pytest.mark.parametrize("answers_set", sorted(TARGETS))
@@ -391,9 +401,6 @@ def test_compose_full_profile_binds_localhost(render):
     assert services["api"]["ports"] == ["127.0.0.1:${API_PORT:-3000}:3000"]
     assert services["api"]["environment"]["API_PORT"] == "3000"
     assert services["web"]["ports"] == ["127.0.0.1:${WEB_PORT:-3001}:3000"]
-    assert services["web"]["build"]["args"]["NEXT_PUBLIC_API_URL"] == (
-        "${NEXT_PUBLIC_API_URL:-http://localhost:3000}"
-    )
     assert "ports" not in services["worker"] and "ports" not in services["migrator"]
     for target in ("migrator", "api", "worker"):
         env = services[target]["environment"]
