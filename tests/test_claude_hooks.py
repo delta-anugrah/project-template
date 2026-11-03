@@ -27,6 +27,8 @@ HOOK_FILES = [
     ".claude/hooks/test_session_guard.py",
     ".claude/hooks/readonly_bash.py",
     ".claude/hooks/test_readonly_bash.py",
+    ".claude/hooks/secret_notice.py",
+    ".claude/hooks/test_secret_notice.py",
 ]
 SUITE = [sys.executable, "-m", "unittest", "discover", "-s", ".claude/hooks"]
 
@@ -50,9 +52,11 @@ def test_hooks_are_registered(render):
         "Bash": [_command("bash_guard")],
         "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob": [_command("file_guard")],
     }
-    [post] = s["hooks"]["PostToolUse"]
-    assert post["matcher"] == "Edit|Write|MultiEdit"
-    assert post["hooks"] == [_command("post_edit")]
+    post = {e["matcher"]: e["hooks"] for e in s["hooks"]["PostToolUse"]}
+    assert post == {
+        "Bash|Read": [_command("secret_notice")],
+        "Edit|Write|MultiEdit": [_command("post_edit")],
+    }
     [stop] = s["hooks"]["Stop"]
     assert stop["hooks"] == [
         _command("stop_gate"),

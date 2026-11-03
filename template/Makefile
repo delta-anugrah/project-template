@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor configure setup dev start format check-format fmt fmt-check lint typecheck test test-hooks dup-check check-docs check-comments check-workflows check-env-example check-grype-ignores ai-lint lint-workflows check ci
+.PHONY: help doctor configure setup dev start format check-format fmt fmt-check lint typecheck test test-hooks mask dup-check check-docs check-comments check-workflows check-env-example check-grype-ignores ai-lint lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -57,6 +57,9 @@ test: ## Run unit tests
 
 test-hooks: ## Run the Claude hook tests
 	python3 -m unittest discover -s .claude/hooks -p 'test_*.py'
+
+mask: ## Mask secrets in text piped to it: some-command | make mask
+	@node scripts/mask-secrets.mjs
 
 dup-check: ## Find duplicated code
 	pnpm exec jscpd .

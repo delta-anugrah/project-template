@@ -60,6 +60,8 @@ CONTRIBUTING.md
 .claude/skills/handoff/**
 .claude/hooks/readonly_bash.py
 .claude/hooks/test_readonly_bash.py
+.claude/hooks/secret_notice.py
+.claude/hooks/test_secret_notice.py
 .claude/agents/**
 .claude/skills/kickoff/**
 .claude/skills/verify/**

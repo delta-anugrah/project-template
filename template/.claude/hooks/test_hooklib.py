@@ -84,6 +84,10 @@ class OutputTest(unittest.TestCase):
         out = json.loads(hooklib.session_context("hi"))["hookSpecificOutput"]
         self.assertEqual(out, {"hookEventName": "SessionStart", "additionalContext": "hi"})
 
+    def test_post_context(self) -> None:
+        out = json.loads(hooklib.post_context("hi"))["hookSpecificOutput"]
+        self.assertEqual(out, {"hookEventName": "PostToolUse", "additionalContext": "hi"})
+
 
 class RunTest(unittest.TestCase):
     def test_captures_text(self) -> None:

@@ -96,3 +96,12 @@ reason = "MIT per the project repository; the registry data has no license"
 ```
 
 For a vulnerability that has no fix yet, use `[[IgnoredVulns]]` with an `id` and a `reason`; add `ignoreUntil` with a date so it does not stay forever. A finding that has a fix is not ignored: take the fix.
+
+## Sharing output safely
+
+Command output can hold secrets: env dumps, `docker inspect`, logs, request headers and connection strings. Do not paste it raw into chat, a PR, an issue or Discord.
+
+- Pipe the command through the masker first: `docker inspect <container> | node scripts/mask-secrets.mjs` (or `| make mask`). It keeps the first 4 characters of every secret and replaces the rest with `****`; plain text, commit SHAs, UUIDs and image digests stay as they are.
+- It masks `KEY=value` pairs for names such as token, secret, password, api key and cookie, the password in a URL, `Authorization` headers, known token shapes (GitHub, Slack, AWS, Stripe, npm, Google, Discord webhooks, JWTs) and PEM private keys. The patterns live in `scripts/secret-patterns.json`.
+- Masking is a safety net, not a guarantee: read the result before you send it, and rotate any secret that was already shared raw.
+- Claude follows the same rule: it shows a secret as its first 4 characters plus `****`, and it warns you before a step whose input or output holds credentials. After a `Bash` or `Read` call whose output holds a secret-shaped value, the `secret_notice` hook reminds Claude of this.

@@ -56,6 +56,9 @@
 - GIT-1: Conventional Commits in English, no AI attribution anywhere.
 - GIT-2: branches are named `<type>/<kebab>`.
 - SEC-1: validate every external input with a schema at the edge.
+- Secrets: never show a raw secret in an answer, a commit, a PR or a doc; show the first 4 characters plus `****`.
+- Secrets: pipe any command you ask the user to run and paste back through `node scripts/mask-secrets.mjs` when its output can carry config, env, headers, logs, `docker inspect` or connection strings.
+- Secrets: before a step whose input or output holds credentials, warn the user, in the user's language, that it contains credentials and must not be copy-pasted raw into chat, PRs, issues or Discord.
 - Skills: when a procedure is complex, has many steps, or comes up a second time, capture it right away as a skill in `.claude/skills/<name>/SKILL.md` with the `write-skill` skill, and name it in the final report. Generic skills go in `docs/TODO.md` as "move to template".
 
 ## 5. Never do
