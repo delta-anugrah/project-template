@@ -49,3 +49,8 @@ def test_template_ci_runs_every_integration_test_once():
     every = collected_integration_tests()
     assert len(every) > len(answer_sets)
     assert sorted(selected) == sorted(every)
+
+
+def test_template_ci_integration_has_time_for_image_builds():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/template-ci.yml").read_text())
+    assert workflow["jobs"]["integration"]["timeout-minutes"] >= 60
