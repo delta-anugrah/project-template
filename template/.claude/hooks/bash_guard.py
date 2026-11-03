@@ -101,7 +101,7 @@ RULES: list[tuple[str, str, str]] = [
     ("ask", r"gh\s+release\s+(?:create|delete|edit|upload)\b", "gh release changes a published release."),
     ("ask", r"gh\s+workflow\s+run\b", "gh workflow run can start a deploy."),
     ("ask", r"gh\s+repo\s+(?:create|delete|edit|rename|archive)\b", "gh repo changes a repository."),
-    ("ask", r"make\s+" + _ARGS + r"(?:promote|release|rollback)" + WORD_END, "this make target deploys or releases."),
+    ("ask", r"make\s+" + _ARGS + r"(?:deploy-staging|deploy-production|promote|release|rollback)" + WORD_END, "this make target deploys or releases."),
     ("ask", r"(?:ssh|scp)\s", "ssh and scp reach another machine."),
 ]
 

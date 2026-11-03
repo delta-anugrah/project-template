@@ -11,9 +11,11 @@ Today the flow ends at an image in GHCR. Deploy comes in phase 2, so everything 
 1. Renovate opens a pull request for a dependency update.
 2. CI runs `make ci`: checks, `make audit` (osv-scanner) and the secrets scan.
 3. A person reviews the pull request and merges it into `dev`.
-4. `.github/workflows/_image.yml` builds the images into `ghcr.io/{{ github_owner }}/{{ github_repo }}/<target>:sha-<40-character sha>` ({% for t in image_targets %}`{{ t }}`{% if not loop.last %}, {% endif %}{% endfor %}) with an SBOM and provenance from BuildKit, and Grype scans every pushed digest. A finding at or above the gate fails the build.
-5. Staging: `make deploy-staging` builds the image and deploys it to staging. Arrives with deploy (phase 2).
-6. Release: `make deploy-production` retags the same image and asks for the next version. Arrives with deploy (phase 2).
+4. `.github/workflows/_image.yml` builds the images into `ghcr.io/{{ github_owner }}/{{ github_repo }}/<target>:sha-<40-character sha>` ({% for t in image_targets %}`{{ t }}`{% if not loop.last %}, {% endif %}{% endfor %}) with an SBOM and provenance from BuildKit, and Grype scans every pushed digest. A finding at or above the gate fails the build. A merge into `dev` builds no image: today only a manual dispatch starts `.github/workflows/_image.yml`.
+5. Staging: `make deploy-staging` builds the images through `.github/workflows/_image.yml` and moves the `staging` branch. It arrives with the next template release; the deploy to a staging server arrives with deploy (phase 2).
+6. Production: `make deploy-production` suggests the next version, retags the same image digest without a rebuild, and creates the tag and the GitHub Release. It arrives with the next template release; the deploy to a production server arrives with deploy (phase 2).
+
+Renovate runs as a GitHub App. Set the repository secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY`; without them `.github/workflows/renovate.yml` skips with a notice and no Renovate pull request appears.
 
 ## Intervals
 
@@ -35,7 +37,7 @@ The clock starts when a scan or an alert shows a finding that has a fix. A findi
 ## Handling a scan finding
 
 1. Read the finding: the CVE id, the package, the installed and the fixed version. `make audit` (dependencies), `make scan` (the local images) and the Grype step of `.github/workflows/_image.yml` print them.
-2. Fix it first: merge the Renovate pull request, or raise the package or the base image digest in the `Dockerfile` yourself.
+2. Fix it first: merge the Renovate pull request, or raise the package yourself. The base image digest in the template-owned `Dockerfile` moves through a Renovate pull request or upstream in project-template, not by hand.
 3. If a fix exists but you cannot take it within the SLA, add an expiring ignore (next section). It needs the owner's approval.
 4. When the fix ships, delete the ignore entry in the same pull request.
 

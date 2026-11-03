@@ -112,7 +112,16 @@ def test_docs_map_has_plan_one_rows(render):
 
 def test_docs_map_covers_supply_chain_files(render):
     text = (render(answers_set="full") / "docs/DOCS-MAP.md").read_text()
-    for area in ("Dockerfile", "renovate.json", ".grype.yaml", "osv-scanner.toml"):
+    for area in (
+        "Dockerfile",
+        ".dockerignore",
+        "make/supply-chain.mk",
+        "pnpm-workspace.yaml",
+        ".github/workflows/**",
+        "renovate.json",
+        ".grype.yaml",
+        "osv-scanner.toml",
+    ):
         row = re.search(
             rf"^\| `{re.escape(area)}`\s+\|(?P<docs>.*)\|$", text, re.MULTILINE
         )

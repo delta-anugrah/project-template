@@ -468,6 +468,8 @@ def test_docs_name_make_up_and_smoke(render, answers_set, db):
     standard = (project / "docs/CODING-STANDARD.md").read_text()
     prod4 = next(line for line in standard.splitlines() if line.startswith("| PROD-4"))
     assert "`make smoke`" in prod4
+    assert ("The `migrator` image has no `HEALTHCHECK`" in readme) == db
+    assert "apps/web/src/platform/health.test.ts" in prod4
 
 
 def test_docs_name_the_bind_host_and_the_make_up_release(render):
@@ -477,3 +479,15 @@ def test_docs_name_the_bind_host_and_the_make_up_release(render):
     assert "sets `HOSTNAME` to 0.0.0.0" in readme
     assert "`0.0.0+unknown`" in readme and "Use `make up`" in readme
     assert "`LISTEN_HOST`" in (project / "docs/api.md").read_text()
+
+
+def test_docs_name_the_ci_gates_and_the_renovate_app(render):
+    project = render(answers_set="full")
+    readme = (project / "README.md").read_text()
+    for fact in ("RENOVATE_APP_ID", "RENOVATE_APP_PRIVATE_KEY", "`make audit`"):
+        assert fact in readme, fact
+    assert "`make secrets-scan RANGE=<a>..<b>`" in readme
+    assert "`make check-renovate`" in readme
+    contributing = (project / "CONTRIBUTING.md").read_text()
+    assert "secrets with gitleaks (`make secrets-scan`)" in contributing
+    assert ".github/workflows/ghcr-cleanup.yml" in contributing
