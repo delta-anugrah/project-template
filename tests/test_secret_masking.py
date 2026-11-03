@@ -106,5 +106,6 @@ def test_docs_name_make_mask_the_tests_and_the_substitution_rule(render):
     assert "git push [-u|--set-upstream] origin feat/<name>" in readme
     assert "not been verified in a live session" in readme
     assert "$(...)" in readme
-    assert "is denied for every branch" in readme
     assert "is denied: the user runs it" in claude
+    assert "push the work branch alone, or run it yourself" in readme
+    assert "is not verified" in readme

@@ -62,6 +62,10 @@ WORK_PUSH = (
     + "|".join(WORK_PREFIXES)
     + r")/[\w.-]+(?:/[\w.-]+)*(?=\s*(?:$|[;&|)\n]))"
 )
+# What a settings allow rule (`git push [-u] origin feat/*`) accepts; if it is not a clean WORK_PUSH it must not run on that allow.
+WORK_PUSH_RIDER = (
+    r"push" + WORD_END + r"(?!" + WORK_PUSH + r")(?:\s+(?:-u|--set-upstream))?\s+origin\s+(?:" + "|".join(WORK_PREFIXES) + r")/"
+)
 # expose() turns a substitution into a separator, so WORK_PUSH alone would let feat/x$(echo :main) through.
 PUSH_SUBSTITUTION = START + GIT + r"push" + WORD_END + SEG + r"\$ ;"
 PUSH_BRACE = START + GIT + r"push" + WORD_END + SEG + r"\$\{"
@@ -75,6 +79,11 @@ RULES: list[tuple[str, str, str]] = [
         "deny",
         GIT + r"push" + WORD_END + SEG + r"\s(?:--force\b|-\w*f\w*\b|\+\S)",
         "force-push rewrites shared history; push normally or open a PR.",
+    ),
+    (
+        "deny",
+        GIT + WORK_PUSH_RIDER,
+        "this push starts like a work-branch push, which settings.json allows, but carries more than that branch; push the work branch alone, or run it yourself.",
     ),
     ("deny", GIT + r"reset" + WORD_END + SEG + r"\s--ha\w*", "git reset --hard throws away uncommitted work."),
     (

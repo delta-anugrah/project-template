@@ -14,6 +14,26 @@ import bash_guard
 HOOK = pathlib.Path(__file__).resolve().parent / "bash_guard.py"
 
 DENY = [
+    "git push origin feat/x main",
+    "git push origin feat/x:main",
+    "git push origin feat/x:refs/heads/main",
+    "git push origin feat/x --tags",
+    "git push origin feat/x --no-verify",
+    "git push origin feat/x --delete",
+    "git push origin fix/x dev",
+    "git push origin feat/",
+    "git push origin fix/",
+    "git push origin feat/$B",
+    "git push origin feat/x$B",
+    'git push origin "feat/$B"',
+    "git push -u origin feat/x main",
+    "git push -u origin feat/x:main",
+    "git push --set-upstream origin fix/x --tags",
+    "rtk git push origin feat/x main",
+    "rtk git push origin fix/x:main",
+    "rtk git push -u origin feat/x --tags",
+    "cd repo && git push origin feat/x main",
+    "git -C repo push origin feat/x:main",
     "git push origin feat/x$(echo :main)",
     "git push origin feat/x`printf :main`",
     "git push origin feat/${B}",
@@ -119,24 +139,15 @@ ASK = [
     "git push origin dev",
     "git push origin staging",
     "git push origin main",
-    "git push origin feat/x:main",
     "git push origin HEAD:feat/x",
     "git push --all",
     "git push --mirror origin",
     "git push --tags",
-    "git push origin feat/x --tags",
     "git push origin --delete feat/x",
     "git push origin other/x",
     "git push origin hotfix/x",
     "git push origin chore/x",
-    "git push origin feat/",
-    "git push origin fix/",
     "git push origin feat",
-    "git push origin feat/$B",
-    "git push origin feat/x main",
-    'git push origin "feat/$B"',
-    "git push origin feat/x$B",
-    "git push origin feat/x --no-verify",
     "git push upstream feat/x",
     "git push -u upstream fix/x",
     "git push --set-upstream",
@@ -256,6 +267,12 @@ class ClassifyTest(unittest.TestCase):
     def test_substitution_push_deny_tells_the_user_to_run_it(self) -> None:
         decision, reason = bash_guard.classify("git push origin feat/x$(echo :main)")
         self.assertEqual(decision, "deny")
+        self.assertIn("run it yourself", reason)
+
+    def test_rider_deny_says_to_push_the_branch_alone(self) -> None:
+        decision, reason = bash_guard.classify("git push origin feat/x main")
+        self.assertEqual(decision, "deny")
+        self.assertIn("alone", reason)
         self.assertIn("run it yourself", reason)
 
     def test_work_branch_prefixes_are_feat_and_fix(self) -> None:
