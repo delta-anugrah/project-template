@@ -491,3 +491,6 @@ def test_docs_name_the_ci_gates_and_the_renovate_app(render):
     contributing = (project / "CONTRIBUTING.md").read_text()
     assert "secrets with gitleaks (`make secrets-scan`)" in contributing
     assert ".github/workflows/ghcr-cleanup.yml" in contributing
+    assert (
+        "pulls the renovate, osv-scanner, actionlint and zizmor images" in contributing
+    )

@@ -138,6 +138,16 @@ def test_trust_proxy_in_env_example_with_api_or_web(render, answers_set, present
     assert ("...proxySchema.shape" in schema) is present
 
 
+@pytest.mark.parametrize("answers_set", ["full", "web-only"])
+def test_trust_proxy_docs_warn_about_spoofing(render, answers_set):
+    project = render(answers_set=answers_set)
+    env = (project / ".env.example").read_text()
+    assert "or clients can spoof X-Forwarded-For" in env
+    api_md = project / "docs/api.md"
+    if answers_set == "full":
+        assert "otherwise clients can spoof `X-Forwarded-For`" in api_md.read_text()
+
+
 def test_env_example_secrets_are_placeholders(render):
     text = (render(answers_set="full") / ".env.example").read_text()
     assert "DATABASE_URL=postgres://app:change-me@localhost:5432/demo-shop" in text

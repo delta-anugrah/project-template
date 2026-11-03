@@ -1,3 +1,4 @@
+// managed by project-template: change it upstream
 import { describe, expect, it } from "vitest";
 import { listenHost } from "./listen-host.js";
 

@@ -57,6 +57,8 @@ TEMPLATE_OWNED_API = (
     "apps/api/src/health/**",
     "apps/api/src/testing/**",
     "apps/api/src/pagination.ts",
+    "apps/api/src/listen-host.ts",
+    "apps/api/src/listen-host.test.ts",
     "apps/api/src/openapi-document.ts",
     "apps/api/src/auth/policy.ts",
     "apps/api/src/auth/permit.ts",
