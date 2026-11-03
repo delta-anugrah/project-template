@@ -378,6 +378,7 @@ Targets:
 | Build | `build`, `web-build`, `api-docs` |
 | Database | `db-up`, `db-migrate`, `db-new-migration NAME=`, `db-reset` (local only, guarded) |
 | Release | `deploy-staging`, `deploy-production` (optional `V=`) **(user, 2026-11-03)**; phase 2: `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
+| Repo | `github-setup`, `template-update` |
 
 Release commands **(user, 2026-11-03)**:
 
@@ -385,7 +386,6 @@ Release commands **(user, 2026-11-03)**:
 - `make deploy-production` (was `make release V=`) needs no `V=`. It reads the latest GitHub Release, shows the commits since then, and suggests the next semver from the Conventional Commits. Enter accepts the suggestion, then a y/N prompt confirms. `V=` stays optional for non-interactive runs. Production retags the same image digest, with no rebuild.
 - A push to `dev` builds no image.
 - In phase 1 both commands stop after the GHCR image, the tag and the GitHub Release. They print a clear message that the server deploy is not active yet (phase 2).
-| Repo | `github-setup`, `template-update` |
 
 ## 10. Branch flow
 
@@ -413,7 +413,7 @@ The scripts check before moving any ref:
 - CI is green on the exact SHA;
 - every commit in the range comes from a PR with at least `required_approvals` approvals from people other than the PR author **(user: approval must work on free plans too)**. This check runs on every plan; on Free it is the main enforcement. Two **(call)** details:
   - PRs opened by bots (Renovate) still need a human approval, and no account is exempt.
-  - `required_approvals: 0` is allowed for solo repos. Promote and release then label the release "unreviewed" in their output and in the GitHub Release notes.
+  - `required_approvals: 0` is allowed for solo repos. `deploy-staging` and `deploy-production` then label the release "unreviewed" in their output and in the GitHub Release notes.
 - prod needs a typed confirmation of the version.
 
 ## 11. CI/CD and deploy

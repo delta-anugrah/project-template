@@ -74,8 +74,8 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 ## Later
 
 - [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`)
-- [ ] P8 Phase 2: server deploy (`deploy/`, compose policy, `infra` pinned tag, throwaway-server test, rollback, scan-deployed, restore-drill, 🚀 DEPLOY Discord notify, `make logs`, runbooks)
-- [ ] P9 Phase 2: DigitalOcean final check (`v1.0.0`)
+- [ ] P8 Server deploy (phase 2, `v0.10.0` proposed): `deploy/`, compose policy, `infra` pinned tag, throwaway-server test, rollback, scan-deployed, restore-drill, 🚀 DEPLOY Discord notify, `make logs`, runbooks
+- [ ] P9 DigitalOcean final check (phase 2, `v1.0.0`)
 - [ ] Future plans in the roadmap's "Later" section: edge mode and multi-language
 - [ ] Flaky test: `flow-guard` exited with git status 128 once in a test run; capture output next time
 - [ ] Flaky test: prettier/eslint failed once in a test run and passed on rerun; capture output next time

@@ -56,6 +56,13 @@ def test_settings_deny_keeps_env_example_readable(render):
     assert "Read(./.env.example)" in s["permissions"]["allow"]
 
 
+def test_settings_asks_before_the_release_commands(render):
+    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
+    ask = s["permissions"]["ask"]
+    assert "Bash(make deploy-staging*)" in ask
+    assert "Bash(make deploy-production*)" in ask
+
+
 def test_settings_denies_reading_env_files_at_any_depth(render):
     s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
     assert "Read(**/.env)" in s["permissions"]["deny"]

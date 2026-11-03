@@ -22,7 +22,7 @@ Run `make test` to check the template. Design: `docs/superpowers/specs/2026-10-2
 - Mobile apps.
 - Databases other than PostgreSQL.
 - A UI kit or design system beyond the shadcn/ui setup.
-- Server deploy. It arrives in phase 2.
+- Server deploy. It arrives in phase 2 (see the [roadmap](docs/superpowers/plans/2026-10-26-roadmap.md)).
 
 ## Usage
 
