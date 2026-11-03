@@ -4,6 +4,7 @@ Status: draft, waiting for approval · Date: 2026-10-26 · Repo: `delta-anugrah/
 
 Audience: the engineer who builds the template, and the owner who approves it.
 Markers: **(user)** = decided by the owner. **(call)** = Claude's call, owner may change it.
+**(user, 2026-11-03)** marks the owner's decisions of 2026-11-03: the phase split (section 18), the release commands `make deploy-staging` and `make deploy-production` (sections 9, 10, 11, 15), `make start`, and the target renames (section 9). "Plan 5 decision N" points to the decisions list in `docs/superpowers/plans/2026-11-02-plan-5-docker-supply-chain.md`.
 Everything not marked is a consequence of those decisions or a verified fact.
 
 ---
@@ -113,6 +114,8 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 ├─ AGENTS.md -> CLAUDE.md    # symlink
 ├─ README.md                 # quick start in 15 minutes
 ├─ Makefile                  # the single entry point for local work and CI
+├─ make/                     # one make file per component, plus docker.mk and supply-chain.mk
+├─ Dockerfile                # one multi-target file: api, web, worker, migrator (plan 5 decision 1)
 ├─ compose.yml               # local: postgres, mailpit, full-stack profile
 ├─ .env.example              # every env var; CI checks it against the schema
 ├─ .nvmrc .editorconfig .gitattributes .gitignore .dockerignore
@@ -134,10 +137,11 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 │                            # security, github-setup, adr/, runbooks/, progress/ (archive)
 ├─ deploy/                   # compose.yml (app services), deploy config (data only), README.md
 ├─ scripts/                  # doctor, check-env-example, check-grype-ignores, ai-lint,
-│                            # approvals-check, promote, release, github-setup
+│                            # check-osv, check-eol, smoke-image, ghcr-cleanup,
+│                            # approvals-check, deploy-staging, deploy-production, github-setup
 ├─ .claude/                  # settings.json, hooks/, agents/, skills/, rules/, README.md
 ├─ .github/                  # workflows/, actions/notify, CODEOWNERS, pull_request_template.md
-├─ renovate.json .grype.yaml .gitleaks.toml
+├─ renovate.json .grype.yaml osv-scanner.toml .gitleaks.toml
 └─ SECURITY.md CONTRIBUTING.md
 ```
 
@@ -324,7 +328,7 @@ Gates:
 - **CI order:**
   1. quick: format, lint, typecheck, unit, contracts, env-example check, ai-lint.
   2. integration: Postgres service, migrations from empty, drift check.
-  3. e2e: runs on `promote-staging`, nightly on `dev`, and on PRs that touch `apps/web` **(call)**.
+  3. e2e: runs on `deploy-staging`, nightly on `dev`, and on PRs that touch `apps/web` **(call)**.
 
 ## 9. Docker, Makefile, local development
 
@@ -335,10 +339,11 @@ Dockerfile (one per app, or one multi-target file):
 - Multi-stage: deps → build → runtime.
 - The base image `node:<exact>-<variant>@sha256:…` comes in as an ARG that Renovate manages.
 - BuildKit cache mounts.
-- Install with `pnpm install --frozen-lockfile --prod --ignore-scripts`, with explicit build allowances.
+- Install with `pnpm install --frozen-lockfile --ignore-scripts` in the deps stage, with explicit build allowances, then `pnpm --filter <app> deploy --prod --ignore-scripts` per app for its runtime dependencies (plan 5 decision 3; this replaces a single `pnpm install --prod`).
 - pnpm is installed explicitly, not through corepack.
 - The runtime stage has no npm, pnpm or yarn.
-- Runs as a non-root user, with a `HEALTHCHECK`, OCI labels (source, revision, version) and a separate `migrator` target.
+- Runs as a non-root user, with OCI labels (source, revision, version) and a separate `migrator` target.
+- `HEALTHCHECK` (plan 5 decision 6): web and api ask `GET /health`; the worker passes while its heartbeat file is younger than 30 s; the `migrator` has none, because it runs once and exits.
 - No secrets in build args. Use `--mount=type=secret` instead.
 - The `.dockerignore` is allowlist-style and excludes `.env*`, `.git`, `.claude` and `docs`.
 
@@ -352,24 +357,34 @@ Dockerfile (one per app, or one multi-target file):
 Local modes **(call)**:
 
 - `make dev`: services run in Docker and the apps run on the host, for fast reload. It starts every app target at once (`api-dev`, `web-dev`, through `DEV_TARGETS`); `make api-dev` is Postgres plus the api, and the worker runs with `pnpm --filter @<slug>/worker dev`.
-- `make up`: the full stack runs in Docker with production-like images.
+- `make up`: the full stack runs in Docker with production-like images. `make down` stops it.
+- `make start` **(user, 2026-11-03)**: a production build of every app, then every app runs on the host without Docker. Web runs from Next's standalone server, the one its image runs.
 
 Makefile:
 
 - Compatible with GNU make 3.81, every target `.PHONY`, plus a `help` target.
-- CI runs `make ci` and nothing else.
+- CI runs `make ci`, after one secrets scan: `_verify.yml` installs gitleaks and runs `make secrets-scan RANGE=<a>..<b>` first (plan 5 decision 10). `make ci` is `check`, `check-renovate` and `audit` (plus `db-check` and `coverage` with a database); `check-renovate` and `audit` need Docker and network, so they stay out of `make check` **(call, plan 5)**.
+- Renames **(user, 2026-11-03)**: `fmt` became `format` and `fmt-check` became `check-format`; `lint-workflows` merged into `check-workflows`. The old names stay as aliases for one version and print "use the new name". `e2e` is unchanged. `check-workflows` always runs the policy check; it runs actionlint and zizmor when Docker is reachable, prints a skip notice locally without Docker, and fails when `CI=true` **(call, plan 5)**.
 
 Targets:
 
 | Group | Targets |
 | --- | --- |
 | Setup | `doctor`, `setup` |
-| Run locally | `dev`, `api-dev`, `web-dev`, `up` |
-| Checks | `check`, `fmt`, `lint`, `typecheck`, `ci` |
-| Tests | `test`, `test-integration`, `e2e`, `load`, `smoke`, `deploy-test` |
+| Run locally | `dev`, `api-dev`, `web-dev`, `start`, `up`, `down` |
+| Checks | `check`, `format`, `check-format`, `lint`, `typecheck`, `check-workflows`, `ci` |
+| Supply chain | `audit`, `secrets-scan RANGE=`, `check-renovate`, `check-grype-ignores`, `scan`, `scan-image IMAGE=` |
+| Tests | `test`, `test-integration`, `e2e`, `load`, `smoke`, `deploy-test` (phase 2) |
 | Build | `build`, `web-build`, `api-docs` |
 | Database | `db-up`, `db-migrate`, `db-new-migration NAME=`, `db-reset` (local only, guarded) |
-| Release | `promote-staging`, `release V=`, `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
+| Release | `deploy-staging`, `deploy-production` (optional `V=`) **(user, 2026-11-03)**; phase 2: `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
+
+Release commands **(user, 2026-11-03)**:
+
+- `make deploy-staging` (was `make promote-staging`) builds the images through `_image.yml` and moves the `staging` ref.
+- `make deploy-production` (was `make release V=`) needs no `V=`. It reads the latest GitHub Release, shows the commits since then, and suggests the next semver from the Conventional Commits. Enter accepts the suggestion, then a y/N prompt confirms. `V=` stays optional for non-interactive runs. Production retags the same image digest, with no rebuild.
+- A push to `dev` builds no image.
+- In phase 1 both commands stop after the GHCR image, the tag and the GitHub Release. They print a clear message that the server deploy is not active yet (phase 2).
 | Repo | `github-setup`, `template-update` |
 
 ## 10. Branch flow
@@ -380,15 +395,15 @@ Branches:
 
 - **`dev`:** the integration branch, with no server **(user)**. It is the GitHub default branch, so feature PRs, Renovate config and scheduled workflows all live there **(call, required by the Renovate constraint)**.
 - **Feature branches:** `<type>/<kebab>`, cut from `dev`, with a PR back into `dev`, squash merge, CI `verify` green, and review according to the plan (section 15) **(user)**.
-- **`staging`:** has a room on a server. It moves only through `make promote-staging`, a fast-forward to a `dev` commit with green CI **(user)**.
-- **`main`:** has a room on a server. It moves only through `make release V=x.y.z` (a fast-forward to the staging commit that passed QA) and through hotfix PRs **(user)**.
+- **`staging`:** has a room on a server. It moves only through `make deploy-staging` **(user, 2026-11-03)**, a fast-forward to a `dev` commit with green CI **(user)**.
+- **`main`:** has a room on a server. It moves only through `make deploy-production` **(user, 2026-11-03)** (a fast-forward to the staging commit that passed QA) and through hotfix PRs **(user)**.
 - **Tags:** `vX.Y.Z` on `main` is the production release **(user)**.
 
 Hotfix: cut `hotfix/*` from `main` and open a PR into `main` (merged by a maintainer). Then:
 
 1. The image is built once.
 2. CI, integration, e2e and image smoke run.
-3. `make release` deploys it to prod, with post-deploy smoke and auto-revert.
+3. `make deploy-production` deploys it to prod, with post-deploy smoke and auto-revert (the server part arrives in phase 2).
 
 A workflow then opens a back-merge PR `main → dev`, which is the only PR type allowed to merge with a merge commit. Hotfixes skip the staging server, protected by the gates above **(call)**. The next normal release refuses to run until `main` is an ancestor of `staging`, which means the back-merge has been promoted. The error message says exactly that.
 
@@ -415,12 +430,12 @@ Every workflow:
 
 | Workflow | Trigger | Does |
 | --- | --- | --- |
-| `_verify.yml` | reusable | `make ci` with a Postgres service; uploads reports |
+| `_verify.yml` | reusable | gitleaks over the commit range (`make secrets-scan`), then `make ci` with a Postgres service; uploads reports |
 | `ci.yml` | PR into dev/main, push to dev | `_verify` |
 | `_image.yml` | `workflow_call` (input `sha`; plan 6 calls it) + dispatch; never on push | `check-grype-ignores`, then one matrix leg per image target: pushes `ghcr.io/<owner>/<repo>/<target>:sha-<40>` with SBOM + max provenance, Grype scans the pushed digest, and the `digests` output is one JSON object of target to digest |
-| `e2e.yml` (if web) | `workflow_call` (the promote workflow, plan 6); nightly 02:00 UTC on dev; PRs into dev/main that touch `apps/web/**`, `e2e/**`, `playwright.config.ts`, `packages/core/**` or `pnpm-lock.yaml` | `make e2e`; uploads the traces on failure |
-| `promote.yml` | dispatch (`make promote-staging`) | Resolves the SHA (dev HEAD by default) → runs the checks → builds images once (`sha-<40>` with SBOM + provenance attestations) → Grype scans by digest → moves the `staging` ref → deploys staging → smoke → records the deployed digests → notify |
-| `release.yml` | dispatch (`make release V=`) | Runs the checks (main is an ancestor of staging; staging is healthy on that SHA; the version is unused) → moves the `main` ref → tags `vX.Y.Z` → retags the digest (`imagetools create`, no rebuild) → deploys prod → smoke through the public URL → creates a GitHub Release → notify. A hotfix SHA builds and scans its image first. On Free plans the same steps run locally through `scripts/release` (section 15). Release notes **(user: every new feature and fix is listed)**: git-cliff over the commits since the previous tag, skipping merge commits. They are grouped as Breaking changes, Features, Fixes, Security, Performance and Other, and each line links its PR. Upgrade notes follow: env vars added or removed in `.env.example`, and migrations added under `db/migrations/`. The notes go into the annotated tag and the GitHub Release. The release fails if a commit in the range isn't a Conventional Commit, or if the notes are empty. `make release-notes V=` previews them, and `release-gate` checks them against the PRs merged since the last tag |
+| `e2e.yml` (if web) | `workflow_call` (the `deploy-staging` workflow, plan 6); nightly 02:00 UTC on dev; PRs into dev/main that touch `apps/web/**`, `e2e/**`, `playwright.config.ts`, `packages/core/**` or `pnpm-lock.yaml` | `make e2e`; uploads the traces on failure |
+| `promote.yml` | dispatch (`make deploy-staging`) **(user, 2026-11-03)** | Resolves the SHA (dev HEAD by default) → runs the checks → builds images once through `_image.yml` (`sha-<40>` with SBOM + provenance attestations) → Grype scans by digest → moves the `staging` ref. Phase 2 adds: deploys staging → smoke → records the deployed digests → notify |
+| `release.yml` | dispatch (`make deploy-production`, optional `V=`) **(user, 2026-11-03)** | Runs the checks (main is an ancestor of staging; the version is unused) → moves the `main` ref → tags `vX.Y.Z` → retags the digest (`imagetools create`, no rebuild) → creates a GitHub Release. Phase 2 adds: staging is healthy on that SHA → deploys prod → smoke through the public URL → notify. A hotfix SHA builds and scans its image first. On Free plans the same steps run locally through `scripts/release` (section 15). Release notes **(user: every new feature and fix is listed)**: git-cliff over the commits since the previous tag, skipping merge commits. They are grouped as Breaking changes, Features, Fixes, Security, Performance and Other, and each line links its PR. Upgrade notes follow: env vars added or removed in `.env.example`, and migrations added under `db/migrations/`. The notes go into the annotated tag and the GitHub Release. The release fails if a commit in the range isn't a Conventional Commit, or if the notes are empty. `make release-notes V=` previews them, and `release-gate` checks them against the PRs merged since the last tag |
 | `pr-lint.yml` | PR opened, edited, synchronized or reopened | `scripts/check-pr.mjs` on the PR title and body, both passed through `env:`; `check-docs-impact`; job `flow-guard`: a PR base must be `dev`, or `main` for `hotfix/*` (here, not in `ci.yml`, so retargeting a PR re-runs it; check name `pr-lint / flow-guard`) |
 | `rollback.yml` | dispatch | Env, version and typed confirmation → checks the image exists → rolls back with no migrations → smoke |
 | `backmerge.yml` | push to main that is not a fast-forward | Opens a PR `main → dev` |
@@ -488,7 +503,7 @@ CI checks:
 
 Images:
 
-- A Grype gate runs in `promote.yml` before deploy: it fails on high/critical findings that have a fix.
+- A Grype gate runs in `_image.yml` on every pushed digest: it fails on high/critical findings that have a fix. The image is pushed before its scan, so promote only from the `digests` output, never by tag (plan 5 decision 8).
 - BuildKit pushes SBOM and provenance attestations with the image.
 - No keyless cosign, because it publishes the private repo identity to the public Rekor log. Key-based signing can come later.
 
@@ -525,7 +540,7 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
 - **`AGENTS.md`:** a symlink to `CLAUDE.md`. **`.claude/README.md`** explains the layer to humans: it is a guard rail, not a security boundary.
 - **`.claude/settings.json`:** includes `$schema` and `attribution: {"commit": "", "pr": ""}`, plus `permissions.disableBypassPermissionsMode: "disable"` (under `permissions`, per the current Claude Code settings docs) **(call; remove it if the team needs bypass mode)**. Permissions:
   - allow: read-only git and the exact check commands (`make check`, `make test`, …);
-  - ask: `git push`, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the promote/release/rollback targets, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `package.json`, `db/migrations/**` and `.claude/**`;
+  - ask: `git push`, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the deploy-staging/deploy-production/rollback targets **(user, 2026-11-03)**, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `package.json`, `db/migrations/**` and `.claude/**`;
   - deny: reading or editing `**/.env`, `**/.env.*` (except `.env.example`), `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**` (reads of env files, `*.pem`, `*.key`, `~/.ssh` and `~/.aws` are enforced by `file_guard` on the `Read`, `Grep` and `Glob` tools, plus `Read(**/.env)` in settings, because a broad `.env.*` deny would beat the `.env.example` allow); every force-push form, including the `rtk` forms; `git reset --hard`; `git diff --output`/`--no-index`; `docker compose down -v`; destructive `rm`.
 - **Hooks:** each one is called through its interpreter with `"$CLAUDE_PROJECT_DIR"`, so a lost exec bit cannot disable it. Python hooks must run on 3.9.
   - `bash_guard.py`: built on the sawit `guard.py` core, plus per-repo rules and a BLOCK/ALLOW table test that runs in CI. It returns deny for hard blocks and ask for release and deploy. It denies reading or searching secret files in any letter case or through a wildcard, brace or backslash aimed at them, and asks when a reader's or searcher's file argument holds any other wildcard, brace, `$` or backslash. If the guard itself crashes, it blocks only when the raw command contains a risky word.
@@ -576,7 +591,7 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - there is no AI attribution in commits or the PR body;
   - every agent and skill is referenced somewhere (a skill, a hook or CLAUDE.md).
 - **`.gitignore`:** `.claude/settings.local.json`, `CLAUDE.local.md`, `.claude/worktrees/`, `.remember/`, `.playwright-mcp/`.
-- **CODEOWNERS:** covers `.claude/`, `CLAUDE.md`, `.github/`, `deploy/`, `Dockerfile*` and `Makefile`.
+- **CODEOWNERS:** covers `.claude/`, `CLAUDE.md`, `.github/`, `deploy/`, `Dockerfile*`, `/.dockerignore` and `Makefile`.
 - **MCP:** no MCP servers by default **(call)**.
 
 ## 14. Docs and tracking
@@ -646,14 +661,15 @@ The plan is detected first and then confirmed by the owner **(user)**.
 
 On Free, the guards move elsewhere **(user: free mode is required)**:
 
-- **The usual checks:** promote and release run the approvals check, CI runs the flow guard, deploys refuse SHAs without green CI, and local hooks catch the rest.
-- **The prod SSH key is never stored in GitHub on Free (call, from the high-security bar).** GitHub cannot limit who reads secrets or runs workflows on a Free private repo. So on Free, `make release` runs the checks and the prod deploy from a maintainer's machine with that maintainer's own key. The server's forced command still applies. Staging deploys from CI.
-- **On paid plans** the prod key lives in the `production` environment. Only `v*` tags can use that environment, and only maintainers can create `v*` tags. `make release` dispatches `release.yml`. The command is the same on both plans.
+- **The usual checks:** `deploy-staging` and `deploy-production` run the approvals check, CI runs the flow guard, deploys refuse SHAs without green CI, and local hooks catch the rest.
+- **The prod SSH key is never stored in GitHub on Free (call, from the high-security bar).** GitHub cannot limit who reads secrets or runs workflows on a Free private repo. So on Free, `make deploy-production` runs the checks and the prod deploy from a maintainer's machine with that maintainer's own key. The server's forced command still applies. Staging deploys from CI.
+- **On paid plans** the prod key lives in the `production` environment. Only `v*` tags can use that environment, and only maintainers can create `v*` tags. `make deploy-production` dispatches `release.yml`. The command is the same on both plans.
 - **Staging stays open to any writer on Free.** That's why staging never holds production data (SEC-9).
 
 The script prints the manual steps it cannot do:
 
-- create the GitHub App for Renovate and promotion (once per org);
+- create the GitHub App for Renovate and promotion (once per org), and set the repo secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY` (without them `renovate.yml` skips with a notice);
+- set the repo variable `GHCR_CLEANUP_APPLY` to `true` once the cleanup dry run looks right;
 - add the bypass actors;
 - add the environment secrets;
 - ask `infra` for the room (server, tunnel hostname, Access service token), and create the DO Managed PostgreSQL when prod uses it.
@@ -662,12 +678,12 @@ The script prints the manual steps it cannot do:
 
 Monitoring is a **(call)**, required for production. Servers, uptime checks, heartbeats, log shipping and alert routing are run by `infra` (MON-1 to MON-5 and roadmap plan 7 in the `infra` spec (`infra/docs/superpowers/specs/2026-10-27-server-standard-design.md`)). This template makes the app produce what those checks read, and sends its own deploy messages.
 
-- **Health:** every app exposes `/health`, `/health/ready` and its version. Both answer `HEAD` with 200, because the free UptimeRobot plan sends `HEAD`.
+- **Health:** the api exposes `/health`, `/health/ready` and its version; web exposes `/health` with its release; the worker has no HTTP port and writes a heartbeat file that its `HEALTHCHECK` reads (plan 5 decision 6). The HTTP endpoints answer `HEAD` with 200, because the free UptimeRobot plan sends `HEAD`.
 - **Uptime:** UptimeRobot checks the prod and staging health URLs (`infra` MON-1).
 - **Heartbeats:** scheduled jobs ping healthchecks.io (`infra` MON-2).
 - **Logs:** JSON to stdout, rotated by the Docker daemon (`infra` CTR-2) and shipped to Grafana Cloud through Grafana Alloy (`infra` MON-4). Every error line carries `project`, `env`, `release` (version and git SHA), `requestId`, `route`, `source` (`api`, `worker` or `frontend`) and `err` with its type, message, stack and the first app frame as `file:line`.
 - **Error alerts:** a Grafana Cloud rule owned by `infra` reads `level=error` lines grouped by project, env and error. A new error goes to `#<project>-alert`; a prod spike (over 50 in 5 minutes) goes to `#alert-darurat`. Expected delay is 1 to 2 minutes.
-- **Frontend errors:** a small reporter (`window.onerror`, `unhandledrejection`, a React error boundary) posts to an app endpoint that is rate-limited, size-capped and scrubs PII, then logs a `level=error`, `source=frontend` line with the fields above. Source maps are built but never served; the endpoint maps the stack to source `file:line` before logging. The endpoint is `POST /client-errors`, a Next route handler in `apps/web`, so it works in web-only projects (plan 4 decision 4). Limits: a 16 KiB body, 30 reports a minute per IP, a global cap of 120 well-formed reports a minute per process across all clients (charged only after the per-IP check, so one client cannot use up the budget), and emails and long digit runs scrubbed. `err.type` keeps only native error names (`Error`, `TypeError`, `ChunkLoadError` and the like); any other name becomes `FrontendError`, so a client cannot open new error groups and alerts. The source maps are moved to the private, git-ignored `apps/web/.sourcemaps/` and never served (plan 4 decision 5); deploy must ship that folder (TODO, plan 5).
+- **Frontend errors:** a small reporter (`window.onerror`, `unhandledrejection`, a React error boundary) posts to an app endpoint that is rate-limited, size-capped and scrubs PII, then logs a `level=error`, `source=frontend` line with the fields above. Source maps are built but never served; the endpoint maps the stack to source `file:line` before logging. The endpoint is `POST /client-errors`, a Next route handler in `apps/web`, so it works in web-only projects (plan 4 decision 4). Limits: a 16 KiB body, 30 reports a minute per client key, a global cap of 120 well-formed reports a minute per process across all clients (charged only after the per-client check, so one client cannot use up the budget), and emails and long digit runs scrubbed. `err.type` keeps only native error names (`Error`, `TypeError`, `ChunkLoadError` and the like); any other name becomes `FrontendError`, so a client cannot open new error groups and alerts. The source maps are moved to the private, git-ignored `apps/web/.sourcemaps/` and never served (plan 4 decision 5); the web image ships that folder next to its server. The client key is the `TRUST_PROXY`-th address from the right of `X-Forwarded-For` (plan 5 decision 7). With `TRUST_PROXY=0`, the default, the header is ignored and all clients share one bucket. The api sets Fastify's `trustProxy` to the same hop count.
 - **Error tracking SDK:** optional and off by default. A Sentry-compatible SDK switches on only when `SENTRY_DSN` is set (Sentry or self-hosted GlitchTip). Events are tagged with `requestId`, the release and the environment, and PII is scrubbed before sending.
 - **Server metrics and host checks:** Grafana Alloy metrics and `resource-check.sh`, both run by `infra` (MON-3, MON-4).
 - **Discord:** the layout and Indonesian message template agreed on 2026-10-27 (shared `#alert-darurat` and `#alert-server`; per project `#<project>-diskusi`, `#<project>-alert`, `#<project>-deploy`). `.github/actions/discord-notify` sends the 🚀 DEPLOY message to `#<project>-deploy`; its webhook URL is a per-environment secret, never hardcoded.
@@ -677,28 +693,37 @@ Monitoring is a **(call)**, required for production. Servers, uptime checks, hea
 - **Template CI:** a matrix of Copier answer sets (`full`, `api-only`, `web-only`, `worker-only` and `free` in `.github/workflows/template-ci.yml`; `worker-only` joined in plan 4, decision 6), plus an `other` entry for the integration tests no answer set selects, so each integration test runs in exactly one entry. An `e2e` job runs Playwright on the rendered `web-only` and `full` sets and uploads the traces on failure. For each set, CI:
   1. generates the project into a temp dir;
   2. runs `make ci` with Postgres;
-  3. builds the images and runs a container smoke test;
+  3. builds the images and runs a container smoke test (plan 5);
   4. runs ai-lint, actionlint and zizmor on the generated workflows;
-  5. runs the compose policy check on the generated `deploy/compose.yml` and, for the full-stack set, the throwaway-server deploy test with `infra`'s scripts at a pinned tag (section 18).
+  5. phase 2: runs the compose policy check on the generated `deploy/compose.yml` and, for the full-stack set, the throwaway-server deploy test with `infra`'s scripts at a pinned tag (section 18).
 - **Releases:** semver tags plus a CHANGELOG. Generated repos run `make template-update`, and the change comes in as a PR.
 - **Mirror:** a scheduled workflow in `marcoabelz/project-template` pulls from the org repo with a read-only fine-grained token. No write credential to the org is stored outside the org **(call)**. It syncs branches and tags, so personal and other-org projects can use the mirror as their template source.
 
 ## 18. Phases and acceptance
 
-The work is split into two phases **(user)**. Everything is built and tested in phase 1, including deploy. Phase 2 only checks it on real DigitalOcean.
+The work is split into two phases **(user)**. The owner redrew the line on 2026-11-03 **(user, 2026-11-03)**: phase 1 now ends at an image in GHCR, and everything that touches a server moved to phase 2. Before that, phase 1 also built the deploy and tested it against a throwaway server, and phase 2 only checked it on real DigitalOcean.
 
-**Phase 1: build everything and test it without a cloud server (now).** Scope:
+**Phase 1: from zero to an image in GHCR, with no server (now).** Images are built through GitHub Actions. Scope:
 
 - the Copier template and its questions;
 - the Node/TS skeleton (web, api, worker, contracts, core) with the example module;
 - the coding standard and lint;
-- every test layer, the Docker images, the Makefile;
-- all workflows in section 11, including the deploy steps of promote/release, `rollback.yml`, `scan-deployed.yml` and `restore-drill.yml`;
-- the project side of deploy (app compose file and data-only deploy config in the image, the compose policy check) and the Free-plan local prod release (`scripts/release`);
-- the monitoring hooks: health endpoints that answer `HEAD`, the error log fields, the frontend error reporter, the optional error-tracking SDK, and deploy notifications;
-- the supply-chain checks, the whole Claude layer, docs, TODO/PROGRESS, Postman, `make github-setup`, and the template self-test.
+- every test layer, the Docker images, the Makefile and local development (`make dev`, `make start`, `make up`);
+- the workflows in section 11 that need no server: `_verify.yml`, `ci.yml`, `pr-lint.yml`, `e2e.yml`, `_image.yml`, `renovate.yml`, `eol.yml`, `ghcr-cleanup.yml`, `backmerge.yml`, `template-update.yml`, and the GHCR part of `promote.yml` and `release.yml`;
+- `make deploy-staging` and `make deploy-production` up to the GHCR image, the tag and the GitHub Release with its release notes; both print that the server deploy is not active yet (section 9);
+- the monitoring hooks inside the app: health endpoints that answer `HEAD`, the error log fields, the frontend error reporter and the optional error-tracking SDK;
+- the supply-chain checks, the whole Claude layer, docs, TODO/PROGRESS, Postman, `make github-setup`, the mirror and the template self-test.
 
-Deploy is tested against a throwaway server **(call)**:
+**Phase 2: everything that touches a server (later).** Scope:
+
+- the project side of deploy: `deploy/` (app compose file and data-only deploy config in the image) and the compose policy check;
+- `infra`'s scripts at a pinned tag, and the throwaway-server deploy test below;
+- the server steps of `promote.yml` and `release.yml` (deploy, smoke, auto-revert, recorded digests), `rollback.yml`, `scan-deployed.yml` and `restore-drill.yml`;
+- the Free-plan local prod release (`scripts/release`);
+- the 🚀 DEPLOY Discord notifications, `make logs`, `make status`, `make rollback` and the runbooks;
+- the final check on DigitalOcean.
+
+The deploy is first tested against a throwaway server **(call)**:
 
 - **In template CI:** the GitHub Actions Ubuntu runner plays the server.
   1. One room is set up on it with `infra`'s `ssh-entry`, `deploy.sh` and host Caddy, from a pinned `infra` tag **(call)**.
@@ -710,7 +735,7 @@ Deploy is tested against a throwaway server **(call)**:
 - **On a laptop:** the same test can run against a local Ubuntu VM (OrbStack or Multipass), as `make deploy-test`.
 - **When it runs:** the job triggers on changes under `deploy/`, `scripts/` or the deploy workflows, a new pinned `infra` tag, plus once a week.
 
-**Phase 2: final check on DigitalOcean (later, when the account is ready).** Only what a real cloud server can prove:
+The final check on DigitalOcean covers only what a real cloud server can prove:
 
 - a real DNS name served through the Cloudflare Tunnel;
 - the DO Cloud Firewall;
@@ -720,28 +745,36 @@ Deploy is tested against a throwaway server **(call)**:
 - the daily scan of an image that is really deployed;
 - a Free-plan prod release from a maintainer's machine to a real server.
 
-**`v0.9.0` (end of phase 1)** ships when all of these hold:
+**`v0.9.0` (end of phase 1)** ships when all of these hold **(user, 2026-11-03)**:
 
-1. Template CI is green for every answer set, including the component upgrade path.
-2. The throwaway-server deploy test is green: install, deploy, auto-revert of a broken release, manual rollback, and the Free-plan local release.
-3. On a sandbox repo, promote and release run end to end through the real workflows, deploying to the throwaway server.
-4. On a Free-plan sandbox repo, the free-mode approvals check blocks an unapproved commit.
-5. Renovate opens PRs on a sandbox repo, and the Grype gate fails on a known-vulnerable test image.
-6. A teammate who didn't build the template went from the README to `make dev` in 15 minutes or less.
-7. With `rtk` active, force push, `.env` reads and release attempts are blocked or prompted exactly as designed.
+1. Template CI is green for every answer set, including the component upgrade path, the image builds and the container smoke.
+2. On a sandbox repo, `make deploy-staging` and `make deploy-production` run end to end through the real workflows: images in GHCR scanned by digest, the `staging` ref moved, production retagged by digest with no rebuild, the tag and the GitHub Release with notes, and the "server deploy not active yet" message.
+3. On a Free-plan sandbox repo, the free-mode approvals check blocks an unapproved commit.
+4. Renovate opens PRs on a sandbox repo, and the Grype gate fails on a known-vulnerable test image.
+5. A teammate who didn't build the template went from the README to `make dev` in 15 minutes or less.
+6. With `rtk` active, force push, `.env` reads and release attempts are blocked or prompted exactly as designed.
 
-**`v1.0.0` (end of phase 2, ready for the team)** ships when the phase 2 list above passes on real DigitalOcean staging and prod.
+**`v1.0.0` (end of phase 2, ready for the team)** ships when all of these hold **(user, 2026-11-03)**:
+
+1. The throwaway-server deploy test is green: install, deploy, auto-revert of a broken release, manual rollback, and the Free-plan local release.
+2. On a sandbox repo, `make deploy-staging` and `make deploy-production` deploy end to end through the real workflows to the throwaway server.
+3. The DigitalOcean list above passes on real DigitalOcean staging and prod.
+
+Phase 1 needs:
+
+- sandbox repos on GitHub: one in delta-anugrah and one on a Free plan;
+- a second GitHub account for approvals (moved here from phase 2, because acceptance item 3 needs it);
+- the `delta-anugrah/project-template` repo itself.
+
+Creating any repo needs the owner's go-ahead at that step.
 
 Phase 2 needs:
 
+- a pinned `infra` tag that ships `ssh-entry` and `deploy.sh` (`infra` plan 5);
 - DigitalOcean billing;
-- two subdomains with DNS access;
-- a Free-plan repo;
-- a second GitHub account for approvals.
+- two subdomains with DNS access.
 
 Whether the phase 2 pilot is a real project or a throwaway sample is decided when phase 2 starts **(user: later)**.
-
-Phase 1 needs sandbox repos on GitHub (one in delta-anugrah, one on a Free plan), plus the `delta-anugrah/project-template` repo itself. Creating any of them needs the owner's go-ahead at that step.
 
 ## 19. Left to the builder
 
