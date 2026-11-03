@@ -55,6 +55,13 @@ SECRET = (
 READER = r"(?:cat|less|more|head|tail|bat|batcat|nl|tac|xxd|od|strings|base64|jq|sort|uniq|cp|source|\.)\s"
 # Any secret name after a search tool counts, even where it could be the pattern: -e, -f and "" make that unknowable.
 SEARCHER = r"(?:grep|egrep|fgrep|rg|awk|sed)\s"
+# A push of just one of these branches to origin runs without a question; settings.json allows the same prefixes.
+WORK_PREFIXES = ("feat", "fix")
+WORK_PUSH = (
+    r"(?:\s+(?:-u|--set-upstream))?\s+origin\s+(?:"
+    + "|".join(WORK_PREFIXES)
+    + r")/[\w.-]+(?:/[\w.-]+)*(?=\s*(?:$|[;&|)\n]))"
+)
 RM_TARGET = r"(?:/\*?|~/?\*?|\.{1,2}/?\*?|\*|\$\{?HOME\}?/?\*?)"
 
 RULES: list[tuple[str, str, str]] = [
@@ -95,7 +102,11 @@ RULES: list[tuple[str, str, str]] = [
         SEARCHER + SEG + SECRET,
         "do not search inside secret files (.env, keys, ~/.ssh, ~/.aws); to search for the name itself, escape the dot (\\.env).",
     ),
-    ("ask", GIT + r"push" + WORD_END, "git push publishes commits; confirm the branch first."),
+    (
+        "ask",
+        GIT + r"push" + WORD_END + r"(?!" + WORK_PUSH + r")",
+        "git push publishes commits; only `git push origin feat/<name>` and `fix/<name>` run without a question.",
+    ),
     ("ask", GIT + r"tag\s+(?!(?:-l|--list|-n\d*|--contains|--points-at|--merged|--no-merged|--sort)(?![\w-]))\S", "git tag creates or deletes a release tag."),
     ("ask", r"gh\s+pr\s+merge\b", "merging a PR changes a shared branch."),
     ("ask", r"gh\s+release\s+(?:create|delete|edit|upload)\b", "gh release changes a published release."),

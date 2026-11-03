@@ -14,9 +14,11 @@
 - Renamed make targets: `fmt` is `format`, `fmt-check` is `check-format`, and `lint-workflows` is merged into `check-workflows` (actionlint and zizmor run when Docker is reachable; without Docker a notice locally, a failure when `CI=true`).
 - Template CI builds and smokes the images in the integration job, so its timeout is now 60 minutes.
 - Secret masking in the Claude layer: `node scripts/mask-secrets.mjs` (also `| make mask`) masks tokens, passwords, URL credentials, `Authorization` headers, known token shapes and PEM keys in text piped to it, keeping the first 4 characters and `****`; the patterns live in `scripts/secret-patterns.json`, which the new `secret_notice` PostToolUse hook (after `Bash` and `Read`) also reads to remind Claude not to repeat a secret and to warn you. `CLAUDE.md` gets the rule, and `docs/security.md` a "Sharing output safely" section.
+- Fewer permission prompts: Claude no longer asks before editing `package.json`, and `git push origin feat/<name>` or `fix/<name>` (also with `-u`) runs without a question. Every other push still asks (a bare `git push`, `HEAD`, `dev`, `staging`, `main`, a refspec such as `feat/x:main`, `--all`, `--mirror`, `--tags`, any other branch or remote), and force pushes stay denied. `settings.json` now allows those two prefixes and lists the asking forms instead of the old `Bash(git push *)` ask rule.
 
 Upgrade notes:
 
+- `package.json` edits and pushes to `feat/*` or `fix/*` no longer ask; `.claude/settings.json` and `bash_guard.py` are template-owned, so a `copier update` brings this in.
 - Use `make format`, `make check-format` and `make check-workflows`. `make fmt`, `make fmt-check` and `make lint-workflows` still work for this version and print "use the new name"; they go away in the next one.
 - `make ci` now runs `make check-renovate` and `make audit`, which need Docker and network. A dependency with a license off the allowlist fails `make audit`: add a reasoned `[[PackageOverrides]]` entry to `osv-scanner.toml` after checking the real license.
 - Set the repository secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY` for a Renovate GitHub App; without them `renovate.yml` skips with a notice and no Renovate pull request appears.

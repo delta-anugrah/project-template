@@ -1,5 +1,6 @@
 import json
 import os
+import re
 
 import pytest
 import yaml
@@ -48,6 +49,37 @@ def test_settings_basics(render):
     assert "enableAllProjectMcpServers" not in s
     assert any("git push" in r for r in s["permissions"]["ask"])
     assert any("reset --hard" in r for r in s["permissions"]["deny"])
+
+
+def test_settings_no_longer_asks_for_package_json_edits(render):
+    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
+    ask = s["permissions"]["ask"]
+    assert not any("package.json" in r for r in ask)
+    assert "Edit(./Makefile)" in ask and "Write(./Makefile)" in ask
+
+
+def test_settings_allows_work_branch_pushes_and_asks_for_the_rest(render):
+    project = render(answers_set="full")
+    s = json.loads((project / ".claude/settings.json").read_text())
+    allow, ask = s["permissions"]["allow"], s["permissions"]["ask"]
+    # An ask rule beats a hook "allow", so a broad `git push *` ask would still prompt for a work branch.
+    assert "Bash(git push *)" not in ask and "Bash(rtk git push *)" not in ask
+    guard = (project / ".claude/hooks/bash_guard.py").read_text()
+    prefixes = re.search(r"WORK_PREFIXES = \(([^)]*)\)", guard).group(1)
+    for prefix in re.findall(r'"(\w+)"', prefixes):
+        for form in ("git push", "git push -u", "rtk git push"):
+            assert f"Bash({form} origin {prefix}/*)" in allow
+    assert not any(r.startswith("Bash(git push") and "feat" in r for r in ask)
+    for form in ("", " --all*", " --mirror*", " --tags*", " origin HEAD*"):
+        assert f"Bash(git push{form})" in ask
+    for branch in ("dev", "staging", "main"):
+        assert f"Bash(git push origin {branch}*)" in ask
+    force = [
+        "Bash(git push --force *)",
+        "Bash(git push -f *)",
+        "Bash(rtk git push -f *)",
+    ]
+    assert set(force) <= set(s["permissions"]["deny"])
 
 
 def test_settings_deny_keeps_env_example_readable(render):

@@ -17,6 +17,10 @@ DENY = [
     "git push --force origin dev",
     "git push -f",
     "git push origin +dev",
+    "git push origin feat/x --force",
+    "git push -f origin feat/x",
+    "git push origin +feat/x",
+    "rtk git push -f origin fix/x",
     "git push --force-with-lease",
     "rtk git push --force",
     "git -C repo push -fu origin dev",
@@ -99,8 +103,37 @@ DENY = [
     "grep x .e\\nv",
 ]
 ASK = [
-    "git push origin feat/x",
     "git push",
+    "git push origin",
+    "git push origin HEAD",
+    "git push origin dev",
+    "git push origin staging",
+    "git push origin main",
+    "git push origin feat/x:main",
+    "git push origin HEAD:feat/x",
+    "git push --all",
+    "git push --mirror origin",
+    "git push --tags",
+    "git push origin feat/x --tags",
+    "git push origin --delete feat/x",
+    "git push origin other/x",
+    "git push origin hotfix/x",
+    "git push origin chore/x",
+    "git push origin feat/",
+    "git push origin fix/",
+    "git push origin feat",
+    "git push origin feat/$B",
+    "git push origin feat/x main",
+    "git push origin feat/x --no-verify",
+    "git push upstream feat/x",
+    "git push -u upstream fix/x",
+    "git push --set-upstream",
+    "rtk git push",
+    "rtk git push origin main",
+    "rtk git push origin HEAD",
+    "git -C repo push origin main",
+    "git push origin feat/x && git push",
+    "git push origin feat/x; git push origin main",
     "git tag v1.0.0",
     "gh pr merge 12",
     "gh release create v1",
@@ -127,6 +160,17 @@ ASK = [
     "cat a\\ b.txt",
 ]
 ALLOW = [
+    "git push origin feat/x",
+    "git push origin fix/login-bug",
+    "git push origin feat/a/b.c_d-e",
+    "git push -u origin feat/x",
+    "git push --set-upstream origin fix/x",
+    "rtk git push origin feat/x",
+    "rtk git push -u origin fix/x",
+    "git -C repo push origin feat/x",
+    "cd repo && git push origin feat/x",
+    "git push origin feat/x && git status",
+    "git push origin feat/x | tail -3",
     "git status",
     "git log --oneline",
     "git diff dev...HEAD",
@@ -188,6 +232,15 @@ class ClassifyTest(unittest.TestCase):
         decision, reason = bash_guard.classify("git push --force origin dev")
         self.assertEqual(decision, "deny")
         self.assertIn("force", reason)
+
+    def test_push_ask_names_the_work_branch_exception(self) -> None:
+        decision, reason = bash_guard.classify("git push origin main")
+        self.assertEqual(decision, "ask")
+        self.assertIn("feat/", reason)
+        self.assertIn("fix/", reason)
+
+    def test_work_branch_prefixes_are_feat_and_fix(self) -> None:
+        self.assertEqual(bash_guard.WORK_PREFIXES, ("feat", "fix"))
 
     def test_search_deny_says_how_to_search_for_the_name(self) -> None:
         self.assertIn("\\.env", bash_guard.classify("grep -rn .env docs")[1])
