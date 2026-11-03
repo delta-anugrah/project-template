@@ -62,6 +62,9 @@ WORK_PUSH = (
     + "|".join(WORK_PREFIXES)
     + r")/[\w.-]+(?:/[\w.-]+)*(?=\s*(?:$|[;&|)\n]))"
 )
+# expose() turns a substitution into a separator, so WORK_PUSH alone would let feat/x$(echo :main) through.
+PUSH_EXPANSION = START + GIT + r"push" + WORD_END + SEG + r"\$"
+PUSH_EXPANSION_ASK = "a push whose arguments hold $(...), backticks or a variable can reach any branch; confirm it."
 RM_TARGET = r"(?:/\*?|~/?\*?|\.{1,2}/?\*?|\*|\$\{?HOME\}?/?\*?)"
 
 RULES: list[tuple[str, str, str]] = [
@@ -318,6 +321,8 @@ def classify(command: str, rules: list[tuple[str, str, str]] = RULES + LOCAL_RUL
         for decision, pattern, reason in rules:
             if decision == wanted and re.search(START + pattern, code):
                 return decision, reason
+    if re.search(PUSH_EXPANSION, expose(command, mask=True)):
+        return "ask", PUSH_EXPANSION_ASK
     if expanded:
         return "ask", WILDCARD_ASK
     return "allow", ""

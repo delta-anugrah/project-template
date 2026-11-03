@@ -32,12 +32,12 @@ def _flags(spec: str) -> int:
 
 
 # Each rule is (name, compiled pattern, group to check); the catalog is the one list the Node script reads too.
-def load_rules(path: pathlib.Path = CATALOG) -> tuple[list[tuple[str, re.Pattern, int]], re.Pattern]:
+def load_rules(path: pathlib.Path = CATALOG) -> tuple[list[tuple[str, re.Pattern, int]], list[re.Pattern]]:
     catalog = json.loads(path.read_text(encoding="utf-8"))
     parts: dict = {}
     for name, value in catalog["parts"].items():
         parts[name] = _expand(value, parts)
-    ignore = re.compile(catalog["ignoreValue"]["pattern"], _flags(catalog["ignoreValue"]["flags"]))
+    ignore = [re.compile(i["pattern"], _flags(i["flags"])) for i in catalog["ignoreValue"]]
     rules = [
         (r["name"], re.compile(_expand(r["pattern"], parts), _flags(r["flags"])), r["group"])
         for r in catalog["patterns"]
@@ -45,10 +45,14 @@ def load_rules(path: pathlib.Path = CATALOG) -> tuple[list[tuple[str, re.Pattern
     return rules, ignore
 
 
-def found_kinds(text: str, rules: list, ignore: re.Pattern) -> list[str]:
+def _placeholder(value: str, ignore: list) -> bool:
+    return any(regex.search(value) for regex in ignore)
+
+
+def found_kinds(text: str, rules: list, ignore: list) -> list[str]:
     kinds = []
     for name, regex, group in rules:
-        if any(not ignore.search(m.group(group) or "") for m in regex.finditer(text) if m.group(group) is not None):
+        if any(not _placeholder(m.group(group), ignore) for m in regex.finditer(text) if m.group(group) is not None):
             kinds.append(name)
     return kinds
 

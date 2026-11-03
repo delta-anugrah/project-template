@@ -26,7 +26,7 @@ Run `make configure` to change the project answers (domains, deploy target and t
 
 ## Claude layer
 
-The `CLAUDE.md`, agents, skills, rules and hooks under `.claude` are checked by `make ai-lint`, which `make check` runs. It validates frontmatter, backticked paths, hook commands, the `AGENTS.md` symlink, the hook tests and commit attribution. Set `AI_LINT_BASE` to change the base branch it compares commits against (default: the dev branch on origin).
+The `CLAUDE.md`, agents, skills, rules and hooks under `.claude` are checked by `make ai-lint`, which `make check` runs. It validates frontmatter, backticked paths, hook commands, the `AGENTS.md` symlink, the hook tests and commit attribution. Set `AI_LINT_BASE` to change the base branch it compares commits against (default: the dev branch on origin). To share command output safely, see the "Sharing output safely" section of `docs/security.md`; the masker is tested in `scripts/mask-secrets.test.ts` and the `secret_notice` hook in `.claude/hooks/test_secret_notice.py`.
 
 ## Workflows and hooks
 

@@ -7,7 +7,7 @@ const MASK = "****";
 
 /** @typedef {{ name: string; pattern: string; flags: string; group: number; literal?: string }} Rule */
 
-/** @typedef {{ parts: Record<string, string>; ignoreValue: { pattern: string; flags: string }; patterns: Rule[] }} Catalog */
+/** @typedef {{ parts: Record<string, string>; ignoreValue: { pattern: string; flags: string }[]; patterns: Rule[] }} Catalog */
 
 /** @param {string} text @param {Record<string, string>} parts @returns {string} the text with every <NAME> part filled in */
 function expand(text, parts) {
@@ -31,7 +31,7 @@ const parts = Object.entries(catalog.parts).reduce(
   (done, [name, value]) => ({ ...done, [name]: expand(value, done) }),
   /** @type {Record<string, string>} */ ({}),
 );
-const ignoreValue = new RegExp(catalog.ignoreValue.pattern, catalog.ignoreValue.flags);
+const ignoreValues = catalog.ignoreValue.map(({ pattern, flags }) => new RegExp(pattern, flags));
 const rules = catalog.patterns.map((rule) => ({
   rule,
   regex: new RegExp(expand(rule.pattern, parts), `${rule.flags}gd`),
@@ -42,13 +42,18 @@ function mask(value) {
   return value.length <= KEEP ? MASK : `${value.slice(0, KEEP)}${MASK}`;
 }
 
+/** @param {string} value @returns {boolean} whether the whole value is a placeholder or already masked */
+function isPlaceholder(value) {
+  return ignoreValues.some((regex) => regex.test(value));
+}
+
 /** @param {string} text @param {{ rule: Rule; regex: RegExp }} entry @returns {string} */
 function applyRule(text, { rule, regex }) {
   let out = "";
   let last = 0;
   for (const match of text.matchAll(regex)) {
     const span = match.indices?.[rule.group];
-    if (!span || ignoreValue.test(match[rule.group] ?? "")) continue;
+    if (!span || isPlaceholder(match[rule.group] ?? "")) continue;
     const [start = 0, end = 0] = span;
     out += text.slice(last, start) + (rule.literal ?? mask(text.slice(start, end)));
     last = end;

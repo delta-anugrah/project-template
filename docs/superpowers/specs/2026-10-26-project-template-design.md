@@ -138,6 +138,7 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 ├─ deploy/                   # compose.yml (app services), deploy config (data only), README.md
 ├─ scripts/                  # doctor, check-env-example, check-grype-ignores, ai-lint,
 │                            # check-osv, check-eol, smoke-image, ghcr-cleanup,
+│                            # mask-secrets (+ secret-patterns.json, shared with the secret_notice hook),
 │                            # approvals-check, deploy-staging, deploy-production, github-setup
 ├─ .claude/                  # settings.json, hooks/, agents/, skills/, rules/, README.md
 ├─ .github/                  # workflows/, actions/notify, CODEOWNERS, pull_request_template.md
@@ -372,7 +373,7 @@ Targets:
 | --- | --- |
 | Setup | `doctor`, `setup` |
 | Run locally | `dev`, `api-dev`, `web-dev`, `start`, `up`, `down` |
-| Checks | `check`, `format`, `check-format`, `lint`, `typecheck`, `check-workflows`, `ci` |
+| Checks | `check`, `format`, `check-format`, `lint`, `typecheck`, `check-workflows`, `ci`, `mask` (masks secrets in piped text, `cmd | make mask`) **(user, 2026-11-03)** |
 | Supply chain | `audit`, `secrets-scan RANGE=`, `check-renovate`, `check-grype-ignores`, `scan`, `scan-image IMAGE=` |
 | Tests | `test`, `test-integration`, `e2e`, `load`, `smoke`, `deploy-test` (phase 2) |
 | Build | `build`, `web-build`, `api-docs` |
@@ -531,7 +532,7 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   1. What this is
   2. How to answer **(user)**: in the user's language, direct and to the point; use an analogy when something is complex
   3. Commands (with `make check` as the gate)
-  4. Rules (at most 15, by ID). Always included: MAINT-7 (docs never stale), MAINT-8 (one-line comments), MAINT-9 (SOLID), MAINT-10 (DRY), GIT-1 (no AI attribution). Also the skill rule **(user)**: when a procedure is complex, has many steps, or comes up a second time, capture it right away as a skill in `.claude/skills/` (using `write-skill`) and name it in the final report. Generic skills useful to every project go in `docs/TODO.md` as "move to template".
+  4. Rules (at most 15, by ID). Always included: MAINT-7 (docs never stale), MAINT-8 (one-line comments), MAINT-9 (SOLID), MAINT-10 (DRY), GIT-1 (no AI attribution). Also the skill rule **(user)**: when a procedure is complex, has many steps, or comes up a second time, capture it right away as a skill in `.claude/skills/` (using `write-skill`) and name it in the final report. Generic skills useful to every project go in `docs/TODO.md` as "move to template". Also three "Secrets" lines **(user, 2026-11-03)**: never show a raw secret (first 4 characters plus `****`), pipe any output the user is asked to paste back through `scripts/mask-secrets.mjs`, and warn before a step that holds credentials. Like the Skills line, these are non-ID lines and do not count toward the 15-rule cap.
   5. Never do (mirrors the guard)
   6. Traps (dated)
   7. When to read what

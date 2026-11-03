@@ -130,8 +130,64 @@ it("leaves ordinary text, SHAs, UUIDs, digests and the word token alone", () => 
   expect(maskSecrets(text)).toBe(text);
 });
 
+it("masks values that only look like placeholders", () => {
+  expect(maskSecrets("postgres://app:%21Xy9pass@db/x")).toBe("postgres://app:%21X****@db/x");
+  expect(maskSecrets("PASSWORD=$ecr3tValue")).toBe("PASSWORD=$ecr****");
+  expect(maskSecrets("API_KEY={noop}abcdef")).toBe("API_KEY={noo****");
+  expect(maskSecrets("PASSWORD=example-prod-Zx9")).toBe("PASSWORD=exam****");
+});
+
+it("leaves true placeholders alone", () => {
+  const text = [
+    "DB_PASSWORD=${DB_PASSWORD}",
+    "API_TOKEN=<your-token>",
+    "API_TOKEN=<your token>",
+    "PASSWORD=$DB_PASSWORD",
+    "PASSWORD=%DB_PASSWORD%",
+    "password: {{ secrets.DB_PASSWORD }}",
+    "SECRET=changeme",
+    "API_KEY=your_api_key",
+    "postgres://app:${DB_PASSWORD}@db/x",
+    "PASSWORD=$(cat /run/secrets/pw)",
+  ].join("\n");
+  expect(maskSecrets(text)).toBe(text);
+});
+
+it("masks a private key block that was cut off before its END line", () => {
+  const body = [alnum(64), alnum(64)].join("\n");
+  const cut = `ls\n-----BEGIN OPENSSH PRIVATE KEY-----\n${body}\n`;
+  expect(maskSecrets(cut)).toBe("ls\n-----BEGIN OPENSSH PRIVATE KEY----- **** \n");
+  const grep = "a.pem:-----BEGIN PRIVATE KEY-----\nb.pem:-----BEGIN PRIVATE KEY-----\n";
+  expect(maskSecrets(grep)).toBe(grep);
+});
+
+it("masks the whole value when it holds a comma, a semicolon or a closing bracket", () => {
+  expect(maskSecrets("PASSWORD=ab,cd;efgh")).toBe("PASSWORD=ab,c****");
+  expect(maskSecrets("{password: abcdefgh}")).toBe("{password: abcd****}");
+  expect(maskSecrets("f(token=abcdefgh)")).toBe("f(token=abcd****)");
+  expect(maskSecrets("url?token=abcdefgh&page=2")).toBe("url?token=abcd****&page=2");
+});
+
+it("masks a URL password that holds a raw @", () => {
+  expect(maskSecrets("postgres://u:pa@ssword@host/db")).toBe("postgres://u:pa@s****@host/db");
+});
+
+it("masks a Bearer or Basic credential in any header", () => {
+  expect(maskSecrets("X-Auth-Token: Bearer abcdefghijkl")).toBe("X-Auth-Token: Bearer abcd****");
+  expect(maskSecrets("x-api-key: Basic dXNlcjpwYXNz")).toBe("x-api-key: Basic dXNl****");
+});
+
+it("masks plural and named token keys but not token counts", () => {
+  expect(maskSecrets("GITHUB_TOKENS=abcdefghij")).toBe("GITHUB_TOKENS=abcd****");
+  expect(maskSecrets("apiKeys: abcdefghij")).toBe("apiKeys: abcd****");
+  expect(maskSecrets("SECRETS=abcdefghij")).toBe("SECRETS=abcd****");
+  expect(maskSecrets("max_tokens: 4096 input_tokens=12")).toBe("max_tokens: 4096 input_tokens=12");
+});
+
 it("does not mask a value that is already masked, so running twice changes nothing", () => {
-  const once = maskSecrets(`GITHUB_TOKEN=${github} postgres://u:longpassword@h/db`);
+  const once = maskSecrets(
+    `GITHUB_TOKEN=${github} postgres://u:longpassword@h/db X-Auth-Token: Bearer abcdefghijkl\nAuthorization: Basic dXNlcjpwYXNz`,
+  );
   expect(maskSecrets(once)).toBe(once);
   const pem = "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----";
   expect(maskSecrets(maskSecrets(pem))).toBe(

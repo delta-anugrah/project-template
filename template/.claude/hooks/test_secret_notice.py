@@ -27,6 +27,16 @@ SECRET_OUTPUTS = [
     "https://discord.com/api/webhooks/123456789012345678/" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ",
     PEM,
     "docker login --password hunter2hunter2",
+    "postgres://app:%21Xy9pass@db/x",
+    "PASSWORD=$ecr3tValue",
+    "API_KEY={noop}abcdef",
+    "PASSWORD=example-prod-Zx9",
+    "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAabcdefgh1234\nabcdefghij1234567890ABCD\n",
+    "PASSWORD=ab,cd;efgh",
+    "postgres://u:pa@ssword@host/db",
+    "X-Auth-Token: Bearer abcdefghijkl",
+    "GITHUB_TOKENS=abcdefghij",
+    "apiKeys: abcdefghij",
 ]
 CLEAN_OUTPUTS = [
     "",
@@ -38,6 +48,13 @@ CLEAN_OUTPUTS = [
     "API_KEY=changeme\nDB_PASSWORD=<your password>\nSESSION_SECRET=${SESSION_SECRET}",
     "GITHUB_TOKEN=ghp_****",
     "-----BEGIN RSA PRIVATE KEY----- **** -----END RSA PRIVATE KEY-----",
+    "-----BEGIN RSA PRIVATE KEY----- **** ",
+    "DB_PASSWORD=${DB_PASSWORD}\nAPI_TOKEN=<your-token>\nPASSWORD=$DB_PASSWORD\nPASSWORD=%DB_PASSWORD%",
+    "password: {{ secrets.DB_PASSWORD }}\nAPI_KEY=your_api_key\nSECRET=changeme",
+    "postgres://app:${DB_PASSWORD}@db/x",
+    "a.pem:-----BEGIN PRIVATE KEY-----\nb.pem:-----BEGIN PRIVATE KEY-----\n",
+    "max_tokens: 4096 input_tokens=12",
+    "Authorization: Bearer ****\nX-Auth-Token: Bearer abcd****",
 ]
 
 

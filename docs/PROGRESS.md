@@ -7,8 +7,10 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 **1. Result**
 - Plan 5 tasks 1 to 9 are on `feat/plan-5-docker-supply-chain`: the multi-target `Dockerfile`, `make build/up/down/smoke/scan/start`, `TRUST_PROXY` and `LISTEN_HOST`, web `/health` and the worker heartbeat, Renovate, the pnpm release-age policy, osv-scanner with the license allowlist, gitleaks in CI, the Grype gate with expiring ignores, `_image.yml`, `eol.yml`, `ghcr-cleanup.yml` and `docs/security.md`.
 - Renames with one-version aliases: `format`, `check-format`, and `check-workflows` absorbing `lint-workflows`.
-- Docs: `CHANGELOG.md` (v0.5.0 with upgrade notes), the spec (sections 5, 8, 9, 10, 11, 12, 13, 15, 16, 17 and a rewritten 18), the roadmap (plans 6 to 9, "Notes carried forward from plan 5", "Later"), `README.md`, `CLAUDE.md`, `docs/TODO.md`, and the template's README, CONTRIBUTING, security, DOCS-MAP, CODING-STANDARD, `db/README.md`, `.claude/settings.json`, the `ci-cd` rule and the `verify` skill.
+- Docs: `CHANGELOG.md` (v0.5.0 with upgrade notes), the spec (sections 5, 8, 9, 10, 11, 12, 13, 15, 16, 17 and a rewritten 18), the roadmap (plans 6 to 9, "Notes carried forward from plan 5", "Later"), `README.md`, `CLAUDE.md`, `docs/TODO.md`, and the template's README, CONTRIBUTING, security, DOCS-MAP, CODING-STANDARD, `db/README.md`, `.claude/settings.json`, the `ci-cd` rule and the `verify` skill; for task 9c also the template's `.claude/README.md`, `CLAUDE.md` and `docs/security.md` (section "Sharing output safely").
 - Template CI integration timeout raised from 30 to 60 minutes for the image builds.
+- Secret masking in the Claude layer (task 9c): `scripts/mask-secrets.mjs` and its pattern list `scripts/secret-patterns.json`, `make mask`, the `secret_notice` PostToolUse hook (after `Bash` and `Read`, same patterns), and three "Secrets" rules in the generated `CLAUDE.md`.
+- Fewer prompts (task 9c): `package.json` edits no longer ask, and `git push [-u|--set-upstream] origin feat/<name>` or `fix/<name>` runs without a question; every other push (and any push holding `$(...)` or backticks) still asks and force pushes stay denied.
 
 **2. Tests**
 - `make lint`: pass.
@@ -26,6 +28,8 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - Owner (2026-11-03): phase 1 ends at an image in GHCR built through GitHub Actions; everything that touches a server is phase 2. Written into spec section 18 and the roadmap.
 - Owner (2026-11-03): `make promote-staging` becomes `make deploy-staging` and `make release V=` becomes `make deploy-production` (suggests the next semver, `V=` optional). Both arrive in plan 6 and stop after the GHCR image, tag and GitHub Release in phase 1.
 - Owner (2026-11-03): `make start`; `fmt`/`fmt-check` renamed to `format`/`check-format`; `lint-workflows` merged into `check-workflows`; old names kept as aliases for one version.
+- Owner (2026-11-03): every piece of sensitive information is masked: Claude shows a secret as its first 4 characters plus `****`, pipes output the user pastes back through `scripts/mask-secrets.mjs`, and warns before credentials.
+- Owner (2026-11-03): no question before editing `package.json` or pushing a `feat/*` or `fix/*` branch; `Makefile` edits and every other push still ask.
 - `make audit` and `make check-renovate` join `make ci`, not `make check`, so `make check` stays Docker-optional.
 - The api's `trustProxy` is a hop function, because Fastify 5 treats a plain number as trust-none.
 

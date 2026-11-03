@@ -25,7 +25,7 @@ def test_masking_script_and_hook_exist_in_every_answer_set(render, answers_set):
 def test_patterns_have_one_source_read_by_node_and_python(render):
     project = render(answers_set="full")
     catalog = json.loads((project / "scripts/secret-patterns.json").read_text())
-    assert catalog["patterns"] and catalog["ignoreValue"]["pattern"]
+    assert catalog["patterns"] and all(i["pattern"] for i in catalog["ignoreValue"])
     for rel in ("scripts/mask-secrets.mjs", ".claude/hooks/secret_notice.py"):
         text = (project / rel).read_text()
         assert "secret-patterns.json" in text or "secret_patterns" in text
@@ -91,3 +91,18 @@ def test_make_mask_and_the_script_mask_piped_text(render):
     assert result.stdout == "GITHUB_TOKEN=ghp_****\nplain line\n"
     makefile = (project / "Makefile").read_text()
     assert "mask: ##" in makefile and "node scripts/mask-secrets.mjs" in makefile
+
+
+def test_docs_name_make_mask_the_tests_and_the_substitution_rule(render):
+    project = render(answers_set="full")
+    claude = (project / "CLAUDE.md").read_text()
+    assert "`make mask`: mask secrets in text piped to it" in claude
+    assert "$(...)" in claude
+    contributing = (project / "CONTRIBUTING.md").read_text()
+    for name in ("docs/security.md", "scripts/mask-secrets.test.ts"):
+        assert name in contributing
+    assert ".claude/hooks/test_secret_notice.py" in contributing
+    readme = (project / ".claude/README.md").read_text()
+    assert "git push [-u|--set-upstream] origin feat/<name>" in readme
+    assert "not been verified in a live session" in readme
+    assert "$(...)" in readme
