@@ -2,8 +2,8 @@
 
 .PHONY: build up down smoke scan
 
-# One image per target in the Dockerfile; later make files (up, smoke, scan) read this list.
-IMAGE_TARGETS = {% for t in ['api', 'web', 'worker'] if t in components %}{{ t }} {% endfor %}{% if database == 'postgres' %}migrator{% endif %}
+# One image per target in the Dockerfile; _image.yml and later make files (up, smoke, scan) read the same copier list.
+IMAGE_TARGETS = {{ image_targets | join(' ') }}
 IMAGE_PREFIX = {{ project_slug }}
 APP_VERSION ?= 0.0.0
 GIT_SHA ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)

@@ -4,7 +4,7 @@ import tomllib
 
 import pytest
 import yaml
-from conftest import ROOT, make
+from conftest import ROOT, make, run
 
 HEADER = "# managed by project-template: change it upstream"
 IMAGE_PIN = re.compile(
@@ -444,3 +444,244 @@ def test_scan_image_fails_on_a_known_vulnerable_image(render):
         "discovered vulnerabilities at or above the severity threshold" in scan.stderr
     )
     assert "CVE-" in scan.stdout, scan.stdout + scan.stderr
+
+
+IMAGE_SETS = [
+    ("full", ["api", "web", "worker", "migrator"]),
+    ("api-only", ["api", "migrator"]),
+    ("web-only", ["web"]),
+    ("worker-only", ["worker", "migrator"]),
+]
+DIGEST = "sha256:" + "a" * 64
+
+
+def image_workflow(project):
+    path = project / ".github/workflows/_image.yml"
+    return path.read_text(), yaml.safe_load(path.read_text())
+
+
+def build_job(flow):
+    return flow["jobs"]["build"]
+
+
+def step_using(job, action):
+    (found,) = [s for s in job["steps"] if s.get("uses", "").startswith(action)]
+    return found
+
+
+def run_texts(flow):
+    return [
+        s["run"] for job in flow["jobs"].values() for s in job["steps"] if "run" in s
+    ]
+
+
+@pytest.mark.parametrize(("answers_set", "targets"), IMAGE_SETS)
+def test_image_workflow_targets_match_components(render, answers_set, targets):
+    project = render(answers_set=answers_set)
+    _, flow = image_workflow(project)
+    assert build_job(flow)["strategy"]["matrix"]["target"] == targets
+    # make scan walks IMAGE_TARGETS, so the workflow and make build the same images in the same order.
+    dry = make(project, "-n", "scan").stdout
+    assert re.findall(r"IMAGE=demo-shop-(\w+):local", dry) == targets
+    expected = " ".join(targets)
+    (collect,) = [
+        s for s in flow["jobs"]["digests"]["steps"] if s.get("id") == "collect"
+    ]
+    assert collect["env"]["TARGETS"] == expected
+
+
+def test_image_workflow_only_runs_when_called_or_dispatched(render):
+    text, flow = image_workflow(render(answers_set="full"))
+    assert text.splitlines()[0] == HEADER
+    assert set(flow[True]) == {"workflow_call", "workflow_dispatch"}
+    call = flow[True]["workflow_call"]
+    assert call["inputs"]["sha"]["required"] is True
+    assert call["inputs"]["sha"]["type"] == "string"
+    assert call["outputs"]["digests"]["value"] == (
+        "${{ jobs.digests.outputs.digests }}"
+    )
+    assert flow[True]["workflow_dispatch"]["inputs"]["sha"]["type"] == "string"
+    assert flow["permissions"] == {}
+
+
+def test_image_workflow_grants_packages_write_to_the_build_only(render):
+    _, flow = image_workflow(render(answers_set="full"))
+    assert build_job(flow)["permissions"] == {"contents": "read", "packages": "write"}
+    for name, job in flow["jobs"].items():
+        assert job["timeout-minutes"], name
+        if name != "build":
+            assert job["permissions"] == {"contents": "read"}, name
+    checkouts = [
+        s
+        for job in flow["jobs"].values()
+        for s in job["steps"]
+        if s.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert len(checkouts) == 3
+    for checkout in checkouts:
+        assert checkout["with"]["persist-credentials"] is False
+        assert checkout["with"]["ref"] == "${{ inputs.sha || github.sha }}"
+
+
+def test_image_workflow_attests_sbom_and_provenance(render):
+    _, flow = image_workflow(render(answers_set="full"))
+    job = build_job(flow)
+    names = [s.get("uses", "").split("@")[0] for s in job["steps"]]
+    assert names.index("docker/setup-buildx-action") < names.index(
+        "docker/build-push-action"
+    )
+    assert names.index("docker/login-action") < names.index("docker/build-push-action")
+    login = step_using(job, "docker/login-action")["with"]
+    assert login["registry"] == "ghcr.io"
+    assert login["password"] == "${{ secrets.GITHUB_TOKEN }}"
+    build = step_using(job, "docker/build-push-action")
+    with_ = build["with"]
+    assert with_["target"] == "${{ matrix.target }}"
+    assert with_["push"] is True
+    assert with_["sbom"] is True
+    assert with_["provenance"] == "mode=max"
+    assert (
+        with_["tags"]
+        == "${{ steps.meta.outputs.image }}:sha-${{ steps.meta.outputs.sha }}"
+    )
+    assert with_["cache-from"].startswith("type=gha")
+    assert with_["cache-to"].startswith("type=gha")
+    assert "${{ matrix.target }}" in with_["cache-from"]
+    args = with_["build-args"]
+    assert "APP_VERSION=${{ steps.meta.outputs.version }}" in args
+    assert "GIT_SHA=${{ steps.meta.outputs.sha }}" in args
+    assert build["id"] == "build"
+
+
+def test_image_workflow_names_images_after_the_lowercased_repository(render):
+    _, flow = image_workflow(render(answers_set="full"))
+    (meta,) = [s for s in build_job(flow)["steps"] if s.get("id") == "meta"]
+    assert meta["env"]["REPOSITORY"] == "${{ github.repository }}"
+    assert meta["env"]["SHA"] == "${{ inputs.sha || github.sha }}"
+    run = meta["run"]
+    assert "ghcr.io/${repo}/${TARGET}" in run
+    assert "tr '[:upper:]' '[:lower:]'" in run
+    assert "[0-9a-f]{40}" in run
+    assert "package.json" in run
+
+
+def test_image_workflow_scans_by_digest(render):
+    _, flow = image_workflow(render(answers_set="full"))
+    job = build_job(flow)
+    steps = job["steps"]
+    (scan,) = [s for s in steps if "make scan-image" in s.get("run", "")]
+    assert scan["run"].strip() == 'make scan-image IMAGE="registry:${IMAGE}@${DIGEST}"'
+    assert scan["env"]["IMAGE"] == "${{ steps.meta.outputs.image }}"
+    assert scan["env"]["DIGEST"] == "${{ steps.build.outputs.digest }}"
+    # grype pulls from the registry, so the image need not be in the local daemon.
+    assert scan["env"]["GRYPE_REGISTRY_AUTH_AUTHORITY"] == "ghcr.io"
+    assert scan["env"]["GRYPE_REGISTRY_AUTH_USERNAME"] == "${{ github.actor }}"
+    assert scan["env"]["GRYPE_REGISTRY_AUTH_PASSWORD"] == "${{ secrets.GITHUB_TOKEN }}"
+    assert steps.index(step_using(job, "docker/build-push-action")) < steps.index(scan)
+    # A digest that is not the build's own never reaches the scan or the output.
+    upload = step_using(job, "actions/upload-artifact")
+    assert steps.index(scan) < steps.index(upload)
+
+
+def test_image_workflow_keeps_the_token_out_of_scripts(render):
+    text, flow = image_workflow(render(answers_set="full"))
+    for script in run_texts(flow):
+        assert "secrets." not in script and "${{" not in script
+    assert text.count("secrets.GITHUB_TOKEN") == 2
+
+
+def test_image_workflow_checks_grype_ignores_before_any_build(render):
+    _, flow = image_workflow(render(answers_set="full"))
+    assert build_job(flow)["needs"] == "ignores"
+    runs = "\n".join(s.get("run", "") for s in flow["jobs"]["ignores"]["steps"])
+    assert "make check-grype-ignores" in runs
+    assert "pnpm install --frozen-lockfile" in runs
+
+
+def test_image_workflow_digests_job_collects_every_target(render):
+    _, flow = image_workflow(render(answers_set="full"))
+    job = flow["jobs"]["digests"]
+    assert job["needs"] == "build"
+    upload = step_using(build_job(flow), "actions/upload-artifact")
+    assert upload["with"]["name"] == "digest-${{ matrix.target }}"
+    assert upload["with"]["if-no-files-found"] == "error"
+    download = step_using(job, "actions/download-artifact")
+    assert download["with"]["pattern"] == "digest-*"
+    assert download["with"]["merge-multiple"] is True
+    assert job["outputs"] == {"digests": "${{ steps.collect.outputs.digests }}"}
+    (collect,) = [s for s in job["steps"] if s.get("id") == "collect"]
+    assert "node scripts/collect-image-digests.mjs" in collect["run"]
+
+
+def test_image_workflow_pins_every_action(render):
+    text, flow = image_workflow(render(answers_set="full"))
+    uses = {
+        s["uses"] for job in flow["jobs"].values() for s in job["steps"] if "uses" in s
+    }
+    assert uses
+    for ref in uses:
+        assert PINNED_ACTION.match(ref), ref
+    for line in text.splitlines():
+        if "uses:" in line and "@" in line:
+            assert re.search(r"# v\d+\.\d+\.\d+$", line), line
+
+
+def test_image_workflow_never_uses_cosign_keyless(render):
+    text, flow = image_workflow(render(answers_set="full"))
+    lowered = text.lower()
+    assert "sigstore" not in lowered
+    assert "id-token" not in lowered
+    for script in run_texts(flow):
+        assert "cosign sign" not in script or "--key" in script
+    # BuildKit attestations are the only signature-like output.
+    assert "cosign" not in lowered
+
+
+def test_scan_image_forwards_registry_auth_by_name_only(render):
+    project = render(answers_set="full")
+    plain = make(project, "-n", "scan-image", "IMAGE=demo:1").stdout
+    assert "GRYPE_REGISTRY_AUTH" not in plain
+    secret = "ghs_notarealtoken"
+    env = {
+        "GRYPE_REGISTRY_AUTH_AUTHORITY": "ghcr.io",
+        "GRYPE_REGISTRY_AUTH_USERNAME": "octocat",
+        "GRYPE_REGISTRY_AUTH_PASSWORD": secret,
+    }
+    auth = make(project, "-n", "scan-image", "IMAGE=demo:1", extra_env=env).stdout
+    for name in env:
+        assert f" -e {name} " in auth
+    # docker run -e NAME reads the value from the environment, so it stays off the command line.
+    assert secret not in auth and "octocat" not in auth
+
+
+def test_collect_image_digests_prints_one_json_object(render, tmp_path):
+    project = render(answers_set="full")
+    out = tmp_path / "digests"
+    out.mkdir()
+    for target in ("web", "api"):
+        (out / target).write_text(DIGEST + "\n")
+    done = run(
+        ["node", "scripts/collect-image-digests.mjs", str(out), "api", "web"],
+        cwd=project,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {"api": DIGEST, "web": DIGEST}
+    assert done.stdout == f'{{"api":"{DIGEST}","web":"{DIGEST}"}}\n'
+    (out / "web").unlink()
+    missing = run(
+        ["node", "scripts/collect-image-digests.mjs", str(out), "api", "web"],
+        cwd=project,
+    )
+    assert missing.returncode == 1 and missing.stdout == ""
+    assert "web: no digest was recorded" in missing.stderr
+
+
+@pytest.mark.parametrize("answers_set", ["full", "free", "web-only"])
+def test_image_workflow_renders_in_every_set(render, answers_set):
+    project = render(answers_set=answers_set)
+    text = (project / ".github/workflows/_image.yml").read_text()
+    # prettier --check in make ci rejects a trailing blank line.
+    assert text.endswith("\n") and not text.endswith("\n\n")
+    assert not list((project / ".github/workflows").glob("*.jinja"))
+    checked = run(["node", "scripts/check-workflows.mjs"], cwd=project)
+    assert checked.returncode == 0, checked.stderr

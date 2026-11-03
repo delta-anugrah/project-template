@@ -152,3 +152,10 @@ pnpm_version:
   type: str
   default: "12.15.0"
   when: false
+
+image_targets:
+  type: yaml
+  default: >-
+    {{ (['api', 'web', 'worker'] | select('in', components) | list
+    + (['migrator'] if database == 'postgres' else [])) | tojson }}
+  when: false

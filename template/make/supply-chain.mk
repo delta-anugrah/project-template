@@ -7,6 +7,8 @@ RENOVATE = renovate/renovate:44.169.0@sha256:99c305024372fe8fc928a187dccfa276ebf
 GRYPE = anchore/grype:v0.121.0@sha256:621d56d1d68106b787022c81546f7e0a36202a25d1239f0c20195fab8c16f7ea
 # One named volume keeps the vulnerability database, so scanning several images downloads it once.
 GRYPE_DB_VOLUME = grype-db
+# Registry credentials come from the environment and are forwarded by name, so a token never shows in a command line.
+GRYPE_AUTH_FLAGS = $(if $(GRYPE_REGISTRY_AUTH_PASSWORD),-e GRYPE_REGISTRY_AUTH_AUTHORITY -e GRYPE_REGISTRY_AUTH_USERNAME -e GRYPE_REGISTRY_AUTH_PASSWORD)
 
 # The image's entrypoint runs renovate itself, so the validator is named as the entrypoint.
 check-renovate: ## Validate renovate.json with the renovate-config-validator (needs Docker)
@@ -20,8 +22,8 @@ secrets-scan: ## Scan the commits in RANGE=<a>..<b> for secrets (needs gitleaks)
 	@test -n "$(RANGE)" || { echo "usage: make secrets-scan RANGE=<a>..<b>" >&2; exit 1; }
 	gitleaks git --log-opts="$(RANGE)" --redact --no-banner
 
-# The Docker socket lets grype read an image make build tagged; exit code 2 means a high or critical finding with a fix.
+# The Docker socket lets grype read an image make build tagged; a registry:<ref> image needs GRYPE_REGISTRY_AUTH_* in the environment instead; exit code 2 means a high or critical finding with a fix.
 scan-image: ## Fail on a fixable high or critical vulnerability in IMAGE=<ref>; .grype.yaml holds the ignores (needs Docker and network)
 	@test -n "$(IMAGE)" || { echo "usage: make scan-image IMAGE=<ref>" >&2; exit 1; }
 	@test -f .grype.yaml || { echo "make scan-image: .grype.yaml is missing" >&2; exit 1; }
-	docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $(GRYPE_DB_VOLUME):/cache -e GRYPE_DB_CACHE_DIR=/cache -v "$(CURDIR)/.grype.yaml":/work/.grype.yaml:ro -w /work $(GRYPE) --config .grype.yaml --only-fixed --fail-on high $(IMAGE)
+	docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $(GRYPE_DB_VOLUME):/cache -e GRYPE_DB_CACHE_DIR=/cache $(GRYPE_AUTH_FLAGS) -v "$(CURDIR)/.grype.yaml":/work/.grype.yaml:ro -w /work $(GRYPE) --config .grype.yaml --only-fixed --fail-on high $(IMAGE)

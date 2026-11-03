@@ -120,7 +120,15 @@ def test_secrets_range_falls_back_to_the_head(render, commits, case, expect):
 
 def test_workflows_are_template_owned(render):
     project = render(answers_set="full")
-    for name in ("_verify.yml", "ci.yml", "pr-lint.yml", "e2e.yml", "renovate.yml"):
+    names = (
+        "_verify.yml",
+        "_image.yml",
+        "ci.yml",
+        "pr-lint.yml",
+        "e2e.yml",
+        "renovate.yml",
+    )
+    for name in names:
         first = (project / ".github/workflows" / name).read_text().splitlines()[0]
         assert first == "# managed by project-template: change it upstream"
     assert (
@@ -134,10 +142,15 @@ def test_rendered_workflow_files_match_template_sources(render):
     names = [*sorted((source / "workflows").glob("*")), source / "zizmor.yml"]
     assert len(names) > 3
     for path in names:
-        assert not path.name.endswith(".jinja"), path
         match = CONDITIONAL_NAME.match(path.name)
         name = match.group("name") if match else path.name
         rendered = project / path.parent.relative_to(TEMPLATE_ROOT / "template") / name
+        if name.endswith(".jinja"):
+            # A file with variables is rendered, so it only has to exist under its plain name.
+            assert (
+                project / ".github/workflows" / name.removesuffix(".jinja")
+            ).is_file()
+            continue
         assert rendered.read_bytes() == path.read_bytes(), path.name
 
 
