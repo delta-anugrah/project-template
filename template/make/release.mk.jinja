@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: approvals-check ci-status
+.PHONY: approvals-check ci-status release-notes changelog
 
 # The one place the approval count is rendered: workflows and scripts read it through make.
 REQUIRED_APPROVALS = {{ required_approvals }}
@@ -13,3 +13,28 @@ approvals-check: ## Check that every commit in RANGE=<base>..<head> came through
 ci-status: ## Check that CI is green on SHA=<40-character commit sha> (needs gh)
 	@test -n "$$SHA" || { echo "usage: make ci-status SHA=<40-character commit sha>" >&2; exit 1; }
 	@node scripts/ci-status.mjs --sha "$$SHA"
+
+GIT_CLIFF = orhunp/git-cliff:2.14.2@sha256:1e696a381a1b0366bb6ccbb6bd4e50e73473fda88eab3a757b95e0d0d66c9531
+# The image runs as root and drops to the repo's owner, which git accepts without safe.directory, so no --user is needed.
+CLIFF = docker run --rm -v "$(CURDIR)":/app$(CLIFF_MOUNT) $(GIT_CLIFF)
+
+# V, FROM and TO reach the shell through the environment and are checked before the container sees them.
+release-notes: CLIFF_MOUNT = :ro
+release-notes: ## Preview the release notes in .release/notes.md: V= FROM= TO= (default: the suggested version, the latest v* tag, origin/staging)
+	@to="$${TO:-origin/staging}"; from="$${FROM-}"; v="$${V-}"; \
+	for ref in "$$to" "$$from"; do \
+		case "$$ref" in -*|*[!A-Za-z0-9._/@^~-]*) echo "usage: make release-notes [V=<x.y.z>] [FROM=<ref>] [TO=<ref>]" >&2; exit 1;; esac; \
+	done; \
+	if [ -z "$$from" ]; then from=$$(git describe --tags --abbrev=0 --match 'v*' "$$to" 2>/dev/null || true); fi; \
+	if [ -z "$$v" ]; then \
+		v=$$(node scripts/release-plan.mjs $${from:+--latest "$$from"} | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).suggested') || exit 1; \
+	fi; \
+	echo "$$v" | grep -Eq '^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$$' || { echo "usage: make release-notes [V=<x.y.z>] [FROM=<ref>] [TO=<ref>]" >&2; exit 1; }; \
+	v=$${v#v}; \
+	mkdir -p .release && \
+	$(CLIFF) --config cliff.toml --tag "v$$v" --strip all "$${from:+$$from..}$$to" > .release/cliff.md && \
+	node scripts/release-notes.mjs --version "$$v" --from "$$from" --to "$$to" --cliff .release/cliff.md --required $(REQUIRED_APPROVALS)
+
+changelog: CLIFF_MOUNT =
+changelog: ## Rewrite CHANGELOG.md from the tags with cliff.toml (needs Docker)
+	$(CLIFF) --config cliff.toml --output CHANGELOG.md

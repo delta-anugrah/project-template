@@ -75,3 +75,4 @@ CONTRIBUTING.md
 .claude/skills/new-migration/**
 .claude/skills/remove-example/**
 .claude/rules/**
+cliff.toml

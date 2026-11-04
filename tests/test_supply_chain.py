@@ -154,6 +154,20 @@ def test_renovate_reads_every_image_pin_in_the_make_files(render, answers_set):
     assert not js_match_all(pattern, "IMAGE_PREFIX = demo-shop\n")
 
 
+def test_git_cliff_pin_is_read_by_renovate(render):
+    project = render(answers_set="full")
+    managers = renovate_config(project)["customManagers"]
+    (image,) = [m for m in managers if covers(m, "Makefile")]
+    assert covers(image, "make/release.mk")
+    (pattern,) = image["matchStrings"]
+    text = (project / "make/release.mk").read_text()
+    [found] = js_match_all(pattern, text)
+    assert found["depName"] == "orhunp/git-cliff"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", found["currentValue"])
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", found["currentDigest"])
+    assert text.count("orhunp/git-cliff") == 1
+
+
 def test_renovate_reads_the_dockerfile_pnpm_pin(render):
     project = render(answers_set="full")
     managers = renovate_config(project)["customManagers"]

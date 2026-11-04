@@ -1,7 +1,9 @@
 import json
 import os
 import pathlib
+import re
 import shutil
+import tomllib
 
 import pytest
 import yaml
@@ -456,3 +458,301 @@ def test_required_approvals_is_rendered_once(render):
     mk = (project / "make" / "release.mk").read_text()
     assert mk.count("REQUIRED_APPROVALS = 3") == 1
     assert mk.splitlines()[0] == "# managed by project-template: change it upstream"
+
+
+CLIFF_GROUPS = [
+    "Breaking changes",
+    "Features",
+    "Fixes",
+    "Security",
+    "Performance",
+    "Other",
+]
+HIDDEN_PREFIX = re.compile(r"^<!-- (\d) -->")
+GIT_CLIFF_PIN = re.compile(
+    r"^GIT_CLIFF = orhunp/git-cliff:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$", re.MULTILINE
+)
+CLIFF_BODY = "## v0.2.0 - 2026-11-04\n\n### Features\n\n- Add a\n"
+
+
+def cliff_config(project):
+    return tomllib.loads((project / "cliff.toml").read_text())
+
+
+def test_cliff_config_groups_in_spec_order(render):
+    project = render(answers_set="full")
+    text = (project / "cliff.toml").read_text()
+    config = cliff_config(project)
+    assert text.splitlines()[0] == "# managed by project-template: change it upstream"
+    assert config["git"]["conventional_commits"] is True
+    parsers = config["git"]["commit_parsers"]
+    assert parsers[0] == {"message": "^Merge ", "skip": True}
+    grouped = [p for p in parsers if "group" in p]
+    names = [HIDDEN_PREFIX.sub("", p["group"]) for p in grouped]
+    numbers = {
+        HIDDEN_PREFIX.sub("", p["group"]): HIDDEN_PREFIX.match(p["group"]).group(1)
+        for p in grouped
+    }
+    assert sorted(numbers, key=numbers.get) == CLIFF_GROUPS
+    assert names.index("Breaking changes") < names.index("Security")
+    assert grouped[0]["field"] == "breaking"
+    security = [p for p in grouped if p["group"].endswith("Security")]
+    assert {p.get("message") or p["pattern"] for p in security} == {
+        r"\[SECURITY\]",
+        "^security$",
+    }
+    assert "striptags | trim | upper_first" in config["changelog"]["body"]
+
+
+def test_cliff_links_pr_numbers_to_this_repo(render):
+    project = render(
+        answers_set="full", answers={"github_owner": "octo", "github_repo": "widgets"}
+    )
+    [rule] = cliff_config(project)["git"]["commit_preprocessors"]
+    assert rule["pattern"] == r"\(#(\d+)\)"
+    assert rule["replace"] == "([#$1](https://github.com/octo/widgets/pull/$1))"
+
+
+def test_cliff_config_is_template_owned(render):
+    project = render(answers_set="full")
+    assert "cliff.toml" in (project / ".template-owned").read_text().splitlines()
+    assert ".release/" in (project / ".gitignore").read_text().splitlines()
+
+
+class FakeDocker:
+    """A PATH entry whose docker logs its arguments, one per line, and prints a canned git-cliff body."""
+
+    def __init__(self, tmp_path, body=CLIFF_BODY):
+        bin_dir = tmp_path / "fake-docker-bin"
+        bin_dir.mkdir()
+        self.log = tmp_path / "docker.log"
+        out = tmp_path / "docker.out"
+        out.write_text(body)
+        script = bin_dir / "docker"
+        script.write_text(
+            '#!/bin/bash\nprintf \'%s\\n\' "$@" >> "$FAKE_DOCKER_LOG"\ncat "$FAKE_DOCKER_OUT"\n'
+        )
+        script.chmod(0o755)
+        self.env = {
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_DOCKER_LOG": str(self.log),
+            "FAKE_DOCKER_OUT": str(out),
+        }
+
+    def args(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+
+def notes_project(render):
+    """A git project with v1.0.0, then a feat that adds an env key; origin/staging and origin/main set locally."""
+    project = git_project(render)
+    git_ok(project, "tag", "v1.0.0")
+    env = project / ".env.example"
+    env.write_text(env.read_text() + "NEW_KEY=1\n")
+    commit_all(project, "feat: add orders (#3)")
+    head = git_ok(project, "rev-parse", "HEAD").stdout.strip()
+    git_ok(project, "update-ref", "refs/remotes/origin/staging", head)
+    git_ok(project, "update-ref", "refs/remotes/origin/main", "v1.0.0")
+    return project
+
+
+def test_release_notes_through_make_with_explicit_range(render, tmp_path):
+    project = notes_project(render)
+    docker = FakeDocker(tmp_path)
+    mk = (project / "make" / "release.mk").read_text()
+    [pin] = GIT_CLIFF_PIN.findall(mk)
+    result = make(
+        project,
+        "release-notes",
+        "V=v0.2.0",
+        "FROM=v1.0.0",
+        "TO=HEAD",
+        extra_env=docker.env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert docker.args() == [
+        "run",
+        "--rm",
+        "-v",
+        f"{project.resolve()}:/app:ro",
+        pin.removeprefix("GIT_CLIFF = "),
+        "--config",
+        "cliff.toml",
+        "--tag",
+        "v0.2.0",
+        "--strip",
+        "all",
+        "v1.0.0..HEAD",
+    ]
+    notes = (project / ".release" / "notes.md").read_text()
+    assert notes == result.stdout
+    assert notes.startswith("## v0.2.0 - 2026-11-04")
+    assert "- Env var added: NEW_KEY\n" in notes
+    assert notes.rstrip().endswith("- Env var added: NEW_KEY")
+    assert (project / ".release" / "cliff.md").read_text() == CLIFF_BODY
+
+
+def test_release_notes_defaults_to_the_suggestion_the_latest_tag_and_staging(
+    render, tmp_path
+):
+    project = notes_project(render)
+    docker = FakeDocker(tmp_path)
+    result = make(project, "release-notes", extra_env=docker.env)
+    assert result.returncode == 0, result.stderr
+    args = docker.args()
+    assert args[args.index("--tag") + 1] == "v1.1.0"
+    assert args[-1] == "v1.0.0..origin/staging"
+
+
+def test_release_notes_without_a_release_covers_the_full_history(render, tmp_path):
+    project = git_project(render)
+    commit(project, "feat: first thing")
+    git_ok(project, "update-ref", "refs/remotes/origin/staging", "HEAD")
+    docker = FakeDocker(tmp_path)
+    result = make(project, "release-notes", "V=0.1.0", extra_env=docker.env)
+    assert result.returncode == 0, result.stderr
+    assert docker.args()[-1] == "origin/staging"
+    assert docker.args()[docker.args().index("--tag") + 1] == "v0.1.0"
+
+
+def test_release_notes_refuses_bad_input_before_docker(render, tmp_path):
+    project = notes_project(render)
+    docker = FakeDocker(tmp_path)
+    marker = project / "pwned"
+    hostile = (
+        ("TO=--output=x",),
+        ("TO=HEAD", "FROM=-x"),
+        ("TO=HEAD", f"FROM=v1.0.0; touch {marker}"),
+        ("TO=HEAD", "FROM=v1.0.0", "V=1.0 --output x"),
+        ("TO=HEAD", "FROM=v1.0.0", "V=1.2"),
+        ("TO=HEAD", "FROM=v1.0.0", "V=01.2.0"),
+    )
+    for args in hostile:
+        result = make(project, "release-notes", *args, extra_env=docker.env)
+        assert result.returncode == MAKE_FAILED, args
+        assert "usage: make release-notes" in result.stderr, args
+    assert docker.args() == []
+    assert not marker.exists()
+
+
+def test_release_notes_fail_on_a_commit_that_is_not_conventional(render, tmp_path):
+    project = notes_project(render)
+    commit(project, "Update the readme")
+    docker = FakeDocker(tmp_path)
+    result = make(
+        project,
+        "release-notes",
+        "V=1.1.0",
+        "FROM=v1.0.0",
+        "TO=HEAD",
+        extra_env=docker.env,
+    )
+    assert result.returncode == MAKE_FAILED
+    assert "not Conventional Commits" in result.stderr
+    assert "Update the readme" in result.stderr
+    assert not (project / ".release" / "notes.md").exists()
+
+
+def test_release_notes_fail_when_the_notes_are_empty(render, tmp_path):
+    project = notes_project(render)
+    docker = FakeDocker(tmp_path, body="## v1.1.0 - 2026-11-04\n")
+    result = make(
+        project,
+        "release-notes",
+        "V=1.1.0",
+        "FROM=v1.0.0",
+        "TO=HEAD",
+        extra_env=docker.env,
+    )
+    assert result.returncode == MAKE_FAILED
+    assert "release notes are empty" in result.stderr
+
+
+def test_release_notes_fail_on_a_missing_to_ref(render, tmp_path):
+    project = notes_project(render)
+    result = make(
+        project,
+        "release-notes",
+        "V=1.1.0",
+        "FROM=v1.0.0",
+        "TO=nowhere",
+        extra_env=FakeDocker(tmp_path).env,
+    )
+    assert result.returncode == MAKE_FAILED
+    assert "nowhere" in result.stderr
+
+
+def test_release_notes_say_unreviewed_when_no_approvals_are_required(render, tmp_path):
+    project = git_project(render, required_approvals=0)
+    git_ok(project, "tag", "v1.0.0")
+    commit(project, "feat: add a")
+    result = make(
+        project,
+        "release-notes",
+        "V=1.1.0",
+        "FROM=v1.0.0",
+        "TO=HEAD",
+        extra_env=FakeDocker(tmp_path).env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith(UNREVIEWED + "\n\n## v0.2.0")
+
+
+def test_changelog_writes_the_file_from_the_tags(render):
+    project = render(answers_set="full")
+    recipe = make(project, "-n", "changelog").stdout
+    assert "--config cliff.toml --output CHANGELOG.md" in recipe
+    assert ":/app:ro" not in recipe
+    assert make(project, "-n", "release-notes", "V=1.0.0").stdout.count(":/app:ro") == 1
+
+
+@pytest.mark.integration
+def test_release_notes_from_a_real_history(render):
+    project = git_project(render)
+    git_ok(project, "tag", "v0.1.0")
+    env = project / ".env.example"
+    env.write_text(env.read_text() + "NEW_KEY=1\n")
+    migration = project / "db" / "migrations" / "20261104000000_orders.sql"
+    migration.write_text("-- migrate:up\nselect 1;\n-- migrate:down\nselect 1;\n")
+    commit_all(project, "feat: add a (#3)")
+    for message in (
+        "fix(api): b (#4)",
+        "fix(deps): update x [SECURITY] (#5)",
+        "perf: c (#6)",
+        "chore!: d $(touch pwned) (#7)",
+    ):
+        commit(project, message)
+    git_ok(project, "checkout", "-b", "side")
+    commit(project, "docs: side (#8)")
+    git_ok(project, "checkout", "dev")
+    git_ok(
+        project, *IDENTITY, "merge", "--no-ff", "side", "-m", "Merge pull request #8"
+    )
+    result = make(project, "release-notes", "V=0.2.0", "FROM=v0.1.0", "TO=HEAD")
+    assert result.returncode == 0, result.stdout + result.stderr
+    notes = result.stdout
+    headings = re.findall(r"^### (.+)$", notes, re.MULTILINE)
+    assert headings == CLIFF_GROUPS
+    assert notes.index("### Breaking changes") < notes.index("### Features")
+    pull = "https://github.com/acme/demo-shop/pull"
+    for number in range(3, 9):
+        assert f"([#{number}]({pull}/{number}))" in notes, number
+    assert "**api:** B" in notes
+    assert "$(touch pwned)" in notes
+    assert not (project / "pwned").exists()
+    assert "Merge pull request" not in notes
+    assert "- Env var added: NEW_KEY" in notes
+    assert "- Migration added: db/migrations/20261104000000_orders.sql" in notes
+    assert (project / ".release" / "notes.md").read_text() == notes
+
+
+@pytest.mark.integration
+def test_release_notes_fail_on_an_unconventional_commit(render):
+    project = git_project(render)
+    git_ok(project, "tag", "v0.1.0")
+    commit(project, "feat: add a (#3)")
+    commit(project, "Update the readme")
+    result = make(project, "release-notes", "V=0.2.0", "FROM=v0.1.0", "TO=HEAD")
+    assert result.returncode == MAKE_FAILED
+    assert "Update the readme" in result.stderr
+    assert not (project / ".release" / "notes.md").exists()
