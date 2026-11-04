@@ -80,6 +80,13 @@ CONFIG_READ = (
     r"(?:" + SEG + r"\s(?:--get(?:-all|-regexp|-urlmatch)?|-l|--list)(?![\w-])|(?:\s+-\S+)*\s+(?:get|list)(?![\w-]))"
 )
 ROUTING_ASK = "this changes where git push sends commits (remote URL, push refspec or insteadOf); confirm it."
+DEPLOY_ASK = "this command deploys or releases."
+# Scripts that deploy, retag images, move staging or main, or delete GHCR versions; readonly_bash denies the same list.
+DEPLOY_SCRIPTS = ("deploy-staging", "deploy-production", "retag-images", "move-branch", "ghcr-cleanup")
+# `node`, optionally behind pnpm/npx, then anything (options, ../, $PWD/, a cd before) up to one of the scripts.
+DEPLOY_SCRIPT_RUN = (
+    r"(?:pnpm\s+(?:exec\s+)?|npx\s+)?node\b[^;&|\n]*?(?<![\w-])(?:" + "|".join(DEPLOY_SCRIPTS) + r")\.mjs" + WORD_END
+)
 RM_TARGET = r"(?:/\*?|~/?\*?|\.{1,2}/?\*?|\*|\$\{?HOME\}?/?\*?)"
 
 RULES: list[tuple[str, str, str]] = [
@@ -138,7 +145,9 @@ RULES: list[tuple[str, str, str]] = [
     ("ask", r"gh\s+release\s+(?:create|delete|edit|upload)\b", "gh release changes a published release."),
     ("ask", r"gh\s+workflow\s+run\b", "gh workflow run can start a deploy."),
     ("ask", r"gh\s+repo\s+(?:create|delete|edit|rename|archive)\b", "gh repo changes a repository."),
-    ("ask", r"make\s+" + _ARGS + r"(?:deploy-staging|deploy-production|promote|release|rollback)" + WORD_END, "this make target deploys or releases."),
+    ("ask", r"make\s+" + _ARGS + r"(?:deploy-staging|deploy-production|retag-images|promote|release|rollback)" + WORD_END, DEPLOY_ASK),
+    # The make targets run these scripts, so calling them directly must ask the same way.
+    ("ask", DEPLOY_SCRIPT_RUN, DEPLOY_ASK),
     ("ask", r"(?:ssh|scp)\s", "ssh and scp reach another machine."),
 ]
 

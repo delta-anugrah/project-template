@@ -4,7 +4,15 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] P6 Release to GHCR (phase 1, `v0.6.0`): `make deploy-staging` and `make deploy-production` up to the GHCR image, tag and GitHub Release, release notes (git-cliff), `backmerge.yml`, `template-update.yml` and the `release` skill
+- [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`), including the real-GitHub checks plan 6 deferred (roadmap, "Notes carried forward from plan 6"): `gh workflow run` dispatch and run id lookup, App-token ref moves under the rulesets, the annotated tag and `gh release create`, the GHCR retag keeping the digest, the cross-run download of `staging-digests-<sha>` and its expiry, and the real check-run name `verify / verify`
+  - [ ] P7 Guards: `bash_guard` allows `gh api -X POST/PUT/DELETE` and `gh api --method PATCH` without asking (pre-existing, found in plan 6); this bypasses the deploy ask, for example `gh api --method PATCH repos/<o>/<r>/git/refs/heads/main` moves `main` and a POST to a workflow's dispatches starts a release
+  - [ ] P7 requirement (owner): GitHub setup is optional at `new-project` (it can be skipped) and runs later as one command (for example `make github-setup`); local development through `make build` and `make start` needs no GitHub; `make doctor` lists what is not set up yet
+  - [ ] P7 input (owner): `new-project` audit from scratch (2026-11-04, plan 6 HEAD, quick mode, web+api, warm Docker cache): copier 11s, `make setup` 3s, first commit 15s, `make doctor` 3s, `make check` 58s, `make build` 50s, `make up` 14s, `make smoke` 18s; about 3 minutes in all. Friction points:
+    - [ ] Plan detection prints nothing for a personal account (`gh api user --jq .plan.name` is empty without the `user` scope), so quick mode asks for the plan; fall back to `free` with a note, or detect it another way
+    - [ ] Quick mode still asks the visibility when the repo does not exist yet; default it to `private` (Enter)
+    - [ ] Quick mode asks five questions (mode, owner, repo, components, plan) plus visibility; with GitHub setup optional, owner, plan and visibility can move to `make github-setup`
+    - [ ] Measure a cold run (no pnpm store, no Docker cache) on a clean machine; the warm run hides the download time
+    - Fixed in plan 6 (found by this audit): the first commit failed (gitleaks flagged the fake keys in the masker tests; lint-staged counted eslint-ignored generated files as warnings), and `make build` before the first commit broke on `GIT_SHA=HEAD unknown`
 
 ## Next
 
@@ -15,9 +23,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 - [ ] P3 (owner decision): `remove-example` leaves the template-owned `docs/CODING-STANDARD.md` and `.claude/rules/api.md` citing orders files, and `copier update` brings them back together with the skill itself and its lines in `CLAUDE.md` and `.claude/README.md`; decide an upstream fix (for example a copier answer that drops the example and its citations)
 - [ ] Unplanned enforcers marked `(planned)` in the generated `docs/CODING-STANDARD.md`: SEC-3 raw-SQL lint ban, SEC-6 webhook example and tests, DATA-3 route policy requiring `Idempotency-Key`, DATA-4 float-money lint, EFF-1 N+1 integration test; assign each to a plan (this line names no plan yet)
 - [ ] P3/P5: more `bash_guard` gaps: interpreter reads (`python3 -c 'open(".env")'`, `node -e 'readFileSync(".env")'`) and `git show HEAD:.env` / `git show :.env` are allowed
-- [ ] P8 (server deploy): the deploy config must set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`) and `TRUST_PROXY` per environment
-- [ ] P6: the web image bakes in `NEXT_PUBLIC_API_URL` at build time (`_image.yml` passes none, so the Dockerfile default `http://localhost:3000` is used), which conflicts with promoting one digest by retag from staging to production; decide per-environment API URLs at runtime or same-origin
-- [ ] P6: `_image.yml` uploads artifacts named `digest-<target>`, so a caller that invokes it twice in one run collides on the names; add a caller-unique suffix before plan 6 calls it more than once
+- [ ] P8 (server deploy): the deploy config must set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`) and `TRUST_PROXY` per environment; set `APP_VERSION` at runtime (the image keeps the `package.json` version it was built with); add the server steps of `promote.yml` and `release.yml` (deploy, smoke, record the deployed digests, notify); the images are `linux/amd64` only, so decide on multi-arch before an arm64 server; maybe record the deployed digest through the GitHub Deployments API
 
 ### Plan 3 deferred minors
 
@@ -56,12 +62,9 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 
 Found in the plan 5 task reviews; none blocks a generated project today.
 
-- [ ] P6: `_image.yml` pushes an image before Grype scans it; a failed scan leaves an unscanned tag in GHCR until `ghcr-cleanup.yml` removes it (promote only from the `digests` output)
-- [ ] P6/P8: images are amd64 only, and `_image.yml` outputs the index digest
 - [ ] P7: the Grype registry auth and the digest merge in `_image.yml` need a real GitHub run (sandbox repo)
 - [ ] Owner decision: `ghcr-cleanup.yml` never deletes untagged versions (attestation and platform children), so they pile up
 - [ ] Template CI does not exercise `eol.yml` or `ghcr-cleanup.yml` beyond the render tests
-- [ ] DRY: the `NEXT_PUBLIC_API_URL` default `http://localhost:3000` is written in three places (`Dockerfile.jinja`, `web.mk`, `schema.ts.jinja`)
 - [ ] Docker: the deps-stage manifest `find` is untested on a real project tree; `.npmrc` and `patches/` do not reach the deps stage; no test asserts the absence of `chown -R`
 - [ ] Worker: the heartbeat stops first during shutdown, so it goes stale during a drain longer than 30 s (consider stopping it last); the `heartbeat.ts` mention is asserted only in the README
 - [ ] Smoke: `imageConfig` says "run make build first" for any `docker inspect` failure
@@ -74,9 +77,9 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 
 ## Later
 
-- [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`)
 - [ ] P8 Server deploy (phase 2, `v0.10.0` proposed): `deploy/`, compose policy, `infra` pinned tag, throwaway-server test, rollback, scan-deployed, restore-drill, 🚀 DEPLOY Discord notify, `make logs`, runbooks
 - [ ] P9 DigitalOcean final check (phase 2, `v1.0.0`)
 - [ ] Future plans in the roadmap's "Later" section: edge mode and multi-language
+- [ ] After phase 1 and 2 (owner): split repos (`repo_layout: monorepo | split`; a Next.js frontend repo and a TypeScript or Python/FastAPI backend repo; the backend's committed OpenAPI file is the contract, and the frontend repo still gets `PUBLIC_API_URL`, the CSP `connect-src` and a generated client) and language per component (Python first). Until then the focus is the TypeScript monorepo
 - [ ] Flaky test: `flow-guard` exited with git status 128 once in a test run; capture output next time
 - [ ] Flaky test: prettier/eslint failed once in a test run and passed on rerun; capture output next time

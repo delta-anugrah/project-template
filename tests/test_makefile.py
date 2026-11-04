@@ -15,7 +15,7 @@ def make(project, *args):
 
 def test_help_lists_targets(render):
     out = make(render(answers_set="full"), "help")
-    for target in ("doctor", "setup", "check", "ci"):
+    for target in ("doctor", "setup", "check", "ci", "approvals-check", "ci-status"):
         assert target in out
 
 
@@ -50,6 +50,36 @@ def test_configure_reasks_questions_with_current_answers(render):
     recipe = [line.strip() for line in make(project, "-n", "configure").splitlines()]
     assert "copier update --trust --vcs-ref=:current:" in recipe
     assert recipe[-1] == "pnpm install --no-frozen-lockfile"
+
+
+def test_make_template_update_runs_copier_then_install(render, tmp_path):
+    project = render(answers_set="full")
+    assert "template-update\t" in make(project, "help")
+    bin_dir, log = fake_bin(tmp_path, copier="exit 0", pnpm="exit 0")
+    result = make_with(project, bin_dir, "template-update")
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == [
+        "copier update --trust --defaults --conflict rej",
+        "pnpm install --no-frozen-lockfile",
+    ]
+    log.unlink()
+    result = make_with(
+        project, bin_dir, "template-update", "COPIER_ARGS=--vcs-ref=v9.9.9"
+    )
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines()[0] == (
+        "copier update --trust --defaults --conflict rej --vcs-ref=v9.9.9"
+    )
+
+
+def test_make_template_update_skips_install_when_copier_fails(render, tmp_path):
+    project = render(answers_set="full")
+    bin_dir, log = fake_bin(tmp_path, copier="exit 3", pnpm="exit 0")
+    result = make_with(project, bin_dir, "template-update")
+    assert result.returncode != 0
+    assert log.read_text().splitlines() == [
+        "copier update --trust --defaults --conflict rej"
+    ]
 
 
 def test_readme_and_contributing_mention_configure(render):

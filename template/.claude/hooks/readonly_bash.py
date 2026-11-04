@@ -6,12 +6,16 @@ import re
 import sys
 from typing import Callable
 
-from bash_guard import SECRET, expanded_args, expose, long_option
+from bash_guard import DEPLOY_SCRIPTS, SECRET, expanded_args, expose, long_option
 from hooklib import pre_tool, read_event
 
 END = r"(?=\s|$)"
 LAST = r"\s*$"
 TARGETS = "check|test|lint|typecheck|ai-lint|test-hooks|check-docs|check-comments|check-format|check-workflows|check-env-example|doctor"
+# `make release-notes` only writes the git-ignored .release folder; V= is the one argument it takes here.
+MAKE_TARGET = r"(?:release-notes(?:\s+V=v?\d+\.\d+\.\d+)?|" + TARGETS + r")"
+# The scripts bash_guard asks for, plus smoke-image (starts containers): the generic `node scripts/*.mjs` allow must not reach them.
+SIDE_EFFECT_SCRIPTS = "|".join((*DEPLOY_SCRIPTS, "smoke-image"))
 BRANCH_FLAGS = r"(?:-[arv]+|--(?:all|remotes|verbose|show-current)|--(?:list|contains|merged|no-merged)(?:\s+[^-\s]\S*)?)"
 TAG_FLAGS = r"(?:-n\d*|--sort(?:=\S+)?|--(?:contains|merged|no-merged|points-at)(?:\s+[^-\s]\S*)?)"
 TAG_LIST = r"(?:-l|--list)(?:\s+(?:" + TAG_FLAGS + r"|[^-\s]\S*))*"
@@ -20,12 +24,12 @@ ALLOW: list[str] = [
     r"git\s+branch(?:\s+" + BRANCH_FLAGS + r")*" + LAST,
     r"git\s+tag(?:\s+" + TAG_FLAGS + r")*(?:\s+" + TAG_LIST + r")?" + LAST,
     r"(?:grep|rg|cat|head|tail|ls|find|wc|sort|uniq|jq)" + END,
-    r"make\s+(?:" + TARGETS + r")(?:\s+(?:" + TARGETS + r"))*" + LAST,
+    r"make\s+" + MAKE_TARGET + r"(?:\s+" + MAKE_TARGET + r")*" + LAST,
     r"pnpm\s+(?:test|run\s+(?:typecheck|lint|test)|exec\s+(?:vitest|playwright|tsc)|outdated|why|view|audit)" + END,
     r"npm\s+view" + END,
-    r"node\s+scripts/[\w-]+\.mjs" + END,
+    r"node\s+scripts/(?!(?:" + SIDE_EFFECT_SCRIPTS + r")\.mjs)[\w-]+\.mjs" + END,
     r"python3\s+-m\s+unittest" + END,
-    r"gh\s+(?:pr\s+(?:view|diff|checks)|run\s+(?:view|list))" + END,
+    r"gh\s+(?:pr\s+(?:view|diff|checks|list)|release\s+(?:view|list)|run\s+(?:view|list))" + END,
     r"gh\s+api\s+-X\s+GET\s+(?![^\s]*graphql)[^-\s]\S*" + LAST,
 ]
 # Options that write a file, run a program or change state, on an otherwise read-only command.
@@ -33,7 +37,7 @@ DENY_ARGS = re.compile(
     r"\s(?:"
     + long_option(
         "output", "ext-diff", "no-index", "upload-pack", "pre-glob", "hostname-bin", "compress-program",
-        "outputFile", "update-snapshots",
+        "outputFile", "update-snapshots", "web",
     )
     + r"|(?:-exec|-execdir|-ok|-okdir|-delete|-fls|-fprint\w*)(?![\w-]))"
 )
@@ -41,6 +45,8 @@ DENY_ARGS = re.compile(
 SPECIFIC: list[tuple[str, Callable[[str], bool]]] = [
     (r"sort" + END, lambda s: bool(re.search(r"\s-\w*o", s))),
     (r"uniq" + END, lambda s: sum(1 for w in s.split()[1:] if not w.startswith("-")) > 1),
+    # -w opens a browser on these gh commands; on `gh run list` it is --workflow, which is a read.
+    (r"gh\s+(?:pr|release)\s", lambda s: bool(re.search(r"\s-\w*w\b", s))),
     (r"pnpm\s+exec\s+tsc" + END, lambda s: "--noEmit" not in s or bool(re.search(r"\s(?:-b|--build)\b", s))),
     (r"pnpm\s+exec\s+playwright" + END, lambda s: bool(re.search(r"\s(?:install|install-deps)\b", s))),
     (r"pnpm\s+(?:test|run|exec\s+vitest)" + END, lambda s: bool(re.search(r"\s(?:-u|--update)\b", s))),

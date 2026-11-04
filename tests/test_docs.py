@@ -127,3 +127,62 @@ def test_docs_map_covers_supply_chain_files(render):
         )
         assert row, area
         assert "docs/security.md" in row.group("docs"), area
+
+
+def test_readme_documents_the_release_commands(render):
+    text = (render(answers_set="full") / "README.md").read_text()
+    assert "## Release" in text
+    for name in (
+        "make deploy-staging",
+        "make deploy-production",
+        "make release-notes",
+        "make changelog",
+        "make template-update",
+        "RENOVATE_APP_ID",
+        "RENOVATE_APP_PRIVATE_KEY",
+        "TEMPLATE_READ_TOKEN",
+        "backmerge.yml",
+        "The server deploy is not active yet (phase 2): no server was changed.",
+        "main is not an ancestor of staging",
+    ):
+        assert name in text, name
+
+
+def test_readme_release_section_names_hotfix_and_contents_permissions(render):
+    text = (render(answers_set="full") / "README.md").read_text()
+    section = text.split("## Release", 1)[1].split("\n## ", 1)[0]
+    assert "hotfix" in section
+    for permission in ("contents", "workflows", "pull-requests"):
+        assert permission in section, permission
+
+
+def test_contributing_documents_branch_flow_and_approvals(render):
+    text = (render(answers_set="full") / "CONTRIBUTING.md").read_text()
+    assert "dev` → `staging` → `main`" in text
+    assert "make deploy-staging" in text
+    assert "make deploy-production" in text
+    assert "approval" in text
+
+
+def test_security_flow_no_longer_says_next_release(render):
+    text = (render(answers_set="full") / "docs/security.md").read_text()
+    flow = text.split("## Flow", 1)[1].split("\n## ", 1)[0]
+    assert "next template release" not in flow
+    assert "5. Staging: `make deploy-staging`" in flow
+    assert "6. Production: `make deploy-production`" in flow
+    assert "arrives with the next" not in flow
+
+
+def test_docs_map_has_release_rows(render):
+    text = (render(answers_set="full") / "docs/DOCS-MAP.md").read_text()
+    rows = {
+        "make/release.mk": ("README.md", "CONTRIBUTING.md"),
+        "cliff.toml": ("README.md",),
+    }
+    for area, docs in rows.items():
+        row = re.search(
+            rf"^\| `{re.escape(area)}`\s+\|(?P<docs>.*)\|$", text, re.MULTILINE
+        )
+        assert row, area
+        for doc in docs:
+            assert f"`{doc}`" in row.group("docs"), (area, doc)

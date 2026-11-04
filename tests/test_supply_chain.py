@@ -154,6 +154,20 @@ def test_renovate_reads_every_image_pin_in_the_make_files(render, answers_set):
     assert not js_match_all(pattern, "IMAGE_PREFIX = demo-shop\n")
 
 
+def test_git_cliff_pin_is_read_by_renovate(render):
+    project = render(answers_set="full")
+    managers = renovate_config(project)["customManagers"]
+    (image,) = [m for m in managers if covers(m, "Makefile")]
+    assert covers(image, "make/release.mk")
+    (pattern,) = image["matchStrings"]
+    text = (project / "make/release.mk").read_text()
+    [found] = js_match_all(pattern, text)
+    assert found["depName"] == "orhunp/git-cliff"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", found["currentValue"])
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", found["currentDigest"])
+    assert text.count("orhunp/git-cliff") == 1
+
+
 def test_renovate_reads_the_dockerfile_pnpm_pin(render):
     project = render(answers_set="full")
     managers = renovate_config(project)["customManagers"]
@@ -661,10 +675,10 @@ def test_image_workflow_digests_job_collects_every_target(render):
     job = flow["jobs"]["digests"]
     assert job["needs"] == "build"
     upload = step_using(build_job(flow), "actions/upload-artifact")
-    assert upload["with"]["name"] == "digest-${{ matrix.target }}"
+    assert upload["with"]["name"] == "digest-${{ inputs.name }}-${{ matrix.target }}"
     assert upload["with"]["if-no-files-found"] == "error"
     download = step_using(job, "actions/download-artifact")
-    assert download["with"]["pattern"] == "digest-*"
+    assert download["with"]["pattern"] == "digest-${{ inputs.name }}-*"
     assert download["with"]["merge-multiple"] is True
     assert job["outputs"] == {"digests": "${{ steps.collect.outputs.digests }}"}
     (collect,) = [s for s in job["steps"] if s.get("id") == "collect"]
@@ -981,7 +995,8 @@ def test_security_doc_has_spec_sections(render):
     flow = section("Flow")
     assert "make deploy-staging" in flow and "make deploy-production" in flow
     assert "A merge into `dev` builds no image" in flow
-    assert "next template release" in flow
+    assert "next template release" not in flow
+    assert ".github/workflows/release.yml" in flow
     assert "RENOVATE_APP_ID" in flow and "RENOVATE_APP_PRIVATE_KEY" in flow
     for old in ("promote-staging", "release V="):
         assert old not in text

@@ -1,10 +1,11 @@
 import json
 import os
 import re
+import sys
 
 import pytest
 import yaml
-from conftest import run
+from conftest import ROOT, run
 
 SECTIONS = [
     "1. What this is",
@@ -111,6 +112,82 @@ def test_settings_asks_before_the_release_commands(render):
     ask = s["permissions"]["ask"]
     assert "Bash(make deploy-staging*)" in ask
     assert "Bash(make deploy-production*)" in ask
+
+
+HOOKS = ROOT / "template/.claude/hooks"
+# Every CLI script must be in a set, so a new one is never read-only-allowed by default.
+READ_ONLY_SCRIPTS = {
+    "ai-lint",
+    "approvals-check",
+    "check-attribution",
+    "check-comments",
+    "check-doc-links",
+    "check-docs-impact",
+    "check-env-example",
+    "check-eol",
+    "check-grype-ignores",
+    "check-osv",
+    "check-pr",
+    "check-workflows",
+    "ci-status",
+    "collect-image-digests",
+    "github-release",
+    "mask-secrets",
+    "release-notes",  # writes only the git-ignored .release folder
+    "release-plan",
+    "staging-digests",
+    "template-version",
+}
+LOCAL_ONLY_SCRIPTS = {
+    "smoke-image"
+}  # starts containers on this machine: no ask, but not for read-only agents
+CLI_ENTRY = re.compile(
+    r"^runCli\(|import\.meta\.url === pathToFileURL\(entry\)\.href", re.MULTILINE
+)
+
+
+def _hook_modules():
+    sys.path.insert(0, str(HOOKS))
+    try:
+        import bash_guard
+        import readonly_bash
+    finally:
+        sys.path.remove(str(HOOKS))
+    return bash_guard, readonly_bash
+
+
+def _bash_guard():
+    return _hook_modules()[0]
+
+
+def test_every_cli_script_is_read_only_or_guarded():
+    bash_guard, readonly_bash = _hook_modules()
+    cli = {
+        p.stem
+        for p in (ROOT / "template/scripts").glob("*.mjs")
+        if CLI_ENTRY.search(p.read_text())
+    }
+    guarded = set(bash_guard.DEPLOY_SCRIPTS)
+    assert not guarded & READ_ONLY_SCRIPTS
+    assert not LOCAL_ONLY_SCRIPTS & (guarded | READ_ONLY_SCRIPTS)
+    assert cli == guarded | READ_ONLY_SCRIPTS | LOCAL_ONLY_SCRIPTS
+    for name in sorted(READ_ONLY_SCRIPTS):
+        assert readonly_bash.allowed(f"node scripts/{name}.mjs"), name
+        assert bash_guard.classify(f"node scripts/{name}.mjs")[0] == "allow", name
+    for name in sorted(guarded):
+        assert not readonly_bash.allowed(f"node scripts/{name}.mjs"), name
+        assert bash_guard.classify(f"node scripts/{name}.mjs")[0] == "ask", name
+    for name in sorted(LOCAL_ONLY_SCRIPTS):
+        assert not readonly_bash.allowed(f"node scripts/{name}.mjs"), name
+
+
+def test_settings_ask_for_direct_deploy_scripts(render):
+    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
+    ask = s["permissions"]["ask"]
+    assert "Bash(make retag-images*)" in ask
+    for name in _bash_guard().DEPLOY_SCRIPTS:
+        assert f"Bash(node scripts/{name}.mjs*)" in ask
+    assert not any("deploy" in r or "retag" in r for r in s["permissions"]["allow"])
 
 
 def test_settings_denies_reading_env_files_at_any_depth(render):
@@ -260,8 +337,9 @@ SKILLS = {
     "write-skill",
     "new-migration",
     "remove-example",
+    "release",
 }
-SIDE_EFFECTS = {"kickoff", "template-update", "remove-example"}
+SIDE_EFFECTS = {"kickoff", "template-update", "remove-example", "release"}
 MODULE_TEMPLATES = {
     "package.json.tpl",
     "tsconfig.json.tpl",
@@ -321,6 +399,77 @@ def test_new_migration_skill_steps(render):
     ):
         assert step in text
     assert text.index("make db-migrate") < text.index("make db-check")
+
+
+def test_release_skill_runs_docs_sync_before_release_gate(render):
+    text = (render(answers_set="full") / ".claude/skills/release/SKILL.md").read_text()
+    body = text.split("---\n")[2]
+    assert "docs-sync" in body and "release-gate" in body
+    assert body.index("docs-sync") < body.index("make release-notes")
+    assert body.index("make release-notes") < body.index("release-gate")
+    assert body.index("release-gate") < body.index("make deploy-production")
+    assert "git fetch origin --tags" in body
+    assert "make deploy-production V=" in body
+    assert "docs/PROGRESS.md" in body
+    meta = _frontmatter(render(answers_set="full") / ".claude/skills/release/SKILL.md")
+    assert meta["disable-model-invocation"] is True
+    assert "production" in meta["description"]
+
+
+def test_release_skill_stops_on_no_go_and_asks_the_owner(render):
+    body = (
+        (render(answers_set="full") / ".claude/skills/release/SKILL.md")
+        .read_text()
+        .split("---\n")[2]
+    )
+    assert "NO-GO" in body and "GO" in body
+    assert body.index("NO-GO") < body.index("make deploy-production")
+    assert "yes" in body.lower()
+    assert "make deploy-staging" in body
+
+
+def test_release_gate_is_no_go_without_docs_sync(render):
+    text = (render(answers_set="full") / ".claude/agents/release-gate.md").read_text()
+    assert 'NO-GO with "docs-sync not run"' in text
+    assert "DOCS-SYNC:" in text and '"not run"' in text
+
+
+def test_release_gate_checks_staging_ancestry_and_missing_prs(render):
+    text = (render(answers_set="full") / ".claude/agents/release-gate.md").read_text()
+    assert "git merge-base --is-ancestor origin/main origin/staging" in text
+    assert "node scripts/release-plan.mjs" in text
+    assert "hotfix" in text
+    assert "gh pr list --state merged --base dev" in text
+    assert "gh pr list --state merged --base main" in text
+    assert "merged:>=" in text
+    assert "make release-notes" in text
+    assert "origin/dev" not in text
+
+
+def test_release_gate_commands_pass_the_read_only_hook(render):
+    # The commands the agent is told to run must be allowed for it.
+    project = render(answers_set="full")
+    hooks = project / ".claude/hooks"
+    code = (
+        "import sys; sys.path.insert(0, sys.argv[1]); import readonly_bash;"
+        "sys.exit(0 if all(readonly_bash.allowed(c) for c in sys.argv[2:]) else 1)"
+    )
+    result = run(
+        [
+            sys.executable,
+            "-c",
+            code,
+            str(hooks),
+            "git fetch origin --tags",
+            "git merge-base --is-ancestor origin/main origin/staging",
+            "node scripts/release-plan.mjs",
+            "make release-notes V=1.2.0",
+            'gh pr list --state merged --base dev --search "merged:>=2026-10-01"',
+            "gh release view v1.0.0",
+        ],
+        cwd=project,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_remove_example_skill_lists_the_orders_files(render):

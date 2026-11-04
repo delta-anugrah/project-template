@@ -7,6 +7,7 @@ import subprocess
 import sys
 import unittest
 
+import bash_guard
 import readonly_bash
 
 HOOK = pathlib.Path(__file__).resolve().parent / "readonly_bash.py"
@@ -44,6 +45,68 @@ class AllowedTest(unittest.TestCase):
             "cat .env.example",
             "grep -rn 'a.*b' src",
             "ls src/*.ts",
+            "node scripts/release-plan.mjs",
+        ]:
+            self.assertTrue(readonly_bash.allowed(command), command)
+
+    def test_release_gate_may_preview_notes(self) -> None:
+        for command in [
+            "make release-notes",
+            "make release-notes V=1.2.0",
+            "make check release-notes",
+            "gh pr list --state merged --base dev --search 'merged:>=2026-10-01'",
+            'gh pr list --state merged --base dev --search "merged:>=2026-10-01"',
+            "gh pr list --state merged --base main",
+            "gh run list -w ci.yml",
+            "gh release view v1.0.0",
+            "gh release list",
+        ]:
+            self.assertTrue(readonly_bash.allowed(command), command)
+
+    def test_release_gate_cannot_publish(self) -> None:
+        for command in [
+            "make release-notes V=1.2.0; make deploy-production",
+            "make release-notes V=1.2.0 && make deploy-production V=1.2.0",
+            "make release-notes V=abc",
+            "make release-notes V=1.2.0 FROM=v1.0.0",
+            "make release-notes -f evil.mk",
+            "make changelog",
+            "gh release create v1.2.0",
+            "gh release delete v1.0.0",
+            "gh release edit v1.0.0",
+            "gh pr merge 3",
+            "gh pr create",
+            "gh pr list --web",
+            "gh pr list -w",
+            "gh release view v1.0.0 --web",
+            "gh release list -w",
+        ]:
+            self.assertFalse(readonly_bash.allowed(command), command)
+
+    def test_read_only_agents_cannot_run_the_deploy_scripts(self) -> None:
+        for command in [
+            "node scripts/deploy-production.mjs",
+            "node scripts/deploy-staging.mjs --x",
+            "node scripts/retag-images.mjs",
+            "node  scripts/deploy-production.mjs",
+            "node ./scripts/deploy-production.mjs",
+            "make check && node scripts/retag-images.mjs",
+            "node scripts/move-branch.mjs",
+            "node scripts/ghcr-cleanup.mjs",
+            "APPLY=true node scripts/ghcr-cleanup.mjs",
+            "node scripts/smoke-image.mjs",
+        ]:
+            self.assertFalse(readonly_bash.allowed(command), command)
+
+    def test_every_script_bash_guard_asks_for_is_denied_here(self) -> None:
+        for script in bash_guard.DEPLOY_SCRIPTS:
+            self.assertFalse(readonly_bash.allowed(f"node scripts/{script}.mjs"), script)
+
+    def test_read_only_scripts_stay_allowed(self) -> None:
+        for command in [
+            "node scripts/github-release.mjs latest",
+            "node scripts/staging-digests.mjs",
+            "node scripts/template-version.mjs",
         ]:
             self.assertTrue(readonly_bash.allowed(command), command)
 

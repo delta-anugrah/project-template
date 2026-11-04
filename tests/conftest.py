@@ -30,7 +30,7 @@ def git_commit(project, message, allow_empty=False):
 OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
 
 
-def make(project, *args, extra_env=None, drop=()):
+def make(project, *args, extra_env=None, drop=(), stdin=None):
     """Runs make in a rendered project without the outer make's variables or the `drop` env vars."""
     hidden = (*OUTER_MAKE_VARS, *drop)
     env = {k: v for k, v in os.environ.items() if k not in hidden}
@@ -38,6 +38,7 @@ def make(project, *args, extra_env=None, drop=()):
         ["make", "--no-print-directory", *args],
         cwd=project,
         env={**env, **(extra_env or {})},
+        stdin=stdin,
     )
 
 

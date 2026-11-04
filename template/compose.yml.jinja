@@ -66,13 +66,7 @@ services:
     build:
       context: .
       target: {{ t }}
-{%- if t == 'web' and 'api' in components %}
-      args:
-        <<: *release
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
-{%- else %}
       args: *release
-{%- endif %}
     environment:
 {%- if t == 'web' or database != 'postgres' %}
       <<: *release

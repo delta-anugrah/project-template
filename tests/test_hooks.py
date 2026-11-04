@@ -21,6 +21,12 @@ def test_precommit_blocks_fake_secret(setup_project):
     assert "leaks found" in result.stdout + result.stderr
 
 
+def test_first_commit_of_a_fresh_project_passes_the_hooks(setup_project):
+    git(setup_project, "add", "-A")
+    result = git_commit(setup_project, "chore: start from project-template")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_commit_msg_blocks_attribution(setup_project):
     message = "feat: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>"
     result = git_commit(setup_project, message, allow_empty=True)
