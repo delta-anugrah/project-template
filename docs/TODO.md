@@ -4,9 +4,11 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] P6 Release to GHCR (phase 1, `v0.6.0`): `make deploy-staging` and `make deploy-production` up to the GHCR image, tag and GitHub Release, release notes (git-cliff) and the `release` skill (`backmerge.yml`, `template-update.yml` and `make template-update` are done, task 7; the `release` skill, `release-gate` and the deploy-script guards are done, task 8)
+- [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`), including the real-GitHub checks plan 6 deferred (roadmap, "Notes carried forward from plan 6"): `gh workflow run` dispatch and run id lookup, App-token ref moves under the rulesets, the annotated tag and `gh release create`, the GHCR retag keeping the digest, the cross-run download of `staging-digests-<sha>` and its expiry, and the real check-run name `verify / verify`
 
 ## Next
+
+- [ ] Guards: `bash_guard` allows `gh api -X POST/PUT/DELETE` (for example a workflow dispatch) without asking (pre-existing, found in plan 6)
 
 - [ ] P3/P5: the web's `POST /client-errors` global cap (120 well-formed reports a minute across all clients) is per process, so N web processes allow N times that; `TRUST_PROXY` (plan 5) now picks the per-client key
 - [ ] P3/P5: `bash_guard` cannot see files a command reaches without naming them: `grep -r x .` (also reads `.env`) and `find . | xargs cat`; decide whether recursive grep without `--exclude=.env*` should ask
@@ -69,7 +71,6 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 
 ## Later
 
-- [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`)
 - [ ] P8 Server deploy (phase 2, `v0.10.0` proposed): `deploy/`, compose policy, `infra` pinned tag, throwaway-server test, rollback, scan-deployed, restore-drill, 🚀 DEPLOY Discord notify, `make logs`, runbooks
 - [ ] P9 DigitalOcean final check (phase 2, `v1.0.0`)
 - [ ] Future plans in the roadmap's "Later" section: edge mode and multi-language

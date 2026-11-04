@@ -2,6 +2,32 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-11-04 · template · Plan 6 done: release to GHCR, release prep for v0.6.0 (no PR yet)
+
+**1. Result**
+- Plan 6 tasks 1 to 9 are on `feat/plan-6-release-ghcr`: the web reads `PUBLIC_API_URL` at runtime, the release scripts (`conventional.mjs`, `release-plan.mjs`, `next-version.mjs`, `approvals-check.mjs`, `ci-status.mjs`, `release-notes.mjs`, `workflow-run.mjs`, `move-branch.mjs`, `retag-images.mjs`), `make/release.mk` and `cliff.toml`.
+- `make deploy-staging` and `make deploy-production` through the new `promote.yml` and `release.yml` (App token for refs, tags and releases; digests retagged from the `staging-digests-<sha>` artifact; hotfix path builds fresh), `backmerge.yml`, `template-update.yml` and `make template-update`.
+- The `release` skill, the `release-gate` checks and the `bash_guard`/`readonly_bash` rules for the deploy scripts.
+- Docs: `CHANGELOG.md` (v0.6.0 with upgrade notes), the spec (sections 9, 10 and 11), the roadmap (row 6 done, notes for plan 7), `README.md`, `docs/TODO.md`, and the template's README (new Release section), CONTRIBUTING (branch flow and approvals), security, DOCS-MAP and `CLAUDE.md`.
+
+**2. Tests**
+- Per task: targeted pytest and vitest files plus one integration set each (full, free, web-only, other), all passing at their commits.
+- Not run yet: the whole-branch `make test` and every integration set (they run once, after the docs sweep and the final review), template CI e2e, and every real-GitHub check (see Next).
+
+**3. Needed from dev**
+- [ ] Create the GitHub App secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY` on the sandbox repo (App with write on `contents`, `workflows` and `pull-requests`) for plan 7.
+- [ ] Approve the squash merge and the `v0.6.0` tag.
+
+**4. Next**
+- Push, PR (assignee `marcoabelz`, reviewer `supportusahaai`), merge, tag `v0.6.0`.
+- Plan 7: the real-GitHub checks listed in the roadmap's "Notes carried forward from plan 6".
+- Plan 7: GitHub setup, mirror, acceptance.
+
+**Decisions**
+- Plan 6 decisions 1 to 22 (see the plan); those that change behaviour the spec describes are now in spec sections 9, 10 and 11 marked "(call, plan 6)".
+- An approval counts only from an OWNER, MEMBER or COLLABORATOR review on the commit the PR merged with, and CI green only from the `github-actions` app (security findings S1 to S3 of task 3).
+- `make deploy-production` dispatches `release.yml` on every plan in phase 1; the local Free-plan release (`scripts/release`) ships with the server deploy (plan 8).
+
 ## 2026-11-03 · template · Plan 5 done: Docker and supply chain, release prep for v0.5.0 (no PR yet)
 
 **1. Result**

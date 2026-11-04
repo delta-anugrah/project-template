@@ -16,6 +16,8 @@ Run `make configure` to change the project answers (domains, deploy target and t
 - Open PRs into `dev`. Name branches `<type>/<kebab>`.
 - Write commits as Conventional Commits in English: `type(scope): summary`.
 - Never add AI attribution to commits or PR bodies. A hook and CI both reject it.
+- The flow is `dev` → `staging` → `main`. Only `make deploy-staging` moves `staging` and only `make deploy-production` moves `main` (plus hotfix pull requests into `main`, from `hotfix/*`). `.github/workflows/backmerge.yml` then opens the `main` into `dev` pull request, the only one to merge with a merge commit.
+- Both deploy commands refuse a commit that did not come through a merged pull request into `dev` or `main` with at least {{ required_approvals }} approval{{ '' if required_approvals == 1 else 's' }}{% if required_approvals == 0 %} (0 means a release is labelled unreviewed){% endif %}. Only reviews from owners, members and collaborators count, never the author's or a bot's, and only on the commit that was merged. A Renovate pull request needs a human approval too. Releases follow the `release` skill; `README.md` has the Release section.
 
 ## Pull requests
 

@@ -15,6 +15,9 @@
 Upgrade notes:
 
 - Rename `NEXT_PUBLIC_API_URL` to `PUBLIC_API_URL` in `.env`, CI variables and deploy config, and set it where the web container runs, not at build time; `make build NEXT_PUBLIC_API_URL=…` no longer changes the image.
+- Set the repository secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY` before the first `make deploy-staging`: `promote.yml` and `release.yml` fail in their first job without them. The GitHub App needs write access to `contents`, `workflows` and `pull-requests` (it moves `staging` and `main`, creates tags and releases, and opens the back-merge PR).
+- `make deploy-staging` and `make deploy-production` need the `gh` CLI, signed in with a token that can dispatch workflows. In phase 1 they stop at the GHCR image, the tag and the GitHub Release and print "The server deploy is not active yet (phase 2): no server was changed.".
+- Release notes need Docker (git-cliff runs from a pinned image) and every commit in a release must be a Conventional Commit. `cliff.toml` and `.claude/skills/release/**` are template-owned; `copier update` brings them in.
 - Optional: set the repository secret `TEMPLATE_READ_TOKEN` (a token that can read the template repository's tags) to get the weekly template-update issue; `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY` also let `backmerge.yml` open its PR.
 
 ## v0.5.0 (unreleased)
