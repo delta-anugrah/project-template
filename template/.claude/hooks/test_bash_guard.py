@@ -167,6 +167,13 @@ ASK = [
     "make promote",
     "make release",
     "make rollback",
+    "make retag-images V=1.2.0 DIGESTS=x",
+    "node scripts/deploy-production.mjs",
+    "node  scripts/deploy-staging.mjs --x",
+    "node scripts/retag-images.mjs",
+    "node ./scripts/deploy-production.mjs",
+    "rtk node scripts/deploy-production.mjs",
+    "cd repo && node scripts/deploy-staging.mjs",
     "ssh host uptime",
     "scp a.txt host:b.txt",
     "make check && git push",
@@ -239,6 +246,9 @@ ALLOW = [
     "git push-helper",
     'git commit -m "never run git push --force or cat .env"',
     "make release-notes",
+    "make release-notes V=1.2.0",
+    "make template-update",
+    "node scripts/release-plan.mjs",
     "rg -n 'api\\.key' src",
     'grep -rn "\\.pem" .gitignore',
     "grep -rn '\\.env' docs",
@@ -319,6 +329,13 @@ class ClassifyTest(unittest.TestCase):
         decision, reason = bash_guard.classify("cat src/*.ts")
         self.assertEqual(decision, "ask")
         self.assertIn("wildcard", reason)
+
+    def test_direct_deploy_scripts_ask_like_the_make_targets(self) -> None:
+        want = bash_guard.classify("make deploy-production")
+        self.assertEqual(want[0], "ask")
+        for script in ("deploy-staging", "deploy-production", "retag-images"):
+            with self.subTest(script=script):
+                self.assertEqual(bash_guard.classify(f"node scripts/{script}.mjs"), want)
 
     def test_extra_rules_are_anchored_at_a_command_start(self) -> None:
         rules = [("deny", r"make\s+nuke\b", "no nuking")]

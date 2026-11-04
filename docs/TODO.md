@@ -4,7 +4,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] P6 Release to GHCR (phase 1, `v0.6.0`): `make deploy-staging` and `make deploy-production` up to the GHCR image, tag and GitHub Release, release notes (git-cliff) and the `release` skill (`backmerge.yml`, `template-update.yml` and `make template-update` are done, task 7)
+- [ ] P6 Release to GHCR (phase 1, `v0.6.0`): `make deploy-staging` and `make deploy-production` up to the GHCR image, tag and GitHub Release, release notes (git-cliff) and the `release` skill (`backmerge.yml`, `template-update.yml` and `make template-update` are done, task 7; the `release` skill, `release-gate` and the deploy-script guards are done, task 8)
 
 ## Next
 

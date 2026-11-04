@@ -80,7 +80,8 @@ CONFIG_READ = (
     r"(?:" + SEG + r"\s(?:--get(?:-all|-regexp|-urlmatch)?|-l|--list)(?![\w-])|(?:\s+-\S+)*\s+(?:get|list)(?![\w-]))"
 )
 ROUTING_ASK = "this changes where git push sends commits (remote URL, push refspec or insteadOf); confirm it."
-RM_TARGET = r"(?:/\*?|~/?\*?|\.{1,2}/?\*?|\*|\$\{?HOME\}?/?\*?)"
+DEPLOY_ASK = "this command deploys or releases."
+RM_TARGET =r"(?:/\*?|~/?\*?|\.{1,2}/?\*?|\*|\$\{?HOME\}?/?\*?)"
 
 RULES: list[tuple[str, str, str]] = [
     (
@@ -138,7 +139,9 @@ RULES: list[tuple[str, str, str]] = [
     ("ask", r"gh\s+release\s+(?:create|delete|edit|upload)\b", "gh release changes a published release."),
     ("ask", r"gh\s+workflow\s+run\b", "gh workflow run can start a deploy."),
     ("ask", r"gh\s+repo\s+(?:create|delete|edit|rename|archive)\b", "gh repo changes a repository."),
-    ("ask", r"make\s+" + _ARGS + r"(?:deploy-staging|deploy-production|promote|release|rollback)" + WORD_END, "this make target deploys or releases."),
+    ("ask", r"make\s+" + _ARGS + r"(?:deploy-staging|deploy-production|retag-images|promote|release|rollback)" + WORD_END, DEPLOY_ASK),
+    # The make targets run these scripts, so calling them directly must ask the same way.
+    ("ask", r"node\s+(?:\./)?scripts/(?:deploy-staging|deploy-production|retag-images)\.mjs" + WORD_END, DEPLOY_ASK),
     ("ask", r"(?:ssh|scp)\s", "ssh and scp reach another machine."),
 ]
 

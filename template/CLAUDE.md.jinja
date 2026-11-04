@@ -89,6 +89,7 @@
 - `write-adr`: a decision with lasting impact.
 - `new-module`: scaffold a new module.
 - `template-update`: pull a new template version into this repo.
+- `release`: cut a production release when the owner asks (`docs-sync`, `make release-notes`, `release-gate`, the owner's yes, `make deploy-production V=<x.y.z>`).
 - `write-skill`: capture a repeated procedure as a skill.
 {%- if database == 'postgres' %}
 - `new-migration`: add a database migration (expand-only, then types and the drift check).
@@ -99,7 +100,7 @@
 - `rule-reviewer`: review a diff against the coding standard.
 - `security-reviewer`: review a diff or audit the repo for security problems.
 - `qa-runner`: run the checks and report RAN, NOT RUN and VERDICT.
-- `release-gate`: GO or NO-GO before a release. It never tags. Run `docs-sync` first and pass it the result; none means NO-GO.
+- `release-gate`: GO or NO-GO before a production release. It never tags. Run `docs-sync` first and pass it the result, the version and the notes; no `docs-sync` result means NO-GO.
 - `docs-sync`: check every doc against the code.
 - `db-reviewer`: review migrations and queries when `db/**` changes.
 - `qa-explorer`: black-box QA in the browser on local or staging, never prod.
