@@ -5,10 +5,11 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 ## Now
 
 - [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`), including the real-GitHub checks plan 6 deferred (roadmap, "Notes carried forward from plan 6"): `gh workflow run` dispatch and run id lookup, App-token ref moves under the rulesets, the annotated tag and `gh release create`, the GHCR retag keeping the digest, the cross-run download of `staging-digests-<sha>` and its expiry, and the real check-run name `verify / verify`
+  - [ ] P7 Guards: `bash_guard` allows `gh api -X POST/PUT/DELETE` and `gh api --method PATCH` without asking (pre-existing, found in plan 6); this bypasses the deploy ask, for example `gh api --method PATCH repos/<o>/<r>/git/refs/heads/main` moves `main` and a POST to a workflow's dispatches starts a release
+  - [ ] P7 requirement (owner): GitHub setup is optional at `new-project` (it can be skipped) and runs later as one command (for example `make github-setup`); local development through `make build` and `make start` needs no GitHub; `make doctor` lists what is not set up yet
+  - [ ] P7 input (owner): after plan 6, run `new-project` from scratch, time each step and record the friction points
 
 ## Next
-
-- [ ] Guards: `bash_guard` allows `gh api -X POST/PUT/DELETE` (for example a workflow dispatch) without asking (pre-existing, found in plan 6)
 
 - [ ] P3/P5: the web's `POST /client-errors` global cap (120 well-formed reports a minute across all clients) is per process, so N web processes allow N times that; `TRUST_PROXY` (plan 5) now picks the per-client key
 - [ ] P3/P5: `bash_guard` cannot see files a command reaches without naming them: `grep -r x .` (also reads `.env`) and `find . | xargs cat`; decide whether recursive grep without `--exclude=.env*` should ask
@@ -17,7 +18,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 - [ ] P3 (owner decision): `remove-example` leaves the template-owned `docs/CODING-STANDARD.md` and `.claude/rules/api.md` citing orders files, and `copier update` brings them back together with the skill itself and its lines in `CLAUDE.md` and `.claude/README.md`; decide an upstream fix (for example a copier answer that drops the example and its citations)
 - [ ] Unplanned enforcers marked `(planned)` in the generated `docs/CODING-STANDARD.md`: SEC-3 raw-SQL lint ban, SEC-6 webhook example and tests, DATA-3 route policy requiring `Idempotency-Key`, DATA-4 float-money lint, EFF-1 N+1 integration test; assign each to a plan (this line names no plan yet)
 - [ ] P3/P5: more `bash_guard` gaps: interpreter reads (`python3 -c 'open(".env")'`, `node -e 'readFileSync(".env")'`) and `git show HEAD:.env` / `git show :.env` are allowed
-- [ ] P8 (server deploy): the deploy config must set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`) and `TRUST_PROXY` per environment
+- [ ] P8 (server deploy): the deploy config must set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`) and `TRUST_PROXY` per environment; set `APP_VERSION` at runtime (the image keeps the `package.json` version it was built with); add the server steps of `promote.yml` and `release.yml` (deploy, smoke, record the deployed digests, notify); the images are `linux/amd64` only, so decide on multi-arch before an arm64 server; maybe record the deployed digest through the GitHub Deployments API
 
 ### Plan 3 deferred minors
 
@@ -74,5 +75,6 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 - [ ] P8 Server deploy (phase 2, `v0.10.0` proposed): `deploy/`, compose policy, `infra` pinned tag, throwaway-server test, rollback, scan-deployed, restore-drill, 🚀 DEPLOY Discord notify, `make logs`, runbooks
 - [ ] P9 DigitalOcean final check (phase 2, `v1.0.0`)
 - [ ] Future plans in the roadmap's "Later" section: edge mode and multi-language
+- [ ] After phase 1 and 2 (owner): split repos (`repo_layout: monorepo | split`; a Next.js frontend repo and a TypeScript or Python/FastAPI backend repo; the backend's committed OpenAPI file is the contract, and the frontend repo still gets `PUBLIC_API_URL`, the CSP `connect-src` and a generated client) and language per component (Python first). Until then the focus is the TypeScript monorepo
 - [ ] Flaky test: `flow-guard` exited with git status 128 once in a test run; capture output next time
 - [ ] Flaky test: prettier/eslint failed once in a test run and passed on rerun; capture output next time
