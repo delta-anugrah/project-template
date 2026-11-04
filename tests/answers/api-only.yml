@@ -13,3 +13,4 @@ notifications_discord: false
 components: [api]
 database: postgres
 github_plan: team
+auth: none

@@ -334,7 +334,9 @@ def test_orders_table_only_with_api(render):
 
 
 def test_postgres_without_api_has_no_orders_table(render):
-    worker = render(answers={"components": ["worker"]}, answers_set="full")
+    worker = render(
+        answers={"components": ["worker"], "auth": "none"}, answers_set="full"
+    )
     assert not (worker / ORDERS_MIGRATION).exists()
     schema = (worker / "db/schema.sql").read_text()
     assert "orders" not in schema

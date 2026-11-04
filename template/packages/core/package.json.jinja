@@ -20,13 +20,17 @@
     "kysely": "0.29.7",
     "pg": "8.23.1",
 {%- endif %}
+{%- if auth == 'better-auth' %}
+    "nodemailer": "10.3.1",
+{%- endif %}
     "pino": "10.4.0",
     "undici": "8.12.3",
     "uuid": "14.0.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "26.6.5"{% if database == 'postgres' %},
+    "@types/node": "26.6.5"{% if auth == 'better-auth' %},
+    "@types/nodemailer": "8.0.2"{% endif %}{% if database == 'postgres' %},
     "@types/pg": "8.23.1"{% endif %}
   }
 }

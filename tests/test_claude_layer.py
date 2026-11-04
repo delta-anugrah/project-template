@@ -373,8 +373,11 @@ def test_skills_are_template_owned_with_header(render):
 @pytest.mark.parametrize(
     "answers,expected",
     [
-        ({"components": ["worker"], "database": "postgres"}, {"new-migration"}),
-        ({"components": ["web"], "database": "none"}, set()),
+        (
+            {"components": ["worker"], "database": "postgres", "auth": "none"},
+            {"new-migration"},
+        ),
+        ({"components": ["web"], "database": "none", "auth": "none"}, set()),
     ],
 )
 def test_db_skills_follow_answers(render, answers, expected):
