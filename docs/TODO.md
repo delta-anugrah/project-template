@@ -7,7 +7,12 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 - [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`), including the real-GitHub checks plan 6 deferred (roadmap, "Notes carried forward from plan 6"): `gh workflow run` dispatch and run id lookup, App-token ref moves under the rulesets, the annotated tag and `gh release create`, the GHCR retag keeping the digest, the cross-run download of `staging-digests-<sha>` and its expiry, and the real check-run name `verify / verify`
   - [ ] P7 Guards: `bash_guard` allows `gh api -X POST/PUT/DELETE` and `gh api --method PATCH` without asking (pre-existing, found in plan 6); this bypasses the deploy ask, for example `gh api --method PATCH repos/<o>/<r>/git/refs/heads/main` moves `main` and a POST to a workflow's dispatches starts a release
   - [ ] P7 requirement (owner): GitHub setup is optional at `new-project` (it can be skipped) and runs later as one command (for example `make github-setup`); local development through `make build` and `make start` needs no GitHub; `make doctor` lists what is not set up yet
-  - [ ] P7 input (owner): after plan 6, run `new-project` from scratch, time each step and record the friction points
+  - [ ] P7 input (owner): `new-project` audit from scratch (2026-11-04, plan 6 HEAD, quick mode, web+api, warm Docker cache): copier 11s, `make setup` 3s, first commit 15s, `make doctor` 3s, `make check` 58s, `make build` 50s, `make up` 14s, `make smoke` 18s; about 3 minutes in all. Friction points:
+    - [ ] Plan detection prints nothing for a personal account (`gh api user --jq .plan.name` is empty without the `user` scope), so quick mode asks for the plan; fall back to `free` with a note, or detect it another way
+    - [ ] Quick mode still asks the visibility when the repo does not exist yet; default it to `private` (Enter)
+    - [ ] Quick mode asks five questions (mode, owner, repo, components, plan) plus visibility; with GitHub setup optional, owner, plan and visibility can move to `make github-setup`
+    - [ ] Measure a cold run (no pnpm store, no Docker cache) on a clean machine; the warm run hides the download time
+    - Fixed in plan 6 (found by this audit): the first commit failed (gitleaks flagged the fake keys in the masker tests; lint-staged counted eslint-ignored generated files as warnings), and `make build` before the first commit broke on `GIT_SHA=HEAD unknown`
 
 ## Next
 
