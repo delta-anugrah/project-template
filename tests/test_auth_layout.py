@@ -187,14 +187,20 @@ TEMPLATE_OWNED_AUTH_FILES = (
     "auth-cli.ts",
     "auth.routes.ts",
     "better-auth-session.ts",
+    "audit-events.ts",
+    "audit-hooks.ts",
 )
 BETTER_AUTH_FILES = (
     *TEMPLATE_OWNED_AUTH_FILES,
     "roles.ts",
     "better-auth.test.ts",
+    "auth-mail.test.ts",
+    "audit-events.test.ts",
+    "audit-hooks.test.ts",
     "auth.routes.int.test.ts",
     "email-password.int.test.ts",
     "better-auth-session.int.test.ts",
+    "audit-events.int.test.ts",
 )
 
 
@@ -316,7 +322,11 @@ def test_member_lookup_is_parameterised_through_the_auth_schema(render):
 def test_main_picks_the_session_resolver_per_auth(render):
     full = (render(answers_set="full") / "apps/api/src/main.ts").read_text()
     assert "createMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM })" in full
-    assert "createAuth({ config, db, mailer, logger, audit: noAuthAudit })" in full
+    assert (
+        "createAuth({ config, db, mailer, logger, audit: createAuthAudit(db, logger) })"
+        in full
+    )
+    assert "noAuthAudit" not in full
     assert "firstOf(devSessionResolver(), cookieSessions)" in full
     assert "sessions, auth });" in full
     assert "anonymous" not in full
@@ -366,3 +376,78 @@ def test_web_messages_cover_the_mail_failed_code(render):
     for locale in ("en", "id"):
         errors = json.loads((messages / f"{locale}.json").read_text())["errors"]
         assert errors["MAIL_FAILED"], locale
+
+
+AUDIT_ACTIONS = (
+    "auth.sign_up",
+    "auth.sign_in",
+    "auth.sign_in_failed",
+    "auth.sign_out",
+    "auth.email_verified",
+    "auth.password_reset_requested",
+    "auth.password_reset",
+    "auth.member_role_changed",
+    "auth.member_removed",
+    "auth.member_added",
+)
+
+
+def test_auth_audit_events_are_the_decision_16_list(render):
+    text = (render(answers_set="full") / AUTH_DIR / "audit-events.ts").read_text()
+    for action in AUDIT_ACTIONS:
+        assert f'| "{action}"' in text, action
+    assert "withTransaction(db, (trx) => writeAudit(trx, event))" in text
+    assert '"auth audit write failed"' in text
+    assert "process.env" not in text and "console." not in text
+
+
+def test_auth_audit_is_wired_into_better_auth(render):
+    full = render(answers_set="full") / "apps/api/src"
+    instance = (full / "auth/better-auth.ts").read_text()
+    for needle in (
+        "hooks: auditHooks({ audit, logger, scope }),",
+        "organizationHooks: memberAuditHooks(scope),",
+        "onPasswordReset:",
+        "scope.run(() => auth.handler(request))",
+        "signUpEvent(user.id, signUpVia(context))",
+    ):
+        assert needle in instance, needle
+    assert "noAuthAudit" not in instance
+    hooks = (full / "auth/audit-hooks.ts").read_text()
+    for hook in (
+        "afterAddMember",
+        "afterAcceptInvitation",
+        "afterRemoveMember",
+        "afterUpdateMemberRole",
+    ):
+        assert hook in hooks, hook
+    assert "createAuthAudit(db, logger)" in (full / "testing/test-app.ts").read_text()
+    int_test = (full / "auth/audit-events.int.test.ts").read_text()
+    for title in (
+        "sign-up, verify, sign-in, wrong password, sign-out and reset each write one row",
+        "a role change writes previous and new role with the tenant",
+        "a failed audit write logs level error and never fails the auth request",
+        "audit rows never hold an email, a password or a token",
+    ):
+        assert title in int_test, title
+    unit = (full / "auth/audit-events.test.ts").read_text()
+    for title in (
+        "paths map to the decision 16 events",
+        "an unknown path records nothing",
+        "event data never holds an email, token or ip",
+    ):
+        assert title in unit, title
+
+
+def test_auth_audit_ships_only_with_better_auth(render):
+    none = render(answers_set="api-only") / "apps/api/src"
+    for name in ("audit-events.ts", "audit-hooks.ts", "audit-events.int.test.ts"):
+        assert not (none / "auth" / name).exists(), name
+    assert "audit" not in (none / "testing/test-app.ts").read_text()
+    assert "audit" not in (none / "main.ts").read_text()
+
+
+def test_mail_failed_literal_is_checked_against_core_codes(render):
+    text = (render(answers_set="full") / AUTH_DIR / "auth-mail.ts").read_text()
+    assert 'const MAIL_FAILED = "MAIL_FAILED" satisfies ErrorCode;' in text
+    assert "export function invitationSender(" in text

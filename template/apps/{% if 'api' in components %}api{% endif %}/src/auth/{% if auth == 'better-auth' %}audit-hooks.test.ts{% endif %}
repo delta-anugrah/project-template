@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import type { AuthAudit, AuthAuditEvent } from "./audit-events.js";
+import { createAuditScope, memberAuditHooks } from "./audit-hooks.js";
+
+const CALLER = "0198f2a0-0000-7000-8000-000000000001";
+const MEMBER = { id: "m1", organizationId: "o1", role: "admin" };
+const SILENT = { error: () => undefined };
+
+function recorder() {
+  const events: AuthAuditEvent[] = [];
+  const audit: AuthAudit = {
+    record: (event) => {
+      events.push(event);
+      return Promise.resolve();
+    },
+  };
+  return { audit, events };
+}
+
+describe("member hooks", () => {
+  it("a role change writes previous and new role with the tenant", async () => {
+    const { audit, events } = recorder();
+    const scope = createAuditScope({ audit, logger: SILENT });
+    await scope.run(async () => {
+      await memberAuditHooks(scope).afterUpdateMemberRole({
+        member: MEMBER,
+        previousRole: "member",
+      });
+      scope.setActor(CALLER);
+    });
+    expect(events).toEqual([
+      {
+        action: "auth.member_role_changed",
+        actorId: CALLER,
+        targetType: "member",
+        targetId: "m1",
+        tenantId: "o1",
+        data: { previousRole: "member", role: "admin" },
+      },
+    ]);
+  });
+
+  it("add, accept and remove map to their events", async () => {
+    const { audit, events } = recorder();
+    const scope = createAuditScope({ audit, logger: SILENT });
+    const hooks = memberAuditHooks(scope);
+    const data = { member: MEMBER };
+    await scope.run(async () => {
+      await hooks.afterAddMember(data);
+      await hooks.afterAcceptInvitation(data);
+      await hooks.afterRemoveMember(data);
+    });
+    expect(events.map((event) => event.action)).toEqual([
+      "auth.member_added",
+      "auth.member_added",
+      "auth.member_removed",
+    ]);
+    expect(events.every((event) => event.tenantId === "o1" && event.data === undefined)).toBe(true);
+  });
+});
+
+describe("the request scope", () => {
+  it("writes queued events when the request ends, even when it throws", async () => {
+    const { audit, events } = recorder();
+    const scope = createAuditScope({ audit, logger: SILENT });
+    const member = memberAuditHooks(scope);
+    const request = scope.run(async () => {
+      await member.afterRemoveMember({ member: MEMBER });
+      expect(events).toHaveLength(0);
+      scope.setActor(CALLER);
+      throw new Error("the request failed");
+    });
+    await expect(request).rejects.toThrow("the request failed");
+    expect(events).toMatchObject([{ action: "auth.member_removed", actorId: CALLER }]);
+  });
+
+  it("two requests at once keep their own actor", async () => {
+    const { audit, events } = recorder();
+    const scope = createAuditScope({ audit, logger: SILENT });
+    const member = memberAuditHooks(scope);
+    const request = (actor: string, memberId: string) =>
+      scope.run(async () => {
+        await new Promise((resolve) => setTimeout(resolve, actor === "a" ? 20 : 1));
+        await member.afterRemoveMember({ member: { ...MEMBER, id: memberId } });
+        scope.setActor(actor);
+      });
+    await Promise.all([request("a", "ma"), request("b", "mb")]);
+    expect(events.map((event) => [event.targetId, event.actorId]).sort()).toEqual([
+      ["ma", "a"],
+      ["mb", "b"],
+    ]);
+  });
+
+  it("outside a request an event is written at once with an unknown actor", async () => {
+    const { audit, events } = recorder();
+    const scope = createAuditScope({ audit, logger: SILENT });
+    await memberAuditHooks(scope).afterAddMember({ member: MEMBER });
+    expect(events).toMatchObject([{ action: "auth.member_added", actorId: "anonymous" }]);
+  });
+
+  it("knows when member events wait for an actor", async () => {
+    const { audit } = recorder();
+    const scope = createAuditScope({ audit, logger: SILENT });
+    expect(scope.hasQueued()).toBe(false);
+    await scope.run(async () => {
+      expect(scope.hasQueued()).toBe(false);
+      await memberAuditHooks(scope).afterAddMember({ member: MEMBER });
+      expect(scope.hasQueued()).toBe(true);
+    });
+  });
+
+  it("a failing audit is logged and never fails the request", async () => {
+    const failures: unknown[] = [];
+    const audit: AuthAudit = { record: () => Promise.reject(new Error("audit store down")) };
+    const scope = createAuditScope({
+      audit,
+      logger: { error: (context) => failures.push(context) },
+    });
+    await expect(
+      scope.run(() => memberAuditHooks(scope).afterAddMember({ member: MEMBER })),
+    ).resolves.toBeUndefined();
+    await memberAuditHooks(scope).afterAddMember({ member: MEMBER });
+    expect(failures).toHaveLength(2);
+  });
+
+  it("an event without a signed-in caller keeps the anonymous actor", async () => {
+    const { audit, events } = recorder();
+    const scope = createAuditScope({ audit, logger: SILENT });
+    await scope.run(() => memberAuditHooks(scope).afterAddMember({ member: MEMBER }));
+    expect(events).toMatchObject([{ actorId: "anonymous" }]);
+  });
+});

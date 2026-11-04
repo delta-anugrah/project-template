@@ -173,6 +173,20 @@ describe("buildAuthOptions", () => {
     expect(ORG_PERSONAL_NAME).toBe("Personal");
   });
 
+  it("the audit hooks are wired", () => {
+    const options = optionsWith();
+    expect(options.hooks.before).toBeTypeOf("function");
+    expect(options.hooks.after).toBeTypeOf("function");
+    expect(options.emailAndPassword.onPasswordReset).toBeTypeOf("function");
+    expect(options.plugins[0]?.options.sendInvitationEmail).toBeTypeOf("function");
+    expect(Object.keys(options.plugins[0]?.options.organizationHooks ?? {}).sort()).toEqual([
+      "afterAcceptInvitation",
+      "afterAddMember",
+      "afterRemoveMember",
+      "afterUpdateMemberRole",
+    ]);
+  });
+
   it("better auth logs go to the core logger", () => {
     const capture = captureLogger();
     const options = buildAuthOptions(depsWith({}, { logger: capture.logger }));

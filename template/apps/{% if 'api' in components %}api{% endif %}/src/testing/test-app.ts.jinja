@@ -16,8 +16,9 @@ import type { FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
 import { buildApp } from "../app.js";
 {%- if auth == 'better-auth' %}
+import { createAuthAudit, type AuthAudit } from "../auth/audit-events.js";
 import { betterAuthSessionResolver } from "../auth/better-auth-session.js";
-import { createAuth, noAuthAudit, type Auth } from "../auth/better-auth.js";
+import { createAuth, type Auth } from "../auth/better-auth.js";
 import { devSessionResolver, firstOf, type SessionResolver } from "../auth/session.js";
 {%- else %}
 import { devSessionResolver } from "../auth/session.js";
@@ -45,6 +46,8 @@ export type TestAppOptions = {
   sessions?: SessionResolver;
   /** Replaces the recording mailer, for example with one that fails. */
   mailer?: Mailer;
+  /** Replaces the auth audit writer, for example with one on a dead database. */
+  audit?: AuthAudit;
   /** Receives the api's log lines instead of dropping them. */
   logDestination?: { write(line: string): void };
 };
@@ -81,7 +84,8 @@ export async function buildTestApp(options: { poolMax?: number } = {}): Promise<
       return Promise.resolve();
     },
   };
-  const auth = createAuth({ config, db, mailer, logger, audit: noAuthAudit });
+  const audit = options.audit ?? createAuthAudit(db, logger);
+  const auth = createAuth({ config, db, mailer, logger, audit });
 {%- endif %}
   const app = await buildApp({
     config,

@@ -4,12 +4,16 @@ import { betterAuth, type BetterAuthOptions, type Session, type User } from "bet
 import { organization } from "better-auth/plugins";
 import type { Kysely } from "kysely";
 import {
-  invitationMessage,
+  invitationSender,
   LINK_TTL_SECONDS,
   resetPasswordMessage,
   sendInBackground,
   verifyEmailMessage,
 } from "./auth-mail.js";
+import { passwordResetEvent, signUpEvent, stringField, type AuthAudit } from "./audit-events.js";
+import { auditHooks, createAuditScope, memberAuditHooks, type AuditScope } from "./audit-hooks.js";
+
+export type { AuthAction, AuthAudit, AuthAuditEvent } from "./audit-events.js";
 
 export const ORG_PERSONAL_NAME = "Personal";
 /** Better Auth's tables live in their own Postgres schema, under its default names (decision 3). */
@@ -22,34 +26,6 @@ const SESSION_DAYS = 7;
 const RATE_LIMIT_WINDOW_SECONDS = 60;
 const MIN_PASSWORD_LENGTH = 12;
 const MAX_PASSWORD_LENGTH = 128;
-
-export type AuthAction =
-  | "auth.sign_up"
-  | "auth.sign_in"
-  | "auth.sign_in_failed"
-  | "auth.sign_out"
-  | "auth.email_verified"
-  | "auth.password_reset_requested"
-  | "auth.password_reset"
-  | "auth.member_role_changed"
-  | "auth.member_removed"
-  | "auth.member_added";
-
-export type AuthAuditEvent = {
-  action: AuthAction;
-  /** The user id, or `anonymous` when unknown. */
-  actorId: string;
-  targetType: "user" | "member";
-  targetId: string;
-  tenantId: string | null;
-  /** Never an email, password, token or IP. */
-  data?: Record<string, string>;
-};
-
-export type AuthAudit = { record(event: AuthAuditEvent): Promise<void> };
-
-/** Records nothing; for wiring that has no audit trail yet. */
-export const noAuthAudit: AuthAudit = { record: () => Promise.resolve() };
 
 export type AuthConfig = Pick<
   AppConfig,
@@ -140,14 +116,27 @@ async function oldestOrganizationId(
   return row?.organizationId;
 }
 
-/** Signing up creates the personal tenant; a new session starts in the user's oldest one, or a new personal one (decision 5). */
-function tenantHooks(db: Kysely<DB>) {
+/** The request that created a user, as Better Auth hands it to a database hook (null outside a request). */
+type EndpointContext = { path?: string; params?: unknown } | null;
+
+/** How an account came to be: the social provider in the callback path, else the sign-up route. */
+function signUpVia(context: EndpointContext): { path?: string; provider?: string } {
+  const path = context?.path;
+  return {
+    path,
+    provider: path === "/callback/:id" ? stringField(context?.params, "id") : undefined,
+  };
+}
+
+/** Signing up creates the personal tenant and the audit row; a new session starts in the user's oldest tenant, or a new personal one (decision 5). */
+function userHooks(db: Kysely<DB>, audit: AuthAudit) {
   const tables = authTables(db);
   return {
     user: {
       create: {
-        after: async (user: User) => {
+        after: async (user: User, context: EndpointContext) => {
           await ensurePersonalOrganization(tables, user.id, user.createdAt);
+          await audit.record(signUpEvent(user.id, signUpVia(context)));
         },
       },
     },
@@ -164,7 +153,7 @@ function tenantHooks(db: Kysely<DB>) {
   };
 }
 
-function emailOptions({ mailer, logger }: AuthDeps) {
+function emailOptions({ mailer, logger, audit }: AuthDeps) {
   return {
     emailAndPassword: {
       enabled: true,
@@ -173,6 +162,7 @@ function emailOptions({ mailer, logger }: AuthDeps) {
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       revokeSessionsOnPasswordReset: true,
       resetPasswordTokenExpiresIn: LINK_TTL_SECONDS,
+      onPasswordReset: ({ user }: { user: User }) => audit.record(passwordResetEvent(user.id)),
       sendResetPassword: ({ user, url }: { user: User; url: string }) => {
         sendInBackground(mailer, logger, resetPasswordMessage(user.email, url));
         return Promise.resolve();
@@ -190,18 +180,10 @@ function emailOptions({ mailer, logger }: AuthDeps) {
   };
 }
 
-function organizationPlugin({ mailer, logger }: AuthDeps) {
+function organizationPlugin({ mailer, logger }: AuthDeps, scope: AuditScope) {
   return organization({
-    sendInvitationEmail: (invitation) => {
-      const message = invitationMessage({
-        to: invitation.email,
-        organization: invitation.organization.name,
-        inviter: invitation.inviter.user.name,
-        invitationId: invitation.id,
-      });
-      sendInBackground(mailer, logger, message);
-      return Promise.resolve();
-    },
+    sendInvitationEmail: invitationSender(mailer, logger),
+    organizationHooks: memberAuditHooks(scope),
   });
 }
 
@@ -255,8 +237,8 @@ function routeLogs(logger: Logger) {
 }
 
 /** Every value comes from the parsed config, never straight from the environment (PROD-5). */
-export function buildAuthOptions(deps: AuthDeps) {
-  const { config, db, logger } = deps;
+export function buildAuthOptions(deps: AuthDeps, scope = createAuditScope(deps)) {
+  const { config, db, logger, audit } = deps;
   return {
     appName: config.project,
     secret: config.AUTH_SECRET,
@@ -274,15 +256,23 @@ export function buildAuthOptions(deps: AuthDeps) {
     },
     rateLimit: rateLimitOptions(),
     advanced: advancedOptions(config),
-    databaseHooks: tenantHooks(db),
-    plugins: [organizationPlugin(deps)],
+    databaseHooks: userHooks(db, audit),
+    hooks: auditHooks({ audit, logger, scope }),
+    plugins: [organizationPlugin(deps, scope)],
     logger: routeLogs(logger),
     telemetry: { enabled: false },
   } satisfies BetterAuthOptions;
 }
 
-export function createAuth(deps: AuthDeps) {
-  return betterAuth(buildAuthOptions(deps));
+function betterAuthFor(deps: AuthDeps, scope: AuditScope) {
+  return betterAuth(buildAuthOptions(deps, scope));
 }
 
-export type Auth = ReturnType<typeof createAuth>;
+export type Auth = ReturnType<typeof betterAuthFor>;
+
+/** The handler runs each request in the audit scope, so member events get the signed-in caller as actor. */
+export function createAuth(deps: AuthDeps): Auth {
+  const scope = createAuditScope(deps);
+  const auth = betterAuthFor(deps, scope);
+  return { ...auth, handler: (request: Request) => scope.run(() => auth.handler(request)) };
+}
