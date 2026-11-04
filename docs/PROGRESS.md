@@ -6,10 +6,11 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 
 **1. Result**
 - Generated repos ship `.mcp.json` with one server, Context7, enabled by name in `.claude/settings.json`; `CLAUDE.md` tells Claude to look library APIs up there for the pinned version instead of guessing.
-- Docs: `README.md`, `CHANGELOG.md`, spec section 13 and the repo tree, template `.claude/README.md`, `CLAUDE.md`, `docs/DOCS-MAP.md`, `CODEOWNERS`.
+- `make ai-lint` fails when `.mcp.json` is not exactly the Context7 server or `enabledMcpjsonServers` names anything else (`checkMcp`, `checkSettings`), and `.claude/settings.json` asks before an edit to `.mcp.json`.
+- Docs: `README.md`, `CHANGELOG.md`, spec section 13 and the repo tree, template `.claude/README.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/DOCS-MAP.md`, `CODEOWNERS`.
 
 **2. Tests**
-- `uv run pytest tests/test_claude_layer.py tests/test_docs.py` (includes `test_context7_is_the_only_mcp_server` and the CODEOWNERS check); full `make test` runs in template CI on the PR.
+- `uv run pytest tests/test_claude_layer.py tests/test_docs.py` (includes `test_context7_is_the_only_mcp_server` and the CODEOWNERS check), vitest `scripts/ai-lint.test.ts` in a rendered `full` (19 passed); full `make test` runs in template CI on the PR.
 
 **3. Needed from dev**
 - Nothing.

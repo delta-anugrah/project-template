@@ -6,7 +6,7 @@
 
 Upgrade notes:
 
-- `copier update` adds `.mcp.json` and changes `.claude/settings.json`, `CLAUDE.md` and `CODEOWNERS`; Claude Code may ask once to approve the project server. `.mcp.json` is now template-owned: a project with its own `.mcp.json` merges it by hand.
+- `copier update` adds `.mcp.json` and changes `.claude/settings.json`, `CLAUDE.md` and `CODEOWNERS`; Claude Code may ask once to approve the project server. `.mcp.json` is now template-owned: a project with its own `.mcp.json` merges it by hand, and `make ai-lint` (part of `make check`) now fails while it holds any other server: keep other servers in local scope.
 
 ## v0.6.0 (unreleased)
 
