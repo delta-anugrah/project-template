@@ -82,30 +82,47 @@ export function authTables(db: Kysely<DB>): Kysely<AuthTables> {
   return (db as unknown as Kysely<AuthTables>).withSchema(AUTH_SCHEMA);
 }
 
-/** Idempotent by slug, so a sign-in can heal a sign-up whose organization was never created. */
+/** Create-only: a taken slug yields undefined, so the user never joins an organization someone else holds. */
+async function createOwnedOrganization(
+  tables: Kysely<AuthTables>,
+  owner: { userId: string; slug: string; createdAt: Date },
+): Promise<string | undefined> {
+  const { userId, slug, createdAt } = owner;
+  return tables.transaction().execute(async (trx) => {
+    const created = await trx
+      .insertInto("organization")
+      .values({ id: newId(), name: ORG_PERSONAL_NAME, slug, createdAt })
+      .onConflict((conflict) => conflict.column("slug").doNothing())
+      .returning("id")
+      .executeTakeFirst();
+    if (created === undefined) return undefined;
+    await trx
+      .insertInto("member")
+      .values({ id: newId(), organizationId: created.id, userId, role: OWNER_ROLE, createdAt })
+      .execute();
+    return created.id;
+  });
+}
+
+/** Heals a sign-up whose organization was never created; a taken personal slug means a racing winner or a squatter. */
 async function ensurePersonalOrganization(
   tables: Kysely<AuthTables>,
   userId: string,
   createdAt: Date,
 ): Promise<string> {
   const slug = `personal-${userId}`;
-  return tables.transaction().execute(async (trx) => {
-    await trx
-      .insertInto("organization")
-      .values({ id: newId(), name: ORG_PERSONAL_NAME, slug, createdAt })
-      .onConflict((conflict) => conflict.column("slug").doNothing())
-      .execute();
-    const { id: organizationId } = await trx
-      .selectFrom("organization")
-      .select("id")
-      .where("slug", "=", slug)
-      .executeTakeFirstOrThrow();
-    await trx
-      .insertInto("member")
-      .values({ id: newId(), organizationId, userId, role: OWNER_ROLE, createdAt })
-      .execute();
-    return organizationId;
+  const personal = await createOwnedOrganization(tables, { userId, slug, createdAt });
+  if (personal !== undefined) return personal;
+  // The conflict waited for the racing insert to commit, so its member row is visible now.
+  const joined = await oldestOrganizationId(tables, userId);
+  if (joined !== undefined) return joined;
+  const fresh = await createOwnedOrganization(tables, {
+    userId,
+    slug: `${slug}-${newId()}`,
+    createdAt,
   });
+  if (fresh === undefined) throw new Error("a fresh personal organization slug was taken");
+  return fresh;
 }
 
 async function oldestOrganizationId(

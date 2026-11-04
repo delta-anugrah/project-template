@@ -279,6 +279,9 @@ def test_session_resolver_int_test_pins_the_review_focus_cases(render):
         "a signed-out cookie is anonymous",
         "a user without an organization gets one at the next sign-in",
         "firstOf prefers dev headers then the cookie",
+        "a member removed from a shared personal organization is not re-added at sign-in",
+        "a squatted personal slug never makes the user a member of it",
+        "racing sign-ins create one personal organization and one owner row",
     ):
         assert title in text, title
     idor = (full / "modules/orders/orders.idor.int.test.ts").read_text()
@@ -303,6 +306,11 @@ def test_member_lookup_is_parameterised_through_the_auth_schema(render):
     instance = (full / "better-auth.ts").read_text()
     assert "withSchema(AUTH_SCHEMA)" in instance
     assert 'conflict.column("slug").doNothing()' in instance
+    assert (
+        '.returning("id")' in instance
+        and "if (created === undefined) return undefined;" in instance
+    )
+    assert '.where("slug", "=", slug)' not in instance
 
 
 def test_main_picks_the_session_resolver_per_auth(render):

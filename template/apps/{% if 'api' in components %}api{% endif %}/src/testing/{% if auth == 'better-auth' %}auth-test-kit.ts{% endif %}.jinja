@@ -16,7 +16,7 @@ const HTTP_FOUND = 302;
 /** Better Auth's tables in its default column names; only these tests read them. */
 export type AuthRows = {
   user: { id: string; email: string };
-  member: { id: string; organizationId: string; userId: string; role: string };
+  member: { id: string; organizationId: string; userId: string; role: string; createdAt: Date };
   organization: { id: string; slug: string };
   session: { id: string; token: string; userId: string; activeOrganizationId: string | null };
   verification: { id: string; identifier: string; value: string; expiresAt: Date; createdAt: Date };

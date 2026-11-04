@@ -1,4 +1,6 @@
+import { newId } from "@{{ project_slug }}/core";
 import type { FastifyRequest } from "fastify";
+import { sql } from "kysely";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   authTestKit,
@@ -57,6 +59,26 @@ async function signedInUser(name: string) {
   const cookie = await verifiedCookieIn(app, sentMail, email);
   const userId = await userIdOf(email);
   return { email, cookie, userId, organizationId: await personalOrganizationOf(userId) };
+}
+
+async function signInAgain(email: string): Promise<string> {
+  const signIn = await app.inject({
+    method: "POST",
+    url: "/auth/sign-in/email",
+    payload: { email, password: PASSWORD },
+    remoteAddress: freshAddress(),
+  });
+  expect(signIn.statusCode).toBe(200);
+  return cookieHeader(signIn.headers["set-cookie"]);
+}
+
+async function membersOf(organizationId: string): Promise<string[]> {
+  const members = await rows
+    .selectFrom("member")
+    .select("userId")
+    .where("organizationId", "=", organizationId)
+    .execute();
+  return members.map((member) => member.userId);
 }
 
 const sorted = (permissions: readonly string[]) => [...permissions].sort();
@@ -150,16 +172,75 @@ describe("better auth sessions", () => {
     const user = await signedInUser("healed");
     await rows.deleteFrom("organization").where("id", "=", user.organizationId).execute();
     expect(await resolveCookie(user.cookie)).toBeNull();
-    const signIn = await app.inject({
-      method: "POST",
-      url: "/auth/sign-in/email",
-      payload: { email: user.email, password: PASSWORD },
-      remoteAddress: freshAddress(),
-    });
-    expect(signIn.statusCode).toBe(200);
-    const session = await resolveCookie(cookieHeader(signIn.headers["set-cookie"]));
+    const session = await resolveCookie(await signInAgain(user.email));
     expect(session?.tenantId).toBe(await personalOrganizationOf(user.userId));
     expect(sorted(session?.permissions ?? [])).toEqual(sorted(ROLE_PERMISSIONS["owner"] ?? []));
+  });
+
+  it("a member removed from a shared personal organization is not re-added at sign-in", async () => {
+    const user = await signedInUser("shared");
+    const teammate = await signedInUser("teammate");
+    await rows
+      .insertInto("member")
+      .values({
+        id: newId(),
+        organizationId: user.organizationId,
+        userId: teammate.userId,
+        role: "owner",
+        createdAt: new Date(0),
+      })
+      .execute();
+    await rows
+      .deleteFrom("member")
+      .where("organizationId", "=", user.organizationId)
+      .where("userId", "=", user.userId)
+      .execute();
+    const session = await resolveCookie(await signInAgain(user.email));
+    expect(session?.tenantId).toBeDefined();
+    expect(session?.tenantId).not.toBe(user.organizationId);
+    expect(await membersOf(user.organizationId)).toEqual([teammate.userId]);
+    expect(await membersOf(session?.tenantId ?? "")).toEqual([user.userId]);
+  });
+
+  it("a squatted personal slug never makes the user a member of it", async () => {
+    const user = await signedInUser("squatted");
+    const squatter = await signedInUser("squatter");
+    await rows.deleteFrom("organization").where("id", "=", user.organizationId).execute();
+    const squat = await postJson(
+      app,
+      "/auth/organization/create",
+      { name: "Squat", slug: `personal-${user.userId}` },
+      { cookie: squatter.cookie, origin: WEB_ORIGIN },
+    );
+    expect(squat.statusCode).toBe(200);
+    const squatId = squat.json<{ id: string }>().id;
+    const session = await resolveCookie(await signInAgain(user.email));
+    expect(session?.tenantId).toBeDefined();
+    expect(session?.tenantId).not.toBe(squatId);
+    expect(await membersOf(squatId)).toEqual([squatter.userId]);
+    expect(await membersOf(session?.tenantId ?? "")).toEqual([user.userId]);
+  });
+
+  it("racing sign-ins create one personal organization and one owner row", async () => {
+    const user = await signedInUser("racing");
+    await rows.deleteFrom("organization").where("id", "=", user.organizationId).execute();
+    // Three open connections and direct hook calls, so the inserts really overlap (api sign-ins hash first).
+    await Promise.all([1, 2, 3].map(() => sql`select pg_sleep(0.05)`.execute(db)));
+    const before = auth.options.databaseHooks.session.create.before;
+    const session = { userId: user.userId, createdAt: new Date(0) } as Parameters<typeof before>[0];
+    const results = await Promise.all([1, 2, 3].map(() => before(session)));
+    const organizationId = await personalOrganizationOf(user.userId);
+    expect(results.map((result) => result.data.activeOrganizationId)).toEqual([
+      organizationId,
+      organizationId,
+      organizationId,
+    ]);
+    const owned = await rows
+      .selectFrom("member")
+      .select("organizationId")
+      .where("userId", "=", user.userId)
+      .execute();
+    expect(owned).toEqual([{ organizationId }]);
   });
 
   it("firstOf prefers dev headers then the cookie", async () => {
