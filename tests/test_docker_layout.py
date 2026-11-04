@@ -280,8 +280,9 @@ def test_make_build_tags_every_target(render, answers_set):
 def test_make_build_defaults_git_sha_to_head(render):
     project = render(answers_set="web-only")
     out = make(project, "-n", "build").stdout
-    assert "git rev-parse HEAD" in (project / "make/docker.mk").read_text()
-    assert "--build-arg GIT_SHA=" in out
+    assert "git rev-parse --verify -q HEAD" in (project / "make/docker.mk").read_text()
+    # the render is not a git repo yet, so the sha falls back to one word
+    assert "--build-arg GIT_SHA=unknown " in out + " "
 
 
 @pytest.mark.parametrize(

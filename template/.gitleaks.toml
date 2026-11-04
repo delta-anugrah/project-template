@@ -7,3 +7,7 @@ description = "Placeholder values in .env.example"
 condition = "AND"
 paths = ['''(^|/)\.env\.example$''']
 regexes = ['''(?i)changeme|example|placeholder|<[^>]+>|x{6,}''']
+
+[[allowlists]]
+description = "Fake keys in the secret-masking tests"
+paths = ['''^scripts/mask-secrets\.test\.ts$''', '''^\.claude/hooks/test_secret_notice\.py$''']
