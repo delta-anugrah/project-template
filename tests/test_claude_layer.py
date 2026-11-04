@@ -115,8 +115,7 @@ def test_settings_asks_before_the_release_commands(render):
 
 
 HOOKS = ROOT / "template/.claude/hooks"
-# Every script in template/scripts with a command line is one of these. A new one must be put in a set,
-# so it is never read-only-allowed by default.
+# Every CLI script must be in a set, so a new one is never read-only-allowed by default.
 READ_ONLY_SCRIPTS = {
     "ai-lint",
     "approvals-check",
