@@ -13,7 +13,7 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `apps/api/src/main.ts`                      | The only file that reads config (through `loadProcessConfig` in core), opens the pool and calls `listen`        |
 | `apps/api/src/app.ts`                       | `buildApp(deps)`: the composition root. Takes config, logger, db, clock and the session resolver; never listens |
-| `apps/api/src/auth/session.ts`              | `Session`, `SessionResolver` (the seam for authentication) and `devSessionResolver`                             |
+| `apps/api/src/auth/session.ts`              | `Session`, `SessionResolver` (the seam for authentication), `devSessionResolver`, `firstOf`                     |
 | `apps/api/src/auth/policy.ts`               | `Permission`, `RoutePolicy` and the startup check that every route has a policy                                 |
 | `apps/api/src/auth/permit.ts`               | `permit(session, permission)`: 401 without a session, 403 without the permission; `sessionOf(request)`          |
 | `apps/api/src/auth/tenant.ts`               | `TenantScoped<T>`, a type for rows and inputs that belong to one tenant                                         |
@@ -78,7 +78,13 @@ Data that belongs to one tenant has the type `TenantScoped<T>` (`T & { tenantId:
 
 `buildApp` takes a `SessionResolver`. After the rate limit (in a `preHandler`), it resolves the caller's session (`userId`, `tenantId`, `permissions`) for every matched route except those with `skipSession`, stores it on the request (`session`), and adds `userId` and `tenantId` to the request context so log lines carry them. 404s and rate-limited requests never reach the resolver. Route code reads the request's `session`; it never resolves again.
 
+{%- if auth == 'better-auth' %}
+
+`apps/api/src/main.ts` picks the resolver. By default it is `betterAuthSessionResolver` (`apps/api/src/auth/better-auth-session.ts`): on every request it reads the Better Auth session cookie (no cookie cache), then the member row of the session's active organization. The tenant is that organization and the permissions are the union of the member's roles in `apps/api/src/auth/roles.ts`. No session, no active organization or no member row means anonymous (401), so a signed-out session or a removed member loses access at once; a refused switch to a foreign organization also clears the active one. With `AUTH_DEV_SESSIONS=true` it uses `firstOf(devSessionResolver(), betterAuthSessionResolver(...))`: the dev headers `x-dev-user`, `x-dev-tenant` and `x-dev-permissions` (comma-separated, for example `orders:read,orders:create`) win when user and tenant are both set, otherwise the cookie counts. The api logs a warning at startup when the flag is on, and core's config refuses the flag unless `APP_ENV` is `local` or `test`, so staging and prod never trust these headers.
+{%- else %}
+
 `apps/api/src/main.ts` picks the resolver. By default every request is anonymous. With `AUTH_DEV_SESSIONS=true` it builds `devSessionResolver`, which trusts three headers: `x-dev-user`, `x-dev-tenant` and `x-dev-permissions` (comma-separated, for example `orders:read,orders:create`). A missing or blank user or tenant means no session. The api logs a warning at startup when the flag is on, and core's config refuses the flag unless `APP_ENV` is `local` or `test`, so staging and prod never trust these headers. Without the flag the headers mean nothing. Replace the anonymous resolver with your real one (cookies or tokens) in `apps/api/src/main.ts`.
+{%- endif %}
 
 ## Health
 

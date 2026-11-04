@@ -16,8 +16,9 @@ import type { FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
 import { buildApp } from "../app.js";
 {%- if auth == 'better-auth' %}
-import { createAuth, type Auth } from "../auth/better-auth.js";
-import { devSessionResolver, type SessionResolver } from "../auth/session.js";
+import { betterAuthSessionResolver } from "../auth/better-auth-session.js";
+import { createAuth, noAuthAudit, type Auth } from "../auth/better-auth.js";
+import { devSessionResolver, firstOf, type SessionResolver } from "../auth/session.js";
 {%- else %}
 import { devSessionResolver } from "../auth/session.js";
 {%- endif %}
@@ -47,9 +48,12 @@ export type TestAppOptions = {
   /** Receives the api's log lines instead of dropping them. */
   logDestination?: { write(line: string): void };
 };
-{%- endif %}
+
+/** The real app on the test database, with a silent logger; sessions come from x-dev-* headers, then the Better Auth cookie. */
+{%- else %}
 
 /** The real app on the test database, with a silent logger and dev sessions from x-dev-* headers. */
+{%- endif %}
 {%- if auth == 'better-auth' %}
 export async function buildTestApp(options: TestAppOptions = {}): Promise<TestApp> {
   const config = { ...loadProcessConfig(), ...options.config };
@@ -77,8 +81,7 @@ export async function buildTestApp(options: { poolMax?: number } = {}): Promise<
       return Promise.resolve();
     },
   };
-  const audit = { record: () => Promise.resolve() };
-  const auth = createAuth({ config, db, mailer, logger, audit });
+  const auth = createAuth({ config, db, mailer, logger, audit: noAuthAudit });
 {%- endif %}
   const app = await buildApp({
     config,
@@ -86,7 +89,8 @@ export async function buildTestApp(options: { poolMax?: number } = {}): Promise<
     db,
     clock: systemClock,
 {%- if auth == 'better-auth' %}
-    sessions: options.sessions ?? devSessionResolver(),
+    sessions:
+      options.sessions ?? firstOf(devSessionResolver(), betterAuthSessionResolver({ auth, db })),
     auth,
 {%- else %}
     sessions: devSessionResolver(),

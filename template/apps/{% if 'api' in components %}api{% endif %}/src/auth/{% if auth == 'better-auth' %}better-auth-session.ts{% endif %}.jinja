@@ -1,0 +1,28 @@
+// managed by project-template: change it upstream
+import type { DB } from "@{{ project_slug }}/core";
+import { fromNodeHeaders } from "better-auth/node";
+import type { Kysely } from "kysely";
+import { authTables, type Auth } from "./better-auth.js";
+import { permissionsOf } from "./roles.js";
+import type { SessionResolver } from "./session.js";
+
+/** The session cookie, then the member row of its active organization on every request; no member row means anonymous (decision 7). */
+export function betterAuthSessionResolver(deps: { auth: Auth; db: Kysely<DB> }): SessionResolver {
+  const tables = authTables(deps.db);
+  return {
+    resolve: async (request) => {
+      const found = await deps.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+      const tenantId = found?.session.activeOrganizationId;
+      if (found === null || typeof tenantId !== "string") return null;
+      const userId = found.user.id;
+      const member = await tables
+        .selectFrom("member")
+        .select("role")
+        .where("userId", "=", userId)
+        .where("organizationId", "=", tenantId)
+        .executeTakeFirst();
+      if (member === undefined) return null;
+      return { userId, tenantId, permissions: permissionsOf(member.role) };
+    },
+  };
+}

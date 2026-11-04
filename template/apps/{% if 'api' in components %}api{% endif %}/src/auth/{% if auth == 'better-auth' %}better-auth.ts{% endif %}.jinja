@@ -48,6 +48,9 @@ export type AuthAuditEvent = {
 
 export type AuthAudit = { record(event: AuthAuditEvent): Promise<void> };
 
+/** Records nothing; for wiring that has no audit trail yet. */
+export const noAuthAudit: AuthAudit = { record: () => Promise.resolve() };
+
 export type AuthConfig = Pick<
   AppConfig,
   | "project"
@@ -68,33 +71,40 @@ export type AuthDeps = {
   audit: AuthAudit;
 };
 
-/** The two Better Auth tables the tenant hooks touch, in its default column names. */
-type AuthTables = {
+/** The two Better Auth tables the tenant code touches, in its default column names. */
+export type AuthTables = {
   organization: { id: string; name: string; slug: string; createdAt: Date };
   member: { id: string; organizationId: string; userId: string; role: string; createdAt: Date };
 };
 
-function authTables(db: Kysely<DB>): Kysely<AuthTables> {
+/** schema.gen.ts covers `public` only, so the auth tables get their types here. */
+export function authTables(db: Kysely<DB>): Kysely<AuthTables> {
   return (db as unknown as Kysely<AuthTables>).withSchema(AUTH_SCHEMA);
 }
 
-async function createPersonalOrganization(tables: Kysely<AuthTables>, user: User): Promise<void> {
-  const organizationId = newId();
-  const createdAt = user.createdAt;
-  await tables.transaction().execute(async (trx) => {
+/** Idempotent by slug, so a sign-in can heal a sign-up whose organization was never created. */
+async function ensurePersonalOrganization(
+  tables: Kysely<AuthTables>,
+  userId: string,
+  createdAt: Date,
+): Promise<string> {
+  const slug = `personal-${userId}`;
+  return tables.transaction().execute(async (trx) => {
     await trx
       .insertInto("organization")
-      .values({
-        id: organizationId,
-        name: ORG_PERSONAL_NAME,
-        slug: `personal-${user.id}`,
-        createdAt,
-      })
+      .values({ id: newId(), name: ORG_PERSONAL_NAME, slug, createdAt })
+      .onConflict((conflict) => conflict.column("slug").doNothing())
       .execute();
+    const { id: organizationId } = await trx
+      .selectFrom("organization")
+      .select("id")
+      .where("slug", "=", slug)
+      .executeTakeFirstOrThrow();
     await trx
       .insertInto("member")
-      .values({ id: newId(), organizationId, userId: user.id, role: OWNER_ROLE, createdAt })
+      .values({ id: newId(), organizationId, userId, role: OWNER_ROLE, createdAt })
       .execute();
+    return organizationId;
   });
 }
 
@@ -113,16 +123,23 @@ async function oldestOrganizationId(
   return row?.organizationId;
 }
 
-/** Signing up creates the personal tenant; a new session starts in the user's oldest one (decision 5). */
+/** Signing up creates the personal tenant; a new session starts in the user's oldest one, or a new personal one (decision 5). */
 function tenantHooks(db: Kysely<DB>) {
   const tables = authTables(db);
   return {
-    user: { create: { after: (user: User) => createPersonalOrganization(tables, user) } },
+    user: {
+      create: {
+        after: async (user: User) => {
+          await ensurePersonalOrganization(tables, user.id, user.createdAt);
+        },
+      },
+    },
     session: {
       create: {
         before: async (session: Session) => {
-          const activeOrganizationId = await oldestOrganizationId(tables, session.userId);
-          if (activeOrganizationId === undefined) return;
+          const activeOrganizationId =
+            (await oldestOrganizationId(tables, session.userId)) ??
+            (await ensurePersonalOrganization(tables, session.userId, session.createdAt));
           return { data: { ...session, activeOrganizationId } };
         },
       },

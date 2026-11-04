@@ -1,0 +1,179 @@
+import type { FastifyRequest } from "fastify";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  authTestKit,
+  cookieHeader,
+  freshAddress,
+  postJson,
+  TEST_PASSWORD as PASSWORD,
+  TEST_WEB_ORIGIN as WEB_ORIGIN,
+  verifiedCookie as verifiedCookieIn,
+} from "../testing/auth-test-kit.js";
+import { buildTestApp } from "../testing/test-app.js";
+import { betterAuthSessionResolver } from "./better-auth-session.js";
+import { ROLE_PERMISSIONS } from "./roles.js";
+import { devSessionResolver, firstOf } from "./session.js";
+
+const { app, auth, db, sentMail, close } = await buildTestApp({
+  config: { API_CORS_ORIGINS: [WEB_ORIGIN], TRUST_PROXY: 0 },
+});
+const kit = authTestKit("session", db);
+const { emailOf, rows } = kit;
+const resolver = betterAuthSessionResolver({ auth, db });
+
+afterAll(async () => {
+  await kit.deleteUsers();
+  await close();
+});
+
+const requestWith = (headers: Record<string, string>) => ({ headers }) as unknown as FastifyRequest;
+
+const resolveCookie = (cookie: string) => resolver.resolve(requestWith({ cookie }));
+
+const listOrders = (cookie: string) =>
+  app.inject({ method: "GET", url: "/orders", headers: { cookie } });
+
+async function userIdOf(email: string): Promise<string> {
+  const user = await rows
+    .selectFrom("user")
+    .select("id")
+    .where("email", "=", email)
+    .executeTakeFirstOrThrow();
+  return user.id;
+}
+
+async function personalOrganizationOf(userId: string): Promise<string> {
+  const organization = await rows
+    .selectFrom("organization")
+    .select("id")
+    .where("slug", "=", `personal-${userId}`)
+    .executeTakeFirstOrThrow();
+  return organization.id;
+}
+
+/** A verified user with its cookie, id and personal organization. */
+async function signedInUser(name: string) {
+  const email = emailOf(name);
+  const cookie = await verifiedCookieIn(app, sentMail, email);
+  const userId = await userIdOf(email);
+  return { email, cookie, userId, organizationId: await personalOrganizationOf(userId) };
+}
+
+const sorted = (permissions: readonly string[]) => [...permissions].sort();
+
+describe("better auth sessions", () => {
+  it("no cookie is anonymous", async () => {
+    expect(await resolver.resolve(requestWith({}))).toBeNull();
+    expect(await resolveCookie("better-auth.session_token=forged.value")).toBeNull();
+    expect((await app.inject({ method: "GET", url: "/orders" })).statusCode).toBe(401);
+  });
+
+  it("a verified user gets the personal organization as tenant with owner permissions", async () => {
+    const user = await signedInUser("owner");
+    const session = await resolveCookie(user.cookie);
+    expect(session).toEqual({
+      userId: user.userId,
+      tenantId: user.organizationId,
+      permissions: expect.any(Array) as unknown,
+    });
+    expect(sorted(session?.permissions ?? [])).toEqual(sorted(ROLE_PERMISSIONS["owner"] ?? []));
+    expect((await listOrders(user.cookie)).statusCode).toBe(200);
+  });
+
+  it("multi-role member gets the union", async () => {
+    const user = await signedInUser("multi-role");
+    await rows
+      .updateTable("member")
+      .set({ role: "member,admin,no-such-role" })
+      .where("userId", "=", user.userId)
+      .execute();
+    const session = await resolveCookie(user.cookie);
+    const union = new Set([
+      ...(ROLE_PERMISSIONS["member"] ?? []),
+      ...(ROLE_PERMISSIONS["admin"] ?? []),
+    ]);
+    expect(sorted(session?.permissions ?? [])).toEqual(sorted([...union]));
+  });
+
+  it("removed member loses the tenant at once", async () => {
+    const user = await signedInUser("removed");
+    expect(await resolveCookie(user.cookie)).not.toBeNull();
+    await rows.deleteFrom("member").where("userId", "=", user.userId).execute();
+    expect(await resolveCookie(user.cookie)).toBeNull();
+    expect((await listOrders(user.cookie)).statusCode).toBe(401);
+  });
+
+  it("a session without an active organization is anonymous", async () => {
+    const user = await signedInUser("no-active");
+    await rows
+      .updateTable("session")
+      .set({ activeOrganizationId: null })
+      .where("userId", "=", user.userId)
+      .execute();
+    expect(await resolveCookie(user.cookie)).toBeNull();
+  });
+
+  it("set-active to a foreign organization is refused", async () => {
+    const user = await signedInUser("switcher");
+    const stranger = await signedInUser("stranger");
+    const setActive = (organizationId: string) =>
+      postJson(
+        app,
+        "/auth/organization/set-active",
+        { organizationId },
+        { cookie: user.cookie, origin: WEB_ORIGIN },
+      );
+    const refused = await setActive(stranger.organizationId);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ code: "USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION" });
+    // Better Auth also clears the active organization, so the session has no tenant until a valid switch.
+    expect(await resolveCookie(user.cookie)).toBeNull();
+    expect((await listOrders(user.cookie)).statusCode).toBe(401);
+    expect((await setActive(user.organizationId)).statusCode).toBe(200);
+    expect((await resolveCookie(user.cookie))?.tenantId).toBe(user.organizationId);
+  });
+
+  it("a signed-out cookie is anonymous", async () => {
+    const user = await signedInUser("signed-out");
+    const out = await postJson(
+      app,
+      "/auth/sign-out",
+      {},
+      { cookie: user.cookie, origin: WEB_ORIGIN },
+    );
+    expect(out.statusCode).toBe(200);
+    expect(await resolveCookie(user.cookie)).toBeNull();
+    expect((await listOrders(user.cookie)).statusCode).toBe(401);
+  });
+
+  it("a user without an organization gets one at the next sign-in", async () => {
+    const user = await signedInUser("healed");
+    await rows.deleteFrom("organization").where("id", "=", user.organizationId).execute();
+    expect(await resolveCookie(user.cookie)).toBeNull();
+    const signIn = await app.inject({
+      method: "POST",
+      url: "/auth/sign-in/email",
+      payload: { email: user.email, password: PASSWORD },
+      remoteAddress: freshAddress(),
+    });
+    expect(signIn.statusCode).toBe(200);
+    const session = await resolveCookie(cookieHeader(signIn.headers["set-cookie"]));
+    expect(session?.tenantId).toBe(await personalOrganizationOf(user.userId));
+    expect(sorted(session?.permissions ?? [])).toEqual(sorted(ROLE_PERMISSIONS["owner"] ?? []));
+  });
+
+  it("firstOf prefers dev headers then the cookie", async () => {
+    const user = await signedInUser("first-of");
+    const both = firstOf(devSessionResolver(), resolver);
+    const dev = { "x-dev-user": "dev-user", "x-dev-tenant": "dev-tenant" };
+    expect(await both.resolve(requestWith({ ...dev, cookie: user.cookie }))).toMatchObject({
+      userId: "dev-user",
+      tenantId: "dev-tenant",
+    });
+    expect(await both.resolve(requestWith({ cookie: user.cookie }))).toMatchObject({
+      userId: user.userId,
+      tenantId: user.organizationId,
+    });
+    expect(await both.resolve(requestWith({}))).toBeNull();
+  });
+});

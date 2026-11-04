@@ -5,10 +5,10 @@ import {
   freshAddress,
   postJson,
   TEST_PASSWORD as PASSWORD,
+  TEST_WEB_ORIGIN as WEB_ORIGIN,
 } from "../testing/auth-test-kit.js";
 import { buildTestApp } from "../testing/test-app.js";
 
-const WEB_ORIGIN = "https://web.sentinel.test";
 const EVIL_ORIGIN = "https://evil.test";
 
 let sessionLookups = 0;
@@ -178,6 +178,44 @@ describe("auth routes", () => {
     expect(foreign.statusCode).toBe(403);
     const listed = await post("/auth/sign-in/email", credentials, { origin: WEB_ORIGIN });
     expect(listed.statusCode).toBe(401);
+  });
+
+  it("malformed json on an auth route is the core 400 envelope", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/sign-in/email",
+      payload: '{"email":',
+      headers: { "content-type": "application/json" },
+      remoteAddress: freshAddress(),
+    });
+    expect(res.statusCode).toBe(400);
+    const envelope = errorEnvelopeSchema.parse(res.json());
+    expect(envelope.error.code).toBe("VALIDATION");
+    expect(envelope.error.requestId).toBe(res.headers["x-request-id"]);
+  });
+
+  it("an auth body over the size limit is 413", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/sign-in/email",
+      payload: JSON.stringify({ email: "x".repeat(config.API_BODY_LIMIT_BYTES), password: "p" }),
+      headers: { "content-type": "application/json" },
+      remoteAddress: freshAddress(),
+    });
+    expect(res.statusCode).toBe(413);
+    expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
+  });
+
+  it("an empty json body on a non-auth route is still 400", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/orders",
+      payload: "",
+      headers: { "content-type": "application/json", "idempotency-key": "empty-body-check" },
+      remoteAddress: freshAddress(),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("VALIDATION");
   });
 
   it("cors allows credentials for a listed origin only", async () => {

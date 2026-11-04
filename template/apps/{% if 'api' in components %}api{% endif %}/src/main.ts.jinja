@@ -1,3 +1,32 @@
+{%- if auth == 'better-auth' -%}
+import {
+  createDatabase,
+  createLogger,
+  createMailer,
+  loadProcessConfig,
+  systemClock,
+} from "@{{ project_slug }}/core";
+import { buildApp } from "./app.js";
+import { betterAuthSessionResolver } from "./auth/better-auth-session.js";
+import { createAuth, noAuthAudit } from "./auth/better-auth.js";
+import { devSessionResolver, firstOf } from "./auth/session.js";
+import { listenHost } from "./listen-host.js";
+import { installShutdown } from "./plugins/shutdown.js";
+
+const config = loadProcessConfig();
+const logger = createLogger({ config, source: "api" });
+const db = createDatabase(config.DATABASE_URL, {
+  onPoolError: (err) => logger.error({ err }, "idle database connection failed"),
+});
+const mailer = createMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM });
+const auth = createAuth({ config, db, mailer, logger, audit: noAuthAudit });
+const cookieSessions = betterAuthSessionResolver({ auth, db });
+if (config.AUTH_DEV_SESSIONS) logger.warn("AUTH_DEV_SESSIONS is on: x-dev-* headers are trusted");
+const sessions = config.AUTH_DEV_SESSIONS
+  ? firstOf(devSessionResolver(), cookieSessions)
+  : cookieSessions;
+const app = await buildApp({ config, logger, db, clock: systemClock, sessions, auth });
+{%- else -%}
 import { createDatabase, createLogger, loadProcessConfig, systemClock } from "@{{ project_slug }}/core";
 import { buildApp } from "./app.js";
 import { devSessionResolver, type SessionResolver } from "./auth/session.js";
@@ -14,5 +43,6 @@ const db = createDatabase(config.DATABASE_URL, {
 if (config.AUTH_DEV_SESSIONS) logger.warn("AUTH_DEV_SESSIONS is on: x-dev-* headers are trusted");
 const sessions = config.AUTH_DEV_SESSIONS ? devSessionResolver() : anonymous;
 const app = await buildApp({ config, logger, db, clock: systemClock, sessions });
+{%- endif %}
 installShutdown(process, { app, db, logger, exit: (code) => process.exit(code) });
 await app.listen({ port: config.API_PORT, host: listenHost(config) });

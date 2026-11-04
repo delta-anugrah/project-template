@@ -186,6 +186,7 @@ TEMPLATE_OWNED_AUTH_FILES = (
     "auth-mail.ts",
     "auth-cli.ts",
     "auth.routes.ts",
+    "better-auth-session.ts",
 )
 BETTER_AUTH_FILES = (
     *TEMPLATE_OWNED_AUTH_FILES,
@@ -193,6 +194,7 @@ BETTER_AUTH_FILES = (
     "better-auth.test.ts",
     "auth.routes.int.test.ts",
     "email-password.int.test.ts",
+    "better-auth-session.int.test.ts",
 )
 
 
@@ -263,6 +265,57 @@ def test_email_password_int_test_pins_the_review_focus_cases(render):
         "sign-out with the client's empty body works",
     ):
         assert title in text, title
+
+
+def test_session_resolver_int_test_pins_the_review_focus_cases(render):
+    full = render(answers_set="full") / "apps/api/src"
+    text = (full / "auth/better-auth-session.int.test.ts").read_text()
+    for title in (
+        "no cookie is anonymous",
+        "a verified user gets the personal organization as tenant with owner permissions",
+        "multi-role member gets the union",
+        "removed member loses the tenant at once",
+        "set-active to a foreign organization is refused",
+        "a signed-out cookie is anonymous",
+        "a user without an organization gets one at the next sign-in",
+        "firstOf prefers dev headers then the cookie",
+    ):
+        assert title in text, title
+    idor = (full / "modules/orders/orders.idor.int.test.ts").read_text()
+    assert "another tenant's order is 404 through a real session" in idor
+    routes = (full / "auth/auth.routes.int.test.ts").read_text()
+    assert "malformed json on an auth route is the core 400 envelope" in routes
+    assert "an auth body over the size limit is 413" in routes
+    assert "an empty json body on a non-auth route is still 400" in routes
+    none = render(answers_set="api-only") / "apps/api/src"
+    assert (
+        "real session"
+        not in (none / "modules/orders/orders.idor.int.test.ts").read_text()
+    )
+
+
+def test_member_lookup_is_parameterised_through_the_auth_schema(render):
+    full = render(answers_set="full") / "apps/api/src/auth"
+    resolver = (full / "better-auth-session.ts").read_text()
+    assert "authTables(deps.db)" in resolver and "sql`" not in resolver
+    assert '.where("organizationId", "=", tenantId)' in resolver
+    assert "permissionsOf(member.role)" in resolver
+    instance = (full / "better-auth.ts").read_text()
+    assert "withSchema(AUTH_SCHEMA)" in instance
+    assert 'conflict.column("slug").doNothing()' in instance
+
+
+def test_main_picks_the_session_resolver_per_auth(render):
+    full = (render(answers_set="full") / "apps/api/src/main.ts").read_text()
+    assert "createMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM })" in full
+    assert "createAuth({ config, db, mailer, logger, audit: noAuthAudit })" in full
+    assert "firstOf(devSessionResolver(), cookieSessions)" in full
+    assert "sessions, auth });" in full
+    assert "anonymous" not in full
+    none = (render(answers_set="api-only") / "apps/api/src/main.ts").read_text()
+    assert "config.AUTH_DEV_SESSIONS ? devSessionResolver() : anonymous" in none
+    assert "createAuth" not in none and "firstOf" not in none
+    assert none.startswith("import { createDatabase, createLogger, loadProcessConfig")
 
 
 def test_auth_base_url_must_be_an_origin(render):
