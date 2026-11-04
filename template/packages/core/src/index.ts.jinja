@@ -5,6 +5,9 @@ export type { AppConfig } from "./config/load.js";
 export {
   ConfigError,
   envSchema,
+{%- if 'web' in components and 'api' in components and auth == 'better-auth' %}
+  loadAuthGoogleEnabled,
+{%- endif %}
   loadConfig,
   loadLoggerConfig,
   loadLoggerConfigOrDefaults,

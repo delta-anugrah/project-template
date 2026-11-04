@@ -1,0 +1,112 @@
+import AxeBuilder from "@axe-core/playwright";
+import { randomUUID } from "node:crypto";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { expect, test } from "./fixtures.ts";
+import { TEXT } from "./i18n.ts";
+import { latestLink } from "./mailpit.ts";
+
+const OK = 200;
+const PASSWORD = "correct-horse-battery";
+const NEW_PASSWORD = "another-long-passphrase";
+const SUBJECT = { verify: "Verify your email", reset: "Reset your password" };
+const AUTH_TEXT = TEXT.auth;
+
+/** An address of its own, so runs and tests never read each other's mail. */
+function freshAddress(): string {
+  return `e2e-${randomUUID()}@example.test`;
+}
+
+async function signIn(page: Page, email: string, password: string): Promise<void> {
+  await page.goto("/sign-in");
+  await page.getByLabel(AUTH_TEXT.email).fill(email);
+  await page.getByLabel(AUTH_TEXT.password, { exact: true }).fill(password);
+  await page.getByRole("button", { name: AUTH_TEXT.signIn.submit }).click();
+}
+
+async function expectSignedIn(page: Page, email: string): Promise<void> {
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(
+    page.getByText(AUTH_TEXT.account.signedInAs.replace("{email}", email)),
+  ).toBeVisible();
+}
+
+async function signOut(page: Page): Promise<void> {
+  await page.getByRole("button", { name: AUTH_TEXT.account.signOut }).click();
+  await expect(page.getByRole("heading", { level: 1, name: AUTH_TEXT.signIn.title })).toBeVisible();
+}
+
+/** Signs up and verifies through the api directly, so a test about something else starts from a verified user. */
+async function verifiedUser(
+  request: APIRequestContext,
+  urls: { api: string; web: string },
+  email: string,
+): Promise<void> {
+  const signUp = await request.post(`${urls.api}/auth/sign-up/email`, {
+    headers: { origin: urls.web },
+    data: { name: "E2E User", email, password: PASSWORD, callbackURL: `${urls.web}/account` },
+  });
+  expect(signUp.status()).toBe(OK);
+  const verify = await request.get(await latestLink(request, email, SUBJECT.verify));
+  expect(verify.status()).toBe(OK);
+}
+
+test("sign up, verify through mailpit, sign in, see the account, sign out", async ({
+  page,
+  request,
+}) => {
+  const email = freshAddress();
+  await page.goto("/sign-up");
+  await page.getByLabel(AUTH_TEXT.name).fill("E2E User");
+  await page.getByLabel(AUTH_TEXT.email).fill(email);
+  await page.getByLabel(AUTH_TEXT.password, { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: AUTH_TEXT.signUp.submit }).click();
+  await expect(page.getByText(AUTH_TEXT.signUp.sent)).toBeVisible();
+
+  await page.goto(await latestLink(request, email, SUBJECT.verify));
+  await expectSignedIn(page, email);
+  await signOut(page);
+
+  await signIn(page, email, PASSWORD);
+  await expectSignedIn(page, email);
+  await expect(
+    page.getByText(AUTH_TEXT.account.organization.replace("{name}", "Personal")),
+  ).toBeVisible();
+  await signOut(page);
+});
+
+test("reset password through mailpit", async ({ page, request, apiURL, baseURL }) => {
+  const email = freshAddress();
+  await verifiedUser(request, { api: apiURL ?? "", web: baseURL ?? "" }, email);
+
+  await page.goto("/forgot-password");
+  await page.getByLabel(AUTH_TEXT.email).fill(email);
+  await page.getByRole("button", { name: AUTH_TEXT.forgot.submit }).click();
+  await expect(page.getByText(AUTH_TEXT.forgot.sent)).toBeVisible();
+
+  await page.goto(await latestLink(request, email, SUBJECT.reset));
+  await page.getByLabel(AUTH_TEXT.reset.newPassword).fill(NEW_PASSWORD);
+  await page.getByRole("button", { name: AUTH_TEXT.reset.submit }).click();
+  await expect(page.getByText(AUTH_TEXT.reset.done)).toBeVisible();
+
+  await signIn(page, email, NEW_PASSWORD);
+  await expectSignedIn(page, email);
+});
+
+test.describe("with the console error of a refused sign-in", () => {
+  test.use({ allowedConsoleErrors: /status of 401/ });
+
+  test("wrong password shows the translated error", async ({ page }) => {
+    await signIn(page, freshAddress(), PASSWORD);
+    await expect(page.getByText(AUTH_TEXT.errors.INVALID_EMAIL_OR_PASSWORD)).toBeVisible();
+    await expect(page).toHaveURL(/\/sign-in$/);
+  });
+});
+
+test("auth pages pass axe", async ({ page }) => {
+  for (const path of ["/sign-in", "/sign-up", "/forgot-password"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(violations, path).toEqual([]);
+  }
+});

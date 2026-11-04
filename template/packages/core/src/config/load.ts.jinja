@@ -96,6 +96,15 @@ export function loadPublicApiUrl(env: Env = process.env): string {
   if (!result.success) throw new ConfigError(badKeys(result.error));
   return result.data.PUBLIC_API_URL;
 }
+{%- if auth == 'better-auth' %}
+
+/** Whether the sign-in pages show the Google button, read when called, so one web image serves every environment. */
+export function loadAuthGoogleEnabled(env: Env = process.env): boolean {
+  const result = webSchema.safeParse(env);
+  if (!result.success) throw new ConfigError(badKeys(result.error));
+  return result.data.AUTH_GOOGLE_ENABLED;
+}
+{%- endif %}
 {%- endif %}
 
 export interface LoggerConfigRepair {

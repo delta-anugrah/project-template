@@ -84,9 +84,13 @@ def test_better_auth_pins_are_exact_and_equal(render):
     assert len(set(versions.values())) == 1
 
 
-def test_web_gets_better_auth_only_with_api(render):
-    full = package(render(answers_set="full"), "apps/web")
-    assert EXACT.match(full["dependencies"]["better-auth"])
+def test_web_gets_better_auth_only_with_api_and_better_auth(render):
+    full = render(answers_set="full")
+    web = package(full, "apps/web")["dependencies"]["better-auth"]
+    assert EXACT.match(web)
+    assert web == package(full, "apps/api")["dependencies"]["better-auth"]
+    no_auth = package(render({"auth": "none"}, "full"), "apps/web")
+    assert "better-auth" not in no_auth["dependencies"]
 
 
 def test_web_only_has_no_better_auth(tmp_path):

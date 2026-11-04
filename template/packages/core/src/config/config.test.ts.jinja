@@ -2,6 +2,9 @@
 import { describe, expect, it } from "vitest";
 import {
   ConfigError,
+{%- if 'web' in components and 'api' in components and auth == 'better-auth' %}
+  loadAuthGoogleEnabled,
+{%- endif %}
   loadConfig,
   loadLoggerConfig,
   loadLoggerConfigOrDefaults,
@@ -314,6 +317,18 @@ describe("loadPublicApiUrl", () => {
     }
   });
 });
+{%- if auth == 'better-auth' %}
+
+describe("loadAuthGoogleEnabled", () => {
+  it("loadAuthGoogleEnabled is false unless the flag is true", () => {
+    expect(loadAuthGoogleEnabled({})).toBe(false);
+    expect(loadAuthGoogleEnabled({ AUTH_GOOGLE_ENABLED: "true", APP_ENV: "nonsense" })).toBe(true);
+  });
+  it("loadAuthGoogleEnabled rejects a value that is not true or false", () => {
+    expect(() => loadAuthGoogleEnabled({ AUTH_GOOGLE_ENABLED: "yes" })).toThrow(ConfigError);
+  });
+});
+{%- endif %}
 {% endif %}
 describe("project env keys", () => {
   it("never redefine a core key", () => {

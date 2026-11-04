@@ -53,7 +53,16 @@ export default defineConfig<E2EOptions>({
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+{%- if auth == 'better-auth' %}
+    {
+      name: "mobile",
+      use: { ...devices["Pixel 7"] },
+      // The api limits sign-ins and sign-ups per minute, so the auth specs run once, on desktop.
+      testIgnore: "auth.spec.ts",
+    },
+{%- else %}
     { name: "mobile", use: { ...devices["Pixel 7"] } },
+{%- endif %}
   ],
   webServer: [
 {%- if 'api' in components %}
@@ -66,6 +75,12 @@ export default defineConfig<E2EOptions>({
         APP_ENV: "local",
         AUTH_DEV_SESSIONS: "true",
         API_CORS_ORIGINS: baseURL,
+{%- if auth == 'better-auth' %}
+        // The verify and reset links point at the api; Mailpit (make db-up) catches the mail.
+        AUTH_SECRET: "e2e-secret-e2e-secret-e2e-secret-32",
+        AUTH_BASE_URL: apiURL,
+        SMTP_URL: "smtp://127.0.0.1:1025",
+{%- endif %}
       },
       reuseExistingServer: false,
       timeout: SERVER_START_MS,
