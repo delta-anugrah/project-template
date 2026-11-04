@@ -7,6 +7,7 @@ import subprocess
 import sys
 import unittest
 
+import bash_guard
 import readonly_bash
 
 HOOK = pathlib.Path(__file__).resolve().parent / "readonly_bash.py"
@@ -79,10 +80,6 @@ class AllowedTest(unittest.TestCase):
             "gh pr list -w",
             "gh release view v1.0.0 --web",
             "gh release list -w",
-            "node scripts/github-release.mjs",
-            "node scripts/move-branch.mjs",
-            "node scripts/ghcr-cleanup.mjs",
-            "node scripts/workflow-run.mjs",
         ]:
             self.assertFalse(readonly_bash.allowed(command), command)
 
@@ -94,8 +91,24 @@ class AllowedTest(unittest.TestCase):
             "node  scripts/deploy-production.mjs",
             "node ./scripts/deploy-production.mjs",
             "make check && node scripts/retag-images.mjs",
+            "node scripts/move-branch.mjs",
+            "node scripts/ghcr-cleanup.mjs",
+            "APPLY=true node scripts/ghcr-cleanup.mjs",
+            "node scripts/smoke-image.mjs",
         ]:
             self.assertFalse(readonly_bash.allowed(command), command)
+
+    def test_every_script_bash_guard_asks_for_is_denied_here(self) -> None:
+        for script in bash_guard.DEPLOY_SCRIPTS:
+            self.assertFalse(readonly_bash.allowed(f"node scripts/{script}.mjs"), script)
+
+    def test_read_only_scripts_stay_allowed(self) -> None:
+        for command in [
+            "node scripts/github-release.mjs latest",
+            "node scripts/staging-digests.mjs",
+            "node scripts/template-version.mjs",
+        ]:
+            self.assertTrue(readonly_bash.allowed(command), command)
 
     def test_everything_else_is_denied(self) -> None:
         for command in [

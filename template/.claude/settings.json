@@ -78,6 +78,8 @@
       "Bash(node scripts/deploy-staging.mjs*)",
       "Bash(node scripts/deploy-production.mjs*)",
       "Bash(node scripts/retag-images.mjs*)",
+      "Bash(node scripts/move-branch.mjs*)",
+      "Bash(node scripts/ghcr-cleanup.mjs*)",
       "Bash(make release *)",
       "Bash(make rollback *)",
       "Bash(ssh *)",

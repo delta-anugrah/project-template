@@ -6,7 +6,7 @@ import re
 import sys
 from typing import Callable
 
-from bash_guard import SECRET, expanded_args, expose, long_option
+from bash_guard import DEPLOY_SCRIPTS, SECRET, expanded_args, expose, long_option
 from hooklib import pre_tool, read_event
 
 END = r"(?=\s|$)"
@@ -14,9 +14,9 @@ LAST = r"\s*$"
 TARGETS = "check|test|lint|typecheck|ai-lint|test-hooks|check-docs|check-comments|check-format|check-workflows|check-env-example|doctor"
 # `make release-notes` only writes the git-ignored .release folder; V= is the one argument it takes here.
 MAKE_TARGET = r"(?:release-notes(?:\s+V=v?\d+\.\d+\.\d+)?|" + TARGETS + r")"
-# Scripts that deploy, retag, move a branch or publish: the generic `node scripts/*.mjs` allow must not reach them.
-SIDE_EFFECT_SCRIPTS = "deploy-staging|deploy-production|retag-images|github-release|move-branch|ghcr-cleanup|workflow-run"
-BRANCH_FLAGS =r"(?:-[arv]+|--(?:all|remotes|verbose|show-current)|--(?:list|contains|merged|no-merged)(?:\s+[^-\s]\S*)?)"
+# The scripts bash_guard asks for, plus smoke-image (starts containers): the generic `node scripts/*.mjs` allow must not reach them.
+SIDE_EFFECT_SCRIPTS = "|".join((*DEPLOY_SCRIPTS, "smoke-image"))
+BRANCH_FLAGS = r"(?:-[arv]+|--(?:all|remotes|verbose|show-current)|--(?:list|contains|merged|no-merged)(?:\s+[^-\s]\S*)?)"
 TAG_FLAGS = r"(?:-n\d*|--sort(?:=\S+)?|--(?:contains|merged|no-merged|points-at)(?:\s+[^-\s]\S*)?)"
 TAG_LIST = r"(?:-l|--list)(?:\s+(?:" + TAG_FLAGS + r"|[^-\s]\S*))*"
 ALLOW: list[str] = [
@@ -47,7 +47,7 @@ SPECIFIC: list[tuple[str, Callable[[str], bool]]] = [
     (r"uniq" + END, lambda s: sum(1 for w in s.split()[1:] if not w.startswith("-")) > 1),
     # -w opens a browser on these gh commands; on `gh run list` it is --workflow, which is a read.
     (r"gh\s+(?:pr|release)\s", lambda s: bool(re.search(r"\s-\w*w\b", s))),
-    (r"pnpm\s+exec\s+tsc" + END,lambda s: "--noEmit" not in s or bool(re.search(r"\s(?:-b|--build)\b", s))),
+    (r"pnpm\s+exec\s+tsc" + END, lambda s: "--noEmit" not in s or bool(re.search(r"\s(?:-b|--build)\b", s))),
     (r"pnpm\s+exec\s+playwright" + END, lambda s: bool(re.search(r"\s(?:install|install-deps)\b", s))),
     (r"pnpm\s+(?:test|run|exec\s+vitest)" + END, lambda s: bool(re.search(r"\s(?:-u|--update)\b", s))),
 ]

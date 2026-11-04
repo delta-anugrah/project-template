@@ -5,7 +5,7 @@ import sys
 
 import pytest
 import yaml
-from conftest import run
+from conftest import ROOT, run
 
 SECTIONS = [
     "1. What this is",
@@ -114,16 +114,80 @@ def test_settings_asks_before_the_release_commands(render):
     assert "Bash(make deploy-production*)" in ask
 
 
+HOOKS = ROOT / "template/.claude/hooks"
+# Every script in template/scripts with a command line is one of these. A new one must be put in a set,
+# so it is never read-only-allowed by default.
+READ_ONLY_SCRIPTS = {
+    "ai-lint",
+    "approvals-check",
+    "check-attribution",
+    "check-comments",
+    "check-doc-links",
+    "check-docs-impact",
+    "check-env-example",
+    "check-eol",
+    "check-grype-ignores",
+    "check-osv",
+    "check-pr",
+    "check-workflows",
+    "ci-status",
+    "collect-image-digests",
+    "github-release",
+    "mask-secrets",
+    "release-notes",  # writes only the git-ignored .release folder
+    "release-plan",
+    "staging-digests",
+    "template-version",
+}
+LOCAL_ONLY_SCRIPTS = {
+    "smoke-image"
+}  # starts containers on this machine: no ask, but not for read-only agents
+CLI_ENTRY = re.compile(
+    r"^runCli\(|import\.meta\.url === pathToFileURL\(entry\)\.href", re.MULTILINE
+)
+
+
+def _hook_modules():
+    sys.path.insert(0, str(HOOKS))
+    try:
+        import bash_guard
+        import readonly_bash
+    finally:
+        sys.path.remove(str(HOOKS))
+    return bash_guard, readonly_bash
+
+
+def _bash_guard():
+    return _hook_modules()[0]
+
+
+def test_every_cli_script_is_read_only_or_guarded():
+    bash_guard, readonly_bash = _hook_modules()
+    cli = {
+        p.stem
+        for p in (ROOT / "template/scripts").glob("*.mjs")
+        if CLI_ENTRY.search(p.read_text())
+    }
+    guarded = set(bash_guard.DEPLOY_SCRIPTS)
+    assert not guarded & READ_ONLY_SCRIPTS
+    assert not LOCAL_ONLY_SCRIPTS & (guarded | READ_ONLY_SCRIPTS)
+    assert cli == guarded | READ_ONLY_SCRIPTS | LOCAL_ONLY_SCRIPTS
+    for name in sorted(READ_ONLY_SCRIPTS):
+        assert readonly_bash.allowed(f"node scripts/{name}.mjs"), name
+        assert bash_guard.classify(f"node scripts/{name}.mjs")[0] == "allow", name
+    for name in sorted(guarded):
+        assert not readonly_bash.allowed(f"node scripts/{name}.mjs"), name
+        assert bash_guard.classify(f"node scripts/{name}.mjs")[0] == "ask", name
+    for name in sorted(LOCAL_ONLY_SCRIPTS):
+        assert not readonly_bash.allowed(f"node scripts/{name}.mjs"), name
+
+
 def test_settings_ask_for_direct_deploy_scripts(render):
     s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
     ask = s["permissions"]["ask"]
-    for rule in [
-        "Bash(make retag-images*)",
-        "Bash(node scripts/deploy-staging.mjs*)",
-        "Bash(node scripts/deploy-production.mjs*)",
-        "Bash(node scripts/retag-images.mjs*)",
-    ]:
-        assert rule in ask
+    assert "Bash(make retag-images*)" in ask
+    for name in _bash_guard().DEPLOY_SCRIPTS:
+        assert f"Bash(node scripts/{name}.mjs*)" in ask
     assert not any("deploy" in r or "retag" in r for r in s["permissions"]["allow"])
 
 
