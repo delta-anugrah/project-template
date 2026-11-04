@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: approvals-check ci-status release-notes changelog deploy-staging
+.PHONY: approvals-check ci-status release-notes changelog deploy-staging deploy-production retag-images
 
 # The one place the approval count is rendered: workflows and scripts read it through make.
 REQUIRED_APPROVALS = {{ required_approvals }}
@@ -21,11 +21,12 @@ CLIFF = docker run --rm -v "$(CURDIR)":/app$(CLIFF_MOUNT) $(GIT_CLIFF)
 # V, FROM and TO reach the shell through the environment and are checked before the container sees them.
 release-notes: CLIFF_MOUNT = :ro
 release-notes: ## Preview the release notes in .release/notes.md: V= FROM= TO= (default: the suggested version, the latest v* tag, origin/staging)
-	@to="$${TO:-origin/staging}"; from="$${FROM-}"; v="$${V-}"; \
+	@rm -f .release/notes.md .release/cliff.md; \
+	to="$${TO:-origin/staging}"; from="$${FROM-}"; v="$${V-}"; \
 	for ref in "$$to" "$$from"; do \
 		case "$$ref" in -*|*[!A-Za-z0-9._/@^~-]*) echo "usage: make release-notes [V=<x.y.z>] [FROM=<ref>] [TO=<ref>]" >&2; exit 1;; esac; \
 	done; \
-	if [ -z "$$from" ]; then from=$$(git describe --tags --abbrev=0 --match 'v*' "$$to" 2>/dev/null || true); fi; \
+	if [ -z "$$from" ]; then from=$$(git describe --tags --abbrev=0 --match 'v*' $${v:+--exclude "v$${v#v}"} "$$to" 2>/dev/null || true); fi; \
 	if [ -z "$$v" ]; then \
 		v=$$(node scripts/release-plan.mjs $${from:+--latest "$$from"} | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).suggested') || exit 1; \
 	fi; \
@@ -42,3 +43,11 @@ changelog: ## Rewrite CHANGELOG.md from the tags with cliff.toml (needs Docker)
 # SHA reaches the script through the environment; the script refuses anything but a hex commit SHA.
 deploy-staging: ## Promote SHA=<commit on dev> (default: the dev HEAD) to staging through promote.yml and watch the run (needs gh)
 	@node scripts/deploy-staging.mjs $${SHA:+"--sha=$$SHA"}
+
+# V reaches the script through the environment; without V and without a terminal the script refuses to guess.
+deploy-production: ## Release V=<x.y.z> (default: ask, suggesting one) to production through release.yml and watch the run (needs gh)
+	@node scripts/deploy-production.mjs $${V:+"--version=$$V"}
+
+retag-images: ## Tag the scanned digests in DIGESTS=<digests.json> as v<V> in GHCR (needs docker logged in to ghcr.io)
+	@test -n "$$V" && test -n "$$DIGESTS" || { echo "usage: make retag-images V=<x.y.z> DIGESTS=<digests.json>" >&2; exit 1; }
+	@node scripts/retag-images.mjs --version="$$V" --digests="$$DIGESTS"

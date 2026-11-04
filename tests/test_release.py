@@ -971,11 +971,28 @@ def deploy_project(render, tmp_path):
 
 
 RUN_URL = f"https://github.com/{OWNER_REPO}/actions/runs/42\n"
+NO_RUNS = {"args": ["run", "list"], "stdout": "[]\n"}
+
+
+def run_listing(workflow):
+    return [
+        "run",
+        "list",
+        "--workflow",
+        workflow,
+        "--event",
+        "workflow_dispatch",
+        "--json",
+        "databaseId,displayTitle",
+        "--limit",
+        "20",
+    ]
 
 
 def test_deploy_staging_through_make(render, tmp_path):
     project, sha = deploy_project(render, tmp_path)
     table = [
+        NO_RUNS,
         {"args": ["workflow", "run", "promote.yml"], "stdout": RUN_URL},
         {"args": ["run", "watch", "42", "--exit-status"], "stdout": "done\n"},
     ]
@@ -983,7 +1000,11 @@ def test_deploy_staging_through_make(render, tmp_path):
     result = make(project, "deploy-staging", extra_env=gh.env)
     assert result.returncode == 0, result.stderr
     dispatch = ["workflow", "run", "promote.yml", "--ref", "dev", "-f", f"sha={sha}"]
-    assert gh.calls() == [dispatch, ["run", "watch", "42", "--exit-status"]]
+    assert gh.calls() == [
+        run_listing("promote.yml"),
+        dispatch,
+        ["run", "watch", "42", "--exit-status"],
+    ]
     assert "feat: add orders (#1)" in result.stdout
     assert result.stdout.strip().splitlines()[-1] == SERVER_DEPLOY_NOT_ACTIVE
 
@@ -992,13 +1013,14 @@ def test_deploy_staging_through_make(render, tmp_path):
     failed = FakeGh(
         tmp_path / "failed",
         [
+            NO_RUNS,
             {"args": ["workflow", "run", "promote.yml"], "stdout": RUN_URL},
             {"args": ["run", "watch", "42"], "exit": 1},
         ],
     )
     result = make(project, "deploy-staging", f"SHA={root[:12]}", extra_env=failed.env)
     assert result.returncode == MAKE_FAILED
-    assert failed.calls()[0][-1] == f"sha={root}"
+    assert failed.calls()[1][-1] == f"sha={root}"
     assert SERVER_DEPLOY_NOT_ACTIVE not in result.stdout
 
 
@@ -1009,3 +1031,318 @@ def test_deploy_staging_refuses_a_bad_sha_before_dispatch(render, tmp_path):
         result = make(project, "deploy-staging", f"SHA={bad}", extra_env=gh.env)
         assert result.returncode == MAKE_FAILED, bad
     assert gh.calls() == []
+
+
+def test_deploy_staging_prunes_a_deleted_staging_branch(render, tmp_path):
+    project, _ = deploy_project(render, tmp_path)
+    git_ok(project, "fetch", "--quiet", "origin")
+    git_ok(tmp_path / "origin.git", "update-ref", "-d", "refs/heads/staging")
+    table = [
+        NO_RUNS,
+        {"args": ["workflow", "run", "promote.yml"], "stdout": RUN_URL},
+        {"args": ["run", "watch", "42"], "stdout": "done\n"},
+    ]
+    gh = FakeGh(tmp_path, table)
+    result = make(project, "deploy-staging", extra_env=gh.env)
+    assert result.returncode == 0, result.stderr
+    assert "staging does not exist yet" in result.stdout
+
+
+def release_step(project, job, step_id):
+    flow = yaml.safe_load((project / ".github/workflows/release.yml").read_text())
+    return next(s for s in flow["jobs"][job]["steps"] if s.get("id") == step_id)
+
+
+NOT_RELEASED = {"args": ["release", "view"], "stderr": "release not found\n", "exit": 1}
+RELEASE_URL = f"https://github.com/{OWNER_REPO}/releases/tag/v0.1.0\n"
+
+
+def release_project(render, tmp_path):
+    """A rendered project on a bare origin: main at the root commit, dev and staging one feat past it."""
+    project = git_project(render)
+    bare = tmp_path / "origin.git"
+    git_ok(tmp_path, "init", "--bare", "-b", "dev", str(bare))
+    git_ok(project, "remote", "add", "origin", str(bare))
+    git_ok(project, "push", "--quiet", "origin", "dev:main")
+    sha = commit(project, "feat: add orders (#1)")
+    git_ok(project, "push", "--quiet", "origin", "dev", "dev:staging")
+    return project, sha
+
+
+def test_release_fails_without_the_app_secrets(render, tmp_path):
+    project = render(answers_set="full")
+    for job in ("plan", "publish"):
+        gate = release_step(project, job, "gate")
+        for app_id, key in (("", ""), ("1", ""), ("", "key")):
+            env = {"RENOVATE_APP_ID": app_id, "RENOVATE_APP_PRIVATE_KEY": key}
+            result, _ = run_step(gate, project, tmp_path, env)
+            assert result.returncode == 1, (job, app_id, key)
+            assert result.stdout.startswith("::error::"), (job, app_id, key)
+        env = {"RENOVATE_APP_ID": "1", "RENOVATE_APP_PRIVATE_KEY": "key"}
+        result, _ = run_step(gate, project, tmp_path, env)
+        assert result.returncode == 0, result.stderr
+
+
+def test_release_refuses_a_dispatch_on_the_wrong_ref(render, tmp_path):
+    project, sha = release_project(render, tmp_path)
+    git_ok(project, "fetch", "--quiet", "origin")
+    root = git_ok(project, "rev-parse", "origin/main").stdout.strip()
+    step = release_step(project, "plan", "plan")
+    gh = FakeGh(tmp_path, [NOT_RELEASED])
+    env = {**gh.env, "VERSION": "v0.1.0"}
+    result, found = run_step(step, project, tmp_path, {**env, "RUN_SHA": root})
+    assert result.returncode == 1
+    assert "::error::" in result.stdout
+    assert "start it with make deploy-production" in result.stdout
+    assert found == {}
+    result, found = run_step(step, project, tmp_path, {**env, "RUN_SHA": sha})
+    assert result.returncode == 0, result.stderr
+    assert found == {
+        "mode": "normal",
+        "target": sha,
+        "version": "0.1.0",
+        "from": "",
+        "range": sha,
+    }
+
+
+def test_release_refuses_a_version_that_has_a_github_release(render, tmp_path):
+    project, sha = release_project(render, tmp_path)
+    git_ok(project, "fetch", "--quiet", "origin")
+    step = release_step(project, "plan", "plan")
+    released = {"args": ["release", "view", "v0.1.0"], "stdout": "v0.1.0\n"}
+    gh = FakeGh(tmp_path, [NOT_RELEASED, released])
+    env = {**gh.env, "VERSION": "0.1.0", "RUN_SHA": sha}
+    result, found = run_step(step, project, tmp_path, env)
+    assert result.returncode == 1
+    assert "a GitHub Release for v0.1.0 already exists" in result.stderr
+    assert found == {}
+
+
+def test_release_moves_main_without_force(render, tmp_path):
+    project = render(answers_set="full")
+    step = release_step(project, "publish", "main")
+    sha = "a" * 40
+    listing = {
+        "args": ["api", f"repos/{OWNER_REPO}/git/matching-refs/heads/main"],
+        "stdout": "b" * 40 + "\n",
+    }
+    patch = [
+        "api",
+        "--method",
+        "PATCH",
+        f"repos/{OWNER_REPO}/git/refs/heads/main",
+        "-f",
+        f"sha={sha}",
+        "-F",
+        "force=false",
+    ]
+    gh = FakeGh(tmp_path, [listing, {"args": patch[:3], "stdout": "{}\n"}])
+    result, _ = run_step(step, project, tmp_path, {**gh.env, "SHA": sha})
+    assert result.returncode == 0, result.stderr
+    assert [call for call in gh.calls() if "--method" in call] == [patch]
+
+
+def test_release_tag_step_reads_the_notes_file(render, tmp_path):
+    project = git_project(render)
+    target = git_ok(project, "rev-parse", "HEAD").stdout.strip()
+    marker = tmp_path / "pwned"
+    notes = project / ".release" / "notes.md"
+    notes.parent.mkdir()
+    notes.write_text(f"## v0.1.0\n\n- Add `$(touch {marker})` and <script>\n")
+    step = release_step(project, "publish", "tag")
+    tag_object = "e" * 40
+    table = [
+        {
+            "args": ["api", "--method", "POST", f"repos/{OWNER_REPO}/git/tags"],
+            "stdout": f"{tag_object}\n",
+        },
+        {
+            "args": ["api", "--method", "POST", f"repos/{OWNER_REPO}/git/refs"],
+            "stdout": "{}\n",
+        },
+    ]
+    gh = FakeGh(tmp_path, table)
+    env = {**gh.env, "VERSION": "0.1.0", "TARGET": target}
+    result, _ = run_step(step, project, tmp_path, env)
+    assert result.returncode == 0, result.stderr
+    assert not marker.exists()
+    tag_call, ref_call = gh.calls()
+    assert tag_call[tag_call.index("-F") + 1] == "message=@.release/notes.md"
+    assert f"object={target}" in tag_call and "tag=v0.1.0" in tag_call
+    assert ref_call[-4:] == ["-f", "ref=refs/tags/v0.1.0", "-f", f"sha={tag_object}"]
+    git_ok(project, "tag", "v0.1.0")
+    (tmp_path / "again").mkdir()
+    again = FakeGh(tmp_path / "again", [])
+    result, _ = run_step(step, project, tmp_path, {**env, **again.env})
+    assert result.returncode == 0, result.stderr
+    assert again.calls() == []
+
+
+def production_table(*extra):
+    return [
+        *extra,
+        NOT_RELEASED,
+        NO_RUNS,
+        {"args": ["workflow", "run", "release.yml"], "stdout": RUN_URL},
+        {"args": ["run", "watch", "42", "--exit-status"], "stdout": "done\n"},
+        {"args": ["release", "view", "v0.1.0", "--json", "url"], "stdout": RELEASE_URL},
+    ]
+
+
+def production(project, base, *args, **kwargs):
+    base.mkdir()
+    gh = FakeGh(base, production_table())
+    result = make(project, "deploy-production", *args, extra_env=gh.env, **kwargs)
+    return result, gh.calls()
+
+
+def test_deploy_production_through_make(render, tmp_path):
+    project, _ = release_project(render, tmp_path)
+    result, calls = production(project, tmp_path / "normal", "V=0.1.0", stdin="")
+    assert result.returncode == 0, result.stderr
+    dispatch = [
+        "workflow",
+        "run",
+        "release.yml",
+        "--ref",
+        "staging",
+        "-f",
+        "version=0.1.0",
+    ]
+    assert [call for call in calls if call[0] == "workflow"] == [dispatch]
+    assert run_listing("release.yml") in calls
+    assert "feat: add orders (#1)" in result.stdout
+    assert RELEASE_URL.strip() in result.stdout
+    assert result.stdout.strip().splitlines()[-1] == SERVER_DEPLOY_NOT_ACTIVE
+
+    result, calls = production(project, tmp_path / "no-terminal", stdin="")
+    assert result.returncode == MAKE_FAILED
+    assert (
+        "usage: make deploy-production V=<x.y.z> (no terminal to ask)" in result.stderr
+    )
+    assert calls == []
+
+    git_ok(project, "checkout", "--quiet", "-b", "hotfix", "origin/main")
+    commit(project, "fix: urgent")
+    git_ok(project, "push", "--quiet", "origin", "hotfix:main")
+    result, calls = production(project, tmp_path / "hotfix", "V=0.1.0", stdin="")
+    assert result.returncode == 0, result.stderr
+    dispatch = [
+        "workflow",
+        "run",
+        "release.yml",
+        "--ref",
+        "main",
+        "-f",
+        "version=0.1.0",
+    ]
+    assert [call for call in calls if call[0] == "workflow"] == [dispatch]
+
+    git_ok(project, "tag", "v0.1.0", "hotfix")
+    git_ok(project, "push", "--quiet", "origin", "v0.1.0")
+    result, calls = production(project, tmp_path / "blocked", "V=0.2.0", stdin="")
+    assert result.returncode == MAKE_FAILED
+    assert BLOCKED_BY_HOTFIX in result.stdout
+    assert [call for call in calls if call[0] == "workflow"] == []
+
+
+def test_staging_digests_through_the_cli(render, tmp_path):
+    project = render(answers_set="full")
+    sha = "a" * 40
+    name = f"staging-digests-{sha}"
+
+    def artifact(run_id):
+        return {
+            "name": name,
+            "expired": False,
+            "workflow_run": {"id": run_id, "head_sha": "d" * 40},
+        }
+
+    def workflow_run(run_id, conclusion):
+        return {
+            "args": ["api", f"repos/{OWNER_REPO}/actions/runs/{run_id}"],
+            "stdout": json.dumps(
+                {"path": ".github/workflows/promote.yml", "conclusion": conclusion}
+            )
+            + "\n",
+        }
+
+    listing = ["api", "--paginate", f"repos/{OWNER_REPO}/actions/artifacts?name={name}"]
+    script = ["node", "scripts/staging-digests.mjs", "--sha", sha]
+    gh = FakeGh(
+        tmp_path,
+        [
+            {"args": listing, "stdout": lines(artifact(5), artifact(6))},
+            workflow_run(5, "success"),
+            workflow_run(6, "failure"),
+        ],
+    )
+    result = run(script, cwd=project, env={**os.environ, **gh.env})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "5\n"
+    (tmp_path / "none").mkdir()
+    empty = FakeGh(tmp_path / "none", [{"args": listing, "stdout": ""}])
+    result = run(script, cwd=project, env={**os.environ, **empty.env})
+    assert result.returncode == 1
+    assert (
+        f"no scanned staging images for {sha}: run make deploy-staging again"
+        in result.stderr
+    )
+
+
+def test_retag_images_through_make(render, tmp_path):
+    project = render(answers_set="full")
+    digest = "sha256:" + "1" * 64
+    docker = FakeDocker(tmp_path, body=json.dumps({"digest": digest}) + "\n")
+    digests = tmp_path / "digests.json"
+    digests.write_text(json.dumps({"api": digest}))
+    env = {**docker.env, "GH_REPO": "Acme/Shop"}
+    result = make(
+        project, "retag-images", "V=1.2.0", f"DIGESTS={digests}", extra_env=env
+    )
+    assert result.returncode == 0, result.stderr
+    create = ["buildx", "imagetools", "create", "--tag", "ghcr.io/acme/shop/api:v1.2.0"]
+    assert docker.args()[: len(create) + 1] == [
+        *create,
+        f"ghcr.io/acme/shop/api@{digest}",
+    ]
+    other = "sha256:" + "2" * 64
+    (tmp_path / "moved").mkdir()
+    moved = FakeDocker(tmp_path / "moved", body=json.dumps({"digest": other}) + "\n")
+    result = make(
+        project,
+        "retag-images",
+        "V=1.2.0",
+        f"DIGESTS={digests}",
+        extra_env={**moved.env, "GH_REPO": "acme/shop"},
+    )
+    assert result.returncode == MAKE_FAILED
+    assert f"has digest {other}, not {digest}" in result.stderr
+    for args in (("V=1.2.0",), (f"DIGESTS={digests}",), ("V=", f"DIGESTS={digests}")):
+        result = make(project, "retag-images", *args, extra_env=env)
+        assert result.returncode == MAKE_FAILED, args
+        assert (
+            "usage: make retag-images V=<x.y.z> DIGESTS=<digests.json>" in result.stderr
+        )
+
+
+def test_release_notes_remove_stale_notes_first(render, tmp_path):
+    project = notes_project(render)
+    stale = project / ".release"
+    stale.mkdir()
+    (stale / "notes.md").write_text("old notes from a failed run\n")
+    (stale / "cliff.md").write_text("old\n")
+    result = make(project, "release-notes", "TO=-bad")
+    assert result.returncode == MAKE_FAILED
+    assert not (stale / "notes.md").exists()
+    assert not (stale / "cliff.md").exists()
+
+
+def test_release_notes_skip_the_tag_being_released(render, tmp_path):
+    project = notes_project(render)
+    git_ok(project, "tag", "v1.1.0")
+    docker = FakeDocker(tmp_path)
+    result = make(project, "release-notes", "V=1.1.0", "TO=HEAD", extra_env=docker.env)
+    assert result.returncode == 0, result.stderr
+    assert docker.args()[-1] == "v1.0.0..HEAD"

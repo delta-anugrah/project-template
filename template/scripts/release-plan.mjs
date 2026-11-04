@@ -109,12 +109,12 @@ function startTag(git, latest, target, wanted) {
 /** @param {string} problem @returns {{ plan: null; problems: string[] }} */
 const refused = (problem) => ({ plan: null, problems: [problem] });
 
-/** @param {Git} git @param {string} version what the person typed @param {string | null} from @param {string} target @returns {string[]} */
-function checkVersion(git, version, from, target) {
+/** @param {Git} git @param {string} version what the person typed @param {{ from: string | null; target: string; releaseExists: boolean | undefined }} state @returns {string[]} */
+function checkVersion(git, version, { from, target, releaseExists }) {
   const wanted = normalizeVersion(version);
   return versionProblems(version, {
     latest: from,
-    releaseExists: false,
+    releaseExists: releaseExists === true,
     tagTarget: wanted === null ? null : revParse(git, `refs/tags/v${wanted}`),
     target,
   });
@@ -126,8 +126,8 @@ function latestProblem(latest) {
   return `--latest must be x.y.z or vx.y.z, got: ${latest}`;
 }
 
-/** @param {{ git: Git; version?: string; latest?: string }} input @returns {{ plan: Plan | null; problems: string[] }} */
-export function planRelease({ git, version, latest }) {
+/** @param {{ git: Git; version?: string; latest?: string; releaseExists?: boolean }} input releaseExists: a GitHub Release already has the version's tag @returns {{ plan: Plan | null; problems: string[] }} */
+export function planRelease({ git, version, latest, releaseExists }) {
   const badLatest = latestProblem(latest);
   if (badLatest !== null) return refused(badLatest);
   const { mode, branch, target } = readMode(git);
@@ -139,7 +139,8 @@ export function planRelease({ git, version, latest }) {
     return refused(`tag ${from} does not exist`);
   }
   const suggested = nextVersion(from, commitsBetween(git, from, target));
-  const problems = version === undefined ? [] : checkVersion(git, version, from, target);
+  const problems =
+    version === undefined ? [] : checkVersion(git, version, { from, target, releaseExists });
   if (problems.length > 0) return { plan: null, problems };
   const plan = {
     mode,
@@ -156,9 +157,15 @@ export function planRelease({ git, version, latest }) {
 function main(args) {
   const { values } = parseArgs({
     args,
-    options: { version: { type: "string" }, latest: { type: "string" } },
+    options: {
+      version: { type: "string" },
+      latest: { type: "string" },
+      "release-exists": { type: "boolean" },
+    },
   });
-  const { plan, problems } = planRelease({ git: runGit, ...values });
+  const { version, latest } = values;
+  const releaseExists = values["release-exists"] === true;
+  const { plan, problems } = planRelease({ git: runGit, version, latest, releaseExists });
   for (const problem of problems) process.stderr.write(`${problem}\n`);
   if (plan !== null) process.stdout.write(`${JSON.stringify(plan)}\n`);
   return plan === null ? FAILED_EXIT : 0;

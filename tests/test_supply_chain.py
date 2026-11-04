@@ -995,7 +995,8 @@ def test_security_doc_has_spec_sections(render):
     flow = section("Flow")
     assert "make deploy-staging" in flow and "make deploy-production" in flow
     assert "A merge into `dev` builds no image" in flow
-    assert "next template release" in flow
+    assert "next template release" not in flow
+    assert ".github/workflows/release.yml" in flow
     assert "RENOVATE_APP_ID" in flow and "RENOVATE_APP_PRIVATE_KEY" in flow
     for old in ("promote-staging", "release V="):
         assert old not in text

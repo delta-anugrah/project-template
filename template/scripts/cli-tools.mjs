@@ -25,6 +25,7 @@ function runner(tool) {
 
 export const runGit = runner("git");
 export const runGh = runner("gh");
+export const runDocker = runner("docker");
 
 /** @param {string} tool @param {Run} run @param {string[]} args @returns {string} stdout of a command that must succeed */
 export function mustOutput(tool, run, args) {

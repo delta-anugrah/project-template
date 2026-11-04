@@ -28,6 +28,16 @@ jobs:
     outputs:
       sha: ${{ steps.target.outputs.sha }}
     steps:
+      # The move job needs the App; checking here fails the run before any image is built.
+      - id: gate
+        env:
+          RENOVATE_APP_ID: ${{ secrets.RENOVATE_APP_ID }}
+          RENOVATE_APP_PRIVATE_KEY: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+        run: |
+          if [ -z "$RENOVATE_APP_ID" ] || [ -z "$RENOVATE_APP_PRIVATE_KEY" ]; then
+            echo "::error::RENOVATE_APP_ID and RENOVATE_APP_PRIVATE_KEY must be set to move staging"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -130,27 +140,18 @@ jobs:
           path: ${{ runner.temp }}/staging-digests/digests.json
           retention-days: 90
           if-no-files-found: error
-      - id: move
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          GH_REPO: ${{ github.repository }}
-          SHA: ${{ needs.checks.outputs.sha }}
-        run: |
-          set -euo pipefail
-          current="$(gh api "repos/${GH_REPO}/git/matching-refs/heads/staging" --jq '.[] | select(.ref == "refs/heads/staging") | .object.sha')"
-          if [ "$current" = "$SHA" ]; then
-            echo "staging is already at ${SHA}"
-          elif [ -z "$current" ]; then
-            gh api --method POST "repos/${GH_REPO}/git/refs" -f ref=refs/heads/staging -f sha="$SHA" > /dev/null
-          else
-            gh api --method PATCH "repos/${GH_REPO}/git/refs/heads/staging" -f sha="$SHA" -F force=false > /dev/null
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      - id: move
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.checks.outputs.sha }}
+        run: node scripts/move-branch.mjs --branch staging --sha "$SHA"
       - id: report
         env:
           SHA: ${{ needs.checks.outputs.sha }}

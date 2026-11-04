@@ -54,8 +54,6 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 
 Found in the plan 5 task reviews; none blocks a generated project today.
 
-- [ ] P6: `_image.yml` pushes an image before Grype scans it; a failed scan leaves an unscanned tag in GHCR until `ghcr-cleanup.yml` removes it (promote only from the `digests` output)
-- [ ] P6/P8: images are amd64 only, and `_image.yml` outputs the index digest
 - [ ] P7: the Grype registry auth and the digest merge in `_image.yml` need a real GitHub run (sandbox repo)
 - [ ] Owner decision: `ghcr-cleanup.yml` never deletes untagged versions (attestation and platform children), so they pile up
 - [ ] Template CI does not exercise `eol.yml` or `ghcr-cleanup.yml` beyond the render tests

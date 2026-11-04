@@ -104,4 +104,15 @@ describe("planRelease with an injected git", () => {
     expect(plan).toBeNull();
     expect(problems).toEqual(["--latest must be x.y.z or vx.y.z, got: vfoo"]);
   });
+
+  it("refuses a version that already has a GitHub Release", () => {
+    const git = (args: string[]) =>
+      args.some((arg) => arg.startsWith("refs/tags/"))
+        ? { code: 1, stdout: "" }
+        : { code: 0, stdout: args[0] === "rev-parse" ? `${SHA}\n` : "" };
+    expect(planRelease({ git, version: "0.1.0" }).problems).toEqual([]);
+    const { plan, problems } = planRelease({ git, version: "0.1.0", releaseExists: true });
+    expect(plan).toBeNull();
+    expect(problems).toEqual(["a GitHub Release for v0.1.0 already exists"]);
+  });
 });

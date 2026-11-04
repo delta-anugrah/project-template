@@ -130,6 +130,7 @@ def test_workflows_are_template_owned(render):
         "eol.yml",
         "ghcr-cleanup.yml",
         "promote.yml",
+        "release.yml",
     )
     for name in names:
         first = (project / ".github/workflows" / name).read_text().splitlines()[0]
@@ -271,7 +272,10 @@ def test_promote_workflow_order_and_permissions(render):
     assert jobs["move"]["needs"] == ["checks", "image"]
     for name, permissions in PROMOTE_PERMISSIONS.items():
         assert jobs[name]["permissions"] == permissions, name
-    assert jobs["checks"]["steps"][0]["with"]["fetch-depth"] == 0
+    checkout = next(
+        s for s in jobs["checks"]["steps"] if "checkout" in s.get("uses", "")
+    )
+    assert checkout["with"]["fetch-depth"] == 0
     assert jobs["image"]["uses"] == "./.github/workflows/_image.yml"
     assert jobs["image"]["with"] == {
         "sha": "${{ needs.checks.outputs.sha }}",
@@ -344,3 +348,130 @@ def test_e2e_checks_out_the_called_sha(render):
     assert checkout["uses"].startswith("actions/checkout@")
     assert checkout["with"]["ref"] == "${{ inputs.sha || github.sha }}"
     assert "later release" not in text
+
+
+RELEASE_PERMISSIONS = {
+    "plan": {"contents": "read", "checks": "read", "pull-requests": "read"},
+    "verify": {"contents": "read"},
+    "e2e": {"contents": "read"},
+    "image": {"contents": "read", "packages": "write"},
+    "digests": {"actions": "read", "contents": "read"},
+    "publish": {"contents": "read", "packages": "write"},
+}
+PUBLISH_ORDER = ["main", "tag", "retag", "release", "report"]
+
+
+def release_workflow(project):
+    text = (project / ".github/workflows/release.yml").read_text()
+    return text, yaml.safe_load(text)
+
+
+def step_ids(job):
+    return [step["id"] for step in job["steps"] if "id" in step]
+
+
+def test_release_workflow_order_and_permissions(render):
+    project = render(answers_set="full")
+    text, flow = release_workflow(project)
+    assert text.splitlines()[0] == "# managed by project-template: change it upstream"
+    version = flow[True]["workflow_dispatch"]["inputs"]["version"]
+    assert (version["type"], version["required"]) == ("string", True)
+    assert list(flow[True]) == ["workflow_dispatch"]
+    assert flow["run-name"] == "release ${{ inputs.version }}"
+    assert flow["concurrency"] == {
+        "group": "deploy-production",
+        "cancel-in-progress": False,
+    }
+    jobs = flow["jobs"]
+    assert list(jobs) == ["plan", "verify", "e2e", "image", "digests", "publish"]
+    for name, permissions in RELEASE_PERMISSIONS.items():
+        assert jobs[name]["permissions"] == permissions, name
+    hotfix = "needs.plan.outputs.mode == 'hotfix'"
+    normal = "needs.plan.outputs.mode == 'normal'"
+    # Normal path: plan -> digests -> publish.
+    assert (jobs["digests"]["needs"], jobs["digests"]["if"]) == ("plan", normal)
+    # Hotfix path: plan -> verify -> e2e -> image -> publish.
+    assert (jobs["verify"]["needs"], jobs["verify"]["if"]) == ("plan", hotfix)
+    assert jobs["verify"]["uses"] == "./.github/workflows/_verify.yml"
+    assert (jobs["e2e"]["needs"], jobs["e2e"]["if"]) == (["plan", "verify"], hotfix)
+    assert jobs["e2e"]["with"] == {"sha": "${{ needs.plan.outputs.target }}"}
+    assert jobs["image"]["needs"] == ["plan", "verify", "e2e"]
+    assert jobs["image"]["if"] == hotfix
+    assert jobs["image"]["with"] == {
+        "sha": "${{ needs.plan.outputs.target }}",
+        "name": "hotfix",
+    }
+    assert jobs["publish"]["needs"] == ["plan", "digests", "image"]
+    assert "!cancelled()" in jobs["publish"]["if"]
+    ids = step_ids(jobs["publish"])
+    assert [i for i in ids if i in PUBLISH_ORDER] == PUBLISH_ORDER
+    steps = {s.get("id"): s for s in jobs["publish"]["steps"]}
+    assert steps["main"]["if"] == "needs.plan.outputs.mode == 'normal'"
+    assert 'scripts/move-branch.mjs --branch main --sha "$SHA"' in steps["main"]["run"]
+    assert {
+        k: v for k, v in steps["token"]["with"].items() if k.startswith("permission-")
+    } == {"permission-contents": "write", "permission-workflows": "write"}
+    assert ids.index("token") < ids.index("main")
+    plan_steps = jobs["plan"]["steps"]
+    checkout = next(s for s in plan_steps if "checkout" in s.get("uses", ""))
+    assert checkout["with"]["fetch-depth"] == 0 and checkout["with"]["fetch-tags"]
+    runs = "\n".join(s.get("run", "") for s in plan_steps)
+    assert 'node scripts/release-plan.mjs --version "$VERSION"' in runs
+    assert 'make ci-status SHA="$SHA"' in runs
+    assert 'make approvals-check RANGE="$RANGE"' in runs
+    assert 'make release-notes V="$V" FROM="$FROM" TO="$TO"' in runs
+    ci = next(s for s in plan_steps if "make ci-status" in s.get("run", ""))
+    assert ci["if"] == "steps.plan.outputs.mode == 'normal'"
+    digests = "\n".join(s.get("run", "") for s in jobs["digests"]["steps"])
+    assert 'node scripts/staging-digests.mjs --sha "$SHA"' in digests
+    download = next(
+        s for s in jobs["digests"]["steps"] if "download-artifact" in s.get("uses", "")
+    )
+    assert download["with"]["run-id"] == "${{ steps.find.outputs.run-id }}"
+    assert download["with"]["github-token"] == "${{ github.token }}"
+    assert_workflow_policy(project, flow)
+
+
+def test_release_without_web_skips_e2e(render, tmp_path):
+    project = render_project(tmp_path / "api-only", answers_set="api-only")
+    _, flow = release_workflow(project)
+    assert "e2e" not in flow["jobs"]
+    assert flow["jobs"]["image"]["needs"] == ["plan", "verify"]
+    assert_workflow_policy(project, flow)
+
+
+def test_release_passes_notes_through_files_only(render):
+    _, flow = release_workflow(render(answers_set="full"))
+    for job_name, job in flow["jobs"].items():
+        for step in job.get("steps", []):
+            assert "${{" not in step.get("run", ""), job_name
+        assert "notes" not in str(job.get("outputs", {})), job_name
+    upload = next(
+        s
+        for s in flow["jobs"]["plan"]["steps"]
+        if "upload-artifact" in s.get("uses", "")
+    )
+    assert upload["with"]["name"] == "release-notes"
+    assert upload["with"]["path"] == ".release/notes.md"
+    assert upload["with"]["include-hidden-files"] is True
+    publish = {s.get("id"): s for s in flow["jobs"]["publish"]["steps"]}
+    assert "-F message=@.release/notes.md" in publish["tag"]["run"]
+    assert "message=$" not in publish["tag"]["run"]
+    release = publish["release"]["run"]
+    assert "--notes-file .release/notes.md" in release
+    assert "--verify-tag" in release and "--notes " not in release
+
+
+@pytest.mark.parametrize(
+    ("name", "first_job", "app_job"),
+    [("promote.yml", "checks", "move"), ("release.yml", "plan", "publish")],
+)
+def test_deploy_workflows_check_the_app_secrets_first(render, name, first_job, app_job):
+    flow = yaml.safe_load(
+        (render(answers_set="full") / ".github/workflows" / name).read_text()
+    )
+    first = flow["jobs"][first_job]["steps"][0]
+    assert first["id"] == "gate"
+    assert set(first["env"]) == {"RENOVATE_APP_ID", "RENOVATE_APP_PRIVATE_KEY"}
+    gate = next(s for s in flow["jobs"][app_job]["steps"] if s.get("id") == "gate")
+    assert gate["run"] == first["run"]
