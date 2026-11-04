@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+# Fake gh for release tests: FAKE_GH_TABLE is a JSON list of {args, stdout, json, stderr, exit}
+# and the entry with the longest args prefix of the call answers; FAKE_GH_LOG gets one JSON line per call.
+import json
+import os
+import sys
+
+
+def prefix_length(entry_args, argv):
+    if argv[: len(entry_args)] == entry_args:
+        return len(entry_args)
+    return -1
+
+
+def best_entry(table, argv):
+    best, best_length = None, -1
+    for entry in table:
+        length = prefix_length(entry["args"], argv)
+        if length > best_length:
+            best, best_length = entry, length
+    return best
+
+
+def log_call(argv):
+    path = os.environ.get("FAKE_GH_LOG")
+    if path:
+        with open(path, "a") as handle:
+            handle.write(json.dumps({"args": argv}) + "\n")
+
+
+def answer(entry):
+    if "json" in entry:
+        sys.stdout.write(json.dumps(entry["json"]) + "\n")
+    sys.stdout.write(entry.get("stdout", ""))
+    sys.stderr.write(entry.get("stderr", ""))
+    return entry.get("exit", 0)
+
+
+def main(argv):
+    log_call(argv)
+    with open(os.environ["FAKE_GH_TABLE"]) as handle:
+        table = json.load(handle)
+    entry = best_entry(table, argv)
+    if entry is None:
+        sys.stderr.write("fake gh: no table entry for: " + " ".join(argv) + "\n")
+        return 1
+    return answer(entry)
+
+
+sys.exit(main(sys.argv[1:]))

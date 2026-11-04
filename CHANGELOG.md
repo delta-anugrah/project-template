@@ -3,6 +3,7 @@
 ## v0.6.0 (unreleased)
 
 - The web app reads the api's address at runtime as `PUBLIC_API_URL` (with web and api), through `loadPublicApiUrl` in `packages/core`, so one web image serves staging and production and promotion by retag keeps the digest. The `Dockerfile` and `make build` no longer take an api URL build arg.
+- Release scripts: `scripts/conventional.mjs` is the one Conventional Commit parser (`check-pr` now imports its title pattern; behaviour unchanged), `scripts/next-version.mjs` suggests the next `x.y.z` from the commits since the last release, and `node scripts/release-plan.mjs [--version <v>] [--latest <tag>]` prints the release mode (`normal`, `hotfix` or `blocked`), the target commit and the suggested version, and refuses a version that is malformed, not above the latest release or already tagged at another commit.
 
 Upgrade notes:
 

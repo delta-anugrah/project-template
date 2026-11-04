@@ -2,9 +2,8 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { findAttribution } from "./check-attribution.mjs";
+import { CONVENTIONAL_TITLE } from "./conventional.mjs";
 
-const TITLE =
-  /^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9-]+\))?!?: \S/;
 const MAX_TITLE = 72;
 const TEMPLATE_URL = new URL("../.github/pull_request_template.md", import.meta.url);
 const SECTIONS = ["Summary", "Changes", "Verification", "Risk & rollback", "Checklist"];
@@ -91,7 +90,7 @@ function checkBody(body) {
 
 /** @param {{ title: string; body: string; author: string }} pr @returns {string[]} */
 export function checkPr({ title, body, author }) {
-  const found = TITLE.test(title)
+  const found = CONVENTIONAL_TITLE.test(title)
     ? []
     : ["title must be a Conventional Commit: type(scope): summary"];
   if (title.length > MAX_TITLE) found.push(`title must be at most ${MAX_TITLE} characters`);
