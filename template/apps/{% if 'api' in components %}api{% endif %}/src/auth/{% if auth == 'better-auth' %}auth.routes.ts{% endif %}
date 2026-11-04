@@ -47,17 +47,34 @@ async function sendFetchResponse(reply: FastifyReply, response: Response): Promi
   return reply.send(body.length === 0 ? undefined : body);
 }
 
+/** Fastify answers 400 to a JSON content type with no body, which is how some clients call sign-out; here that means no body. */
+function acceptEmptyJson(scope: FastifyInstance): void {
+  const parseJson = scope.getDefaultJsonParser("error", "error");
+  scope.addContentTypeParser("application/json", { parseAs: "string" }, (request, body, done) => {
+    const text = body.toString();
+    if (text === "") done(null, undefined);
+    else void parseJson(request, text, done);
+  });
+}
+
 /** Serves Better Auth under /auth/*: public, rate-limited per client, no session lookup, hidden from OpenAPI (decision 8). */
-export function authRoutes(app: FastifyInstance, deps: { auth: Auth; baseUrl: string }): void {
+export async function authRoutes(
+  app: FastifyInstance,
+  deps: { auth: Auth; baseUrl: string },
+): Promise<void> {
   const { baseUrl } = deps;
-  app.route({
-    method: ["GET", "POST"],
-    url: "/auth/*",
-    config: { policy: AUTH_POLICY, skipSession: true },
-    schema: { hide: true },
-    handler: async (request, reply) => {
-      const response = await deps.auth.handler(toFetchRequest(request, baseUrl));
-      return sendFetchResponse(reply, response);
-    },
+  await app.register((scope, _options, done) => {
+    acceptEmptyJson(scope);
+    scope.route({
+      method: ["GET", "POST"],
+      url: "/auth/*",
+      config: { policy: AUTH_POLICY, skipSession: true },
+      schema: { hide: true },
+      handler: async (request, reply) => {
+        const response = await deps.auth.handler(toFetchRequest(request, baseUrl));
+        return sendFetchResponse(reply, response);
+      },
+    });
+    done();
   });
 }

@@ -203,6 +203,23 @@ describe("loadConfig", () => {
     expect(staging.message).not.toContain(PLACEHOLDER_AUTH_SECRET);
     expect(loadConfig(MINIMAL_ENV).AUTH_SECRET).toBe(PLACEHOLDER_AUTH_SECRET);
   });
+  it("auth base url must be an origin", () => {
+    for (const AUTH_BASE_URL of ["https://api.example.test", "http://localhost:4000"]) {
+      expect(loadConfig({ ...MINIMAL_ENV, AUTH_BASE_URL }).AUTH_BASE_URL).toBe(AUTH_BASE_URL);
+    }
+    for (const AUTH_BASE_URL of [
+      "https://api.example.test/auth",
+      "https://api.example.test/",
+      "https://api.example.test?x=1",
+      "https://api.example.test#top",
+      "https://user:pw@api.example.test",
+      "ftp://api.example.test",
+    ]) {
+      const error = configError({ ...MINIMAL_ENV, AUTH_BASE_URL });
+      expect(error.keys).toEqual(["AUTH_BASE_URL"]);
+      expect(error.message).not.toContain("pw@");
+    }
+  });
   it("smtp url must be smtp or smtps", () => {
     for (const SMTP_URL of [
       "smtp://mail.example.test:25",

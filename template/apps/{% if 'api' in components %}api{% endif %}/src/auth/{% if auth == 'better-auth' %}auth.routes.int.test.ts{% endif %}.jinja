@@ -1,15 +1,15 @@
 import { errorEnvelopeSchema } from "@{{ project_slug }}/contracts";
-import { newId } from "@{{ project_slug }}/core";
-import type { Kysely } from "kysely";
-import { randomInt } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  authTestKit,
+  freshAddress,
+  postJson,
+  TEST_PASSWORD as PASSWORD,
+} from "../testing/auth-test-kit.js";
 import { buildTestApp } from "../testing/test-app.js";
-import { AUTH_SCHEMA } from "./better-auth.js";
 
 const WEB_ORIGIN = "https://web.sentinel.test";
 const EVIL_ORIGIN = "https://evil.test";
-const EMAIL_DOMAIN = `routes-${newId()}.sentinel.test`;
-const PASSWORD = "correct-horse-battery";
 
 let sessionLookups = 0;
 const counting = {
@@ -23,45 +23,20 @@ const { app, auth, db, config, close } = await buildTestApp({
   sessions: counting,
 });
 
-type AuthRows = {
-  user: { id: string; email: string };
-  member: { organizationId: string; userId: string };
-  organization: { id: string };
-};
-const authRows = (db as unknown as Kysely<AuthRows>).withSchema(AUTH_SCHEMA);
+const kit = authTestKit("routes", db);
+const { emailOf } = kit;
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 afterAll(async () => {
-  const users = authRows
-    .selectFrom("user")
-    .select("id")
-    .where("email", "like", `%@${EMAIL_DOMAIN}`);
-  await authRows
-    .deleteFrom("organization")
-    .where(
-      "id",
-      "in",
-      authRows.selectFrom("member").select("organizationId").where("userId", "in", users),
-    )
-    .execute();
-  await authRows.deleteFrom("user").where("email", "like", `%@${EMAIL_DOMAIN}`).execute();
+  await kit.deleteUsers();
   await close();
 });
 
-/** A fresh socket address per call, so Better Auth's database-backed buckets never carry over between runs. */
-function freshAddress(): string {
-  return `10.${randomInt(1, 255)}.${randomInt(1, 255)}.${randomInt(1, 255)}`;
-}
-
-function emailOf(name: string): string {
-  return `${name}-${newId()}@${EMAIL_DOMAIN}`;
-}
-
 function post(url: string, payload: object, headers: Record<string, string> = {}) {
-  return app.inject({ method: "POST", url, payload, headers, remoteAddress: freshAddress() });
+  return postJson(app, url, payload, headers);
 }
 
 describe("auth routes", () => {

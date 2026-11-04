@@ -8,6 +8,7 @@ import {
   type DB,
   type Logger,
 {%- if auth == 'better-auth' %}
+  type Mailer,
   type MailMessage,
 {%- endif %}
 } from "@{{ project_slug }}/core";
@@ -41,6 +42,10 @@ export type TestAppOptions = {
   poolMax?: number;
   config?: Partial<AppConfig>;
   sessions?: SessionResolver;
+  /** Replaces the recording mailer, for example with one that fails. */
+  mailer?: Mailer;
+  /** Receives the api's log lines instead of dropping them. */
+  logDestination?: { write(line: string): void };
 };
 {%- endif %}
 
@@ -52,7 +57,12 @@ export async function buildTestApp(options: TestAppOptions = {}): Promise<TestAp
 export async function buildTestApp(options: { poolMax?: number } = {}): Promise<TestApp> {
   const config = loadProcessConfig();
 {%- endif %}
+{%- if auth == 'better-auth' %}
+  const destination = options.logDestination ?? { write: () => undefined };
+  const logger = createLogger({ config, source: "api", destination });
+{%- else %}
   const logger = createLogger({ config, source: "api", destination: { write: () => undefined } });
+{%- endif %}
   const db = createDatabase(config.DATABASE_URL, {
     ...(options.poolMax === undefined ? {} : { max: options.poolMax }),
     onPoolError: (error) => {
@@ -61,7 +71,7 @@ export async function buildTestApp(options: { poolMax?: number } = {}): Promise<
   });
 {%- if auth == 'better-auth' %}
   const sentMail: MailMessage[] = [];
-  const mailer = {
+  const mailer: Mailer = options.mailer ?? {
     send: (message: MailMessage) => {
       sentMail.push(message);
       return Promise.resolve();

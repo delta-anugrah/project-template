@@ -4,7 +4,9 @@ import { loadProcessConfig } from "../config/load.js";
 import { newId } from "../ids.js";
 import { createMailer } from "./mailer.js";
 
-const MAILPIT_MESSAGES = "http://127.0.0.1:8025/api/v1/messages";
+// eslint-disable-next-line no-restricted-properties -- MAIL_UI_PORT is a compose.yml variable, not an app setting
+const MAILPIT_UI_PORT = process.env["MAIL_UI_PORT"] ?? "8025";
+const MAILPIT_MESSAGES = `http://127.0.0.1:${MAILPIT_UI_PORT}/api/v1/messages`;
 
 describe("mailer", () => {
   it("mailer reaches mailpit", async () => {

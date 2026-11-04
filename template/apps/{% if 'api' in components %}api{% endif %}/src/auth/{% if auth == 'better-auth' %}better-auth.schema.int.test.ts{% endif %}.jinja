@@ -8,7 +8,7 @@ import {
 } from "@{{ project_slug }}/core";
 import { getMigrations } from "better-auth/db/migration";
 import { sql, type Kysely } from "kysely";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { AUTH_SCHEMA, buildAuthOptions, createAuth, type AuthDeps } from "./better-auth.js";
 
 const config = loadProcessConfig();
@@ -39,6 +39,7 @@ type AuthRows = {
   user: { id: string; email: string };
   organization: { id: string; name: string };
   member: { id: string; organizationId: string; userId: string; role: string };
+  verification: { id: string; identifier: string; value: string };
 };
 
 const authRows = (db as unknown as Kysely<AuthRows>).withSchema(AUTH_SCHEMA);
@@ -82,7 +83,7 @@ describe("better auth schema", () => {
         select to_regclass('public."user"') as found
       `.execute(db);
       expect(publicUsers.rows[0]?.found).toBeNull();
-      expect(sent.map((message) => message.to)).toContain(email);
+      await vi.waitFor(() => expect(sent.map((message) => message.to)).toContain(email));
     } finally {
       await authRows
         .deleteFrom("organization")
@@ -91,6 +92,10 @@ describe("better auth schema", () => {
           "in",
           authRows.selectFrom("member").select("organizationId").where("userId", "=", user.id),
         )
+        .execute();
+      await authRows
+        .deleteFrom("verification")
+        .where((eb) => eb.or([eb("identifier", "=", email), eb("value", "=", user.id)]))
         .execute();
       await authRows.deleteFrom("user").where("id", "=", user.id).execute();
     }

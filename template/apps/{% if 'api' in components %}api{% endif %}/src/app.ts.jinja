@@ -67,7 +67,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerErrorHandling(app, logger);
   healthRoutes(app, { release: config.release, db });
 {%- if auth == 'better-auth' %}
-  if (deps.auth !== undefined) authRoutes(app, { auth: deps.auth, baseUrl: config.AUTH_BASE_URL });
+  if (deps.auth !== undefined) {
+    await authRoutes(app, { auth: deps.auth, baseUrl: config.AUTH_BASE_URL });
+  }
 {%- endif %}
   ordersRoutes(app, { db, clock, logger });
   if (config.APP_ENV === "test") errorLeakRoutes(app, db);

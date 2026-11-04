@@ -192,6 +192,7 @@ BETTER_AUTH_FILES = (
     "roles.ts",
     "better-auth.test.ts",
     "auth.routes.int.test.ts",
+    "email-password.int.test.ts",
 )
 
 
@@ -226,6 +227,8 @@ def test_auth_bridge_is_wired_only_with_better_auth(render):
     bridge = (full / "auth/auth.routes.ts").read_text()
     assert 'headers.set("x-forwarded-for", request.ip)' in bridge
     assert "getSetCookie()" in bridge and "schema: { hide: true }" in bridge
+    assert "await authRoutes(app" in app
+    assert 'scope.addContentTypeParser("application/json"' in bridge
     helper = (full / "testing/test-app.ts").read_text()
     assert "sentMail: MailMessage[];" in helper and "createAuth(" in helper
     none = render(answers_set="api-only") / "apps/api/src"
@@ -234,6 +237,38 @@ def test_auth_bridge_is_wired_only_with_better_auth(render):
     assert "sentMail" not in (none / "testing/test-app.ts").read_text()
     security = (none / "plugins/security.ts").read_text()
     assert "options: { credentials: boolean } = { credentials: false }" in security
+
+
+def test_auth_test_kit_ships_only_with_better_auth(render):
+    full = render(answers_set="full") / "apps/api/src/testing"
+    kit = (full / "auth-test-kit.ts").read_text()
+    assert kit.startswith(TEMPLATE_HEADER)
+    assert "export function freshAddress()" in kit and "deleteUsers" in kit
+    helper = (full / "test-app.ts").read_text()
+    assert "mailer?: Mailer;" in helper and "logDestination?:" in helper
+    none = render(answers_set="api-only") / "apps/api/src/testing"
+    assert not (none / "auth-test-kit.ts").exists()
+    assert "logDestination" not in (none / "test-app.ts").read_text()
+
+
+def test_email_password_int_test_pins_the_review_focus_cases(render):
+    name = "email-password.int.test.ts"
+    text = (render(answers_set="full") / AUTH_DIR / name).read_text()
+    for title in (
+        "sign-up with a taken email looks like success",
+        "reset for an unknown email looks like success",
+        "reset revokes sessions and burns the token",
+        "the sixth wrong password in a minute is 429",
+        "mail failure does not fail sign-up",
+        "sign-out with the client's empty body works",
+    ):
+        assert title in text, title
+
+
+def test_auth_base_url_must_be_an_origin(render):
+    core = render(answers_set="full") / "packages/core/src/config"
+    assert "new URL(value).origin === value" in (core / "schema.ts").read_text()
+    assert "auth base url must be an origin" in (core / "config.test.ts").read_text()
 
 
 def test_better_auth_keeps_origin_checks_on_in_tests(render):
