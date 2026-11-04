@@ -57,6 +57,8 @@ TEMPLATE_OWNED_API = (
     "apps/api/src/health/**",
     "apps/api/src/testing/**",
     "apps/api/src/pagination.ts",
+    "apps/api/src/listen-host.ts",
+    "apps/api/src/listen-host.test.ts",
     "apps/api/src/openapi-document.ts",
     "apps/api/src/auth/policy.ts",
     "apps/api/src/auth/permit.ts",
@@ -155,6 +157,12 @@ def test_routes_declare_a_policy_or_an_allowlist_reason(render):
     assert 'addHook("onRoute"' in policy
 
 
+def test_api_listens_on_the_configured_host(render):
+    main = (render(answers_set="api-only") / "apps/api/src/main.ts").read_text()
+    assert "host: listenHost(config)" in main
+    assert "0.0.0.0" not in main and "127.0.0.1" not in main
+
+
 def test_dev_sessions_are_wired_only_behind_the_flag(render):
     main = (render(answers_set="full") / "apps/api/src/main.ts").read_text()
     assert "config.AUTH_DEV_SESSIONS ? devSessionResolver() : anonymous" in main
@@ -190,7 +198,9 @@ def test_dev_target_starts_db_then_api_in_watch_mode(render):
     mk = (project / "make/api.mk").read_text()
     assert mk.startswith("# managed by project-template: change it upstream")
     assert re.search(
-        r"^\.PHONY: api-dev api-docs check-api-docs load$", mk, re.MULTILINE
+        r"^\.PHONY: api-dev api-docs check-api-docs load$",
+        mk,
+        re.MULTILINE,
     )
     assert re.search(r"^api-dev: db-up ## ", mk, re.MULTILINE)
     assert "DEV_TARGETS += api-dev" in mk

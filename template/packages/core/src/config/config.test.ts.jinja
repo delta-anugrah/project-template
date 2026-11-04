@@ -1,6 +1,12 @@
 // managed by project-template: change it upstream
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig, loadLoggerConfig, loadLoggerConfigOrDefaults } from "./load.js";
+import {
+  ConfigError,
+  loadConfig,
+  loadLoggerConfig,
+  loadLoggerConfigOrDefaults,
+  loadProxyHops,
+} from "./load.js";
 import { PROJECT } from "./project.js";
 import { projectEnvSchema } from "./project-schema.js";
 import { coreEnvSchema } from "./schema.js";
@@ -43,9 +49,19 @@ describe("loadConfig", () => {
       API_CORS_ORIGINS: [],
       API_BODY_LIMIT_BYTES: 1048576,
       AUTH_DEV_SESSIONS: false,
+      LISTEN_HOST: "",
     });
 {%- endif %}
   });
+{%- if 'api' in components %}
+  it("takes an IP address as LISTEN_HOST and refuses a host name", () => {
+    expect(loadConfig({ ...MINIMAL_ENV, LISTEN_HOST: "0.0.0.0" }).LISTEN_HOST).toBe("0.0.0.0");
+    expect(loadConfig({ ...MINIMAL_ENV, LISTEN_HOST: "::" }).LISTEN_HOST).toBe("::");
+    expect(configError({ ...MINIMAL_ENV, LISTEN_HOST: "example.com" }).keys).toEqual([
+      "LISTEN_HOST",
+    ]);
+  });
+{%- endif %}
   it("lists bad keys without values", () => {
 {%- if database == 'postgres' %}
     const error = configError({ ...MINIMAL_ENV, DATABASE_URL: `http://app:${SECRET}@db/x` });
@@ -90,6 +106,15 @@ describe("loadConfig", () => {
     expect(configError({ ...MINIMAL_ENV, NEXT_PUBLIC_API_URL: "ftp://x.test" }).keys).toEqual([
       "NEXT_PUBLIC_API_URL",
     ]);
+  });
+{%- endif %}
+{%- if 'api' in components or 'web' in components %}
+  it("TRUST_PROXY defaults to 0 and rejects 6 and -1", () => {
+    expect(loadConfig(MINIMAL_ENV).TRUST_PROXY).toBe(0);
+    expect(loadConfig({ ...MINIMAL_ENV, TRUST_PROXY: "5" }).TRUST_PROXY).toBe(5);
+    for (const TRUST_PROXY of ["6", "-1", "1.5", "two"]) {
+      expect(configError({ ...MINIMAL_ENV, TRUST_PROXY }).keys).toEqual(["TRUST_PROXY"]);
+    }
   });
 {%- endif %}
 {%- if 'api' in components %}
@@ -152,6 +177,23 @@ describe("loadLoggerConfigOrDefaults", () => {
   });
   it("reports nothing for a valid env", () => {
     expect(loadLoggerConfigOrDefaults({ APP_ENV: "staging" }).invalid).toEqual([]);
+  });
+});
+
+describe("loadProxyHops", () => {
+  it("reads only TRUST_PROXY, which defaults to 0", () => {
+    expect(loadProxyHops({})).toBe(0);
+    expect(loadProxyHops({ TRUST_PROXY: "2", APP_ENV: "nonsense" })).toBe(2);
+  });
+  it("rejects a bad value by key name, without the value", () => {
+    expect.assertions(3);
+    try {
+      loadProxyHops({ TRUST_PROXY: SECRET });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).keys).toEqual(["TRUST_PROXY"]);
+      expect((error as ConfigError).message).not.toContain(SECRET);
+    }
   });
 });
 

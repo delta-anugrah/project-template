@@ -5,6 +5,25 @@ It generates a repo with tooling, CI, Docker, docs and a Claude Code layer.
 The template files live under `template/`; the pytest harness renders and checks them.
 Run `make test` to check the template. Design: `docs/superpowers/specs/2026-10-26-project-template-design.md`.
 
+## What it supports
+
+- Node.js and TypeScript only, today.
+- Components:
+  - `web`: Next.js 16, React 19, Tailwind 4, and the shadcn/ui setup with one Button.
+  - `api`: Fastify, with OpenAPI and a Postman collection.
+  - `worker`: pg-boss background jobs.
+  - The database: PostgreSQL with dbmate migrations.
+- Any mix of these components. The api and the worker need PostgreSQL.
+- Docker images built into GHCR through GitHub Actions, plus the supply-chain gates.
+
+## Not supported yet
+
+- Other languages. Python and Go are planned.
+- Mobile apps.
+- Databases other than PostgreSQL.
+- A UI kit or design system beyond the shadcn/ui setup.
+- Server deploy. It arrives in phase 2 (see the [roadmap](docs/superpowers/plans/2026-10-26-roadmap.md)).
+
 ## Usage
 
 ### Install once
@@ -30,11 +49,13 @@ It writes `~/.local/bin/new-project` (set `NEW_PROJECT_BIN_DIR` to change the fo
 new-project <name>
 ```
 
+That is all you need. `PROJECT_TEMPLATE_REF` only pins a template version.
+
 Without the shortcut, run `scripts/new-project.sh ~/Desktop/Projects/<name>` from a checkout of this repo.
 
 The first question is the setup mode. Every question shows its default in brackets; Enter takes it.
 
-- **Quick** (Enter): asks the GitHub owner (default: your gh login), the repo name (default: the folder name) and what you are building (web, api, worker; default web and api). It detects the GitHub plan (and asks you to confirm it) and the visibility, then uses the defaults for everything else and prints what it chose.
+- **Quick** (Enter): three questions. The GitHub owner (default: your gh login), the repo name (default: the folder name) and what you are building (web, api, worker; default web and api). It detects the GitHub plan (and asks you to confirm it) and the visibility, then uses the defaults for everything else and prints what it chose.
 - **Advanced** (`2`): asks the owner and repo, detects the plan, then Copier asks every other question.
 
 The script checks that the owner exists on GitHub and that the repo name is valid, and asks again if not. In quick mode, when the repo name does not give a valid short project name (3 to 40 characters: lowercase letters, digits and -, starting with a letter), it asks for one and suggests a value.
@@ -48,10 +69,11 @@ Set `TEMPLATE_SRC` to use another template source; the default is `gh:delta-anug
 ## What a generated repo contains
 
 - A pnpm workspace with shared tooling, the docs skeleton, git hooks, CI and the doc, comment and workflow checks.
-- A Claude Code layer (`.claude/`, `CLAUDE.md`, `AGENTS.md`): guard hooks with tests (`make test-hooks`), read-only review agents, skills (`kickoff`, `verify`, `pre-pr`, `handoff`, `write-adr`, `new-module`, `template-update`, `write-skill`, plus `new-migration` with postgres and `remove-example` with the api), and path-scoped rules per component. `.claude/README.md` in the generated repo explains each part.
+- A Claude Code layer (`.claude/`, `CLAUDE.md`, `AGENTS.md`): guard hooks with tests (`make test-hooks`), read-only review agents, skills (`kickoff`, `verify`, `pre-pr`, `handoff`, `write-adr`, `new-module`, `template-update`, `write-skill`, plus `new-migration` with postgres and `remove-example` with the api), and path-scoped rules per component. `scripts/mask-secrets.mjs` masks secrets in text piped to it (the `secret_notice` hook and the `CLAUDE.md` rules back it), and Claude asks no question before editing `package.json` or pushing a `feat/*` or `fix/*` branch. `.claude/README.md` in the generated repo explains each part.
 - `make ai-lint` checks that layer (frontmatter, references, hooks, guard table) and runs inside `make check`.
 - `packages/core` holds config (parsed once from a zod schema), ids (UUIDv7), money (integer minor units), the clock, the error taxonomy with its safe-message mapper, the per-request context, the shared `installShutdownSteps` helper for graceful shutdown, the pino logger with the Grafana error fields (`project`, `env`, `release`, `source`, `err.at`: the first app frame, or the error's own `at` when it carries one, as browser reports do), and, when the database is postgres, the database layer (Kysely, transactions), the idempotency store for `Idempotency-Key`, the transactional outbox and the audit log, and the outbound HTTP client (timeouts, retries with jitter for idempotent calls, a circuit breaker, an SSRF guard for user-supplied URLs that re-checks every redirect and pins the connection to the vetted IP; bare `fetch` is a lint error in `apps/api`). `make check-env-example` checks that `.env.example` lists exactly the config keys and runs inside `make check`.
 - With `api`: `apps/api` (Fastify) with request IDs, the one error envelope, health and readiness probes, route policies checked at startup (every route is `public` with a rate limit or `auth` with a permission, deny by default), dev sessions from `x-dev-*` headers behind `AUTH_DEV_SESSIONS`, helmet, CORS, a rate limit, a body limit and graceful shutdown, plus `packages/contracts` (shared zod schemas) and `make api-dev` (Postgres plus the api in watch mode; `make dev` starts the api and the web app together). An ESLint rule enforces the module layering (routes, controller, service, repository) under `apps/*/src/modules`. The example module `orders` shows it end to end: create with `Idempotency-Key`, the outbox event and the audit entry in one transaction, a tenant-scoped get (another tenant's order is 404) and a cursor-paginated list, with unit, integration, concurrency and cross-tenant tests. The generated `docs/api.md` explains it. `tests/load/` holds k6 scripts (`health`, `orders`) with thresholds; `make load SCRIPT=<name> BASE_URL=<url>` runs one on demand with a pinned k6 image, refuses to start without `BASE_URL`, and CI never runs it.
 - With `worker` (needs postgres): `apps/worker` on pg-boss with a template-owned runtime (`defineJob`, retries with backoff, dead letters stored in `dead_letter_jobs`, graceful shutdown, the outbox relay that turns `enqueueOutbox` events into jobs) and `scripts/boss-migrate.mjs`, which installs the pg-boss schema as the migrator and gives the app role row access only; `make db-migrate` runs it.
 - With `web`: `apps/web` (Next.js, Tailwind, shadcn/ui) with a nonce-based CSP and the standard security headers, and next-intl messages (`en` and `id`, rendered in one `default_locale`), plus the frontend error reporter (`POST /client-errors` logs browser errors as `source=frontend` with a body cap, a per-client and a global rate limit and scrubbing, and `onRequestError` logs server errors the same way with their digest; the web lint bans literal JSX text (MAINT-1); source maps stay private and the proxy answers 404 for any `.map`); with `api`, the typed `createApiClient` and `NEXT_PUBLIC_API_URL`. `make e2e` runs Playwright against a production build on desktop and mobile Chrome (with `api`, also the api on the local test DB), behind a page guard that blocks other origins and fails on console errors and failed requests, with axe on the key pages; the generated `.github/workflows/e2e.yml` runs it nightly on `dev` and on PRs that touch the web app.
+- Docker and supply chain: one image per app from a multi-target `Dockerfile`, with `make build`, `make up`, `make down`, `make smoke`, `make scan` and `make start` (the same as `make up`); the Renovate, osv-scanner (`make audit`), gitleaks (`make secrets-scan`) and Grype gates; `_image.yml` (images into GHCR with an SBOM and provenance), `eol.yml`, `ghcr-cleanup.yml` and `docs/security.md`; `TRUST_PROXY`, `LISTEN_HOST`, the web's `GET /health` and the worker's heartbeat health check.
 - Python 3.9 or newer is a prerequisite because the Claude hooks are Python; `make doctor` checks it.

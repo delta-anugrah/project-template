@@ -1,0 +1,79 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:best-practices"],
+  "timezone": "Asia/Jakarta",
+  "schedule": ["before 9am on monday"],
+  "baseBranchPatterns": ["dev"],
+  "dependencyDashboard": true,
+  "prConcurrentLimit": 5,
+  "semanticCommits": "enabled",
+  "automerge": false,
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["security"],
+    "schedule": [],
+    "minimumReleaseAge": null
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Docker images pinned as NAME = image:tag@sha256:... in the Makefile and make/*.mk",
+      "managerFilePatterns": ["/(^|/)Makefile$/", "/(^|/)make/[^/]+\\.mk$/"],
+      "matchStrings": [
+        "(?:^|\\n)[A-Z][A-Z0-9_]* = (?<depName>[^\\s:@]+):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The pnpm version the Dockerfile installs",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": ["(?:^|\\n)ARG PNPM_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "pnpm",
+      "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "The Renovate version the renovate workflow runs",
+      "managerFilePatterns": ["/(^|/)\\.github/workflows/renovate\\.yml$/"],
+      "matchStrings": ["renovate-version: (?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "ghcr.io/renovatebot/renovate",
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Hold npm, docker and github-actions updates for 3 days after release",
+      "matchDatasources": ["npm", "docker", "github-tags", "github-releases", "node-version"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Group minor and patch updates per manager",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "{{manager}} non-major"
+    },
+    {
+      "description": "Majors wait for approval on the dependency dashboard",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "One node group across the Dockerfile and .nvmrc, LTS (even) majors only",
+      "matchPackageNames": ["node"],
+      "matchDatasources": ["docker", "node-version"],
+      "groupName": "node",
+      "allowedVersions": "/^\\d*[02468]\\./"
+    },
+    {
+      "description": "Every pnpm pin (packageManager and the Dockerfile ARG) moves in one PR",
+      "matchPackageNames": ["pnpm"],
+      "groupName": "pnpm"
+    },
+    {
+      "description": "A moved tag is the usual hijack pattern, so action digests are reviewed by hand",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["digest", "pin", "pinDigest"],
+      "automerge": false
+    }
+  ]
+}

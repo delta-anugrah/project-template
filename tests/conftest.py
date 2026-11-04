@@ -131,21 +131,24 @@ def load_answers(answers_set):
     return yaml.safe_load((ANSWERS_DIR / f"{answers_set}.yml").read_text()) or {}
 
 
+def render_project(dst, answers=None, answers_set=None):
+    """Renders the working tree of this template into dst with an answer set plus extra answers."""
+    copier.run_copy(
+        src_path=str(TEMPLATE_ROOT),
+        dst_path=str(dst),
+        data={**load_answers(answers_set), **(answers or {})},
+        defaults=True,
+        unsafe=True,
+        vcs_ref="HEAD",
+        quiet=True,
+    )
+    return dst
+
+
 @pytest.fixture
 def render(tmp_path):
     def _render(answers=None, answers_set=None):
-        merged = {**load_answers(answers_set), **(answers or {})}
-        dst = tmp_path / "project"
-        copier.run_copy(
-            src_path=str(TEMPLATE_ROOT),
-            dst_path=str(dst),
-            data=merged,
-            defaults=True,
-            unsafe=True,
-            vcs_ref="HEAD",
-            quiet=True,
-        )
-        return dst
+        return render_project(tmp_path / "project", answers, answers_set)
 
     return _render
 

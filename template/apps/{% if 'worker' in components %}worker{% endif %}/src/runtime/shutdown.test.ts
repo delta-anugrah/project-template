@@ -7,6 +7,7 @@ function setup(stop: () => Promise<void>) {
   const events: string[] = [];
   const proc = new EventEmitter();
   installShutdown(proc, {
+    heartbeat: { stop: () => void events.push("heartbeat stopped") },
     worker: { stop: () => stop().then(() => void events.push("worker stopped")) },
     db: { destroy: () => Promise.resolve(void events.push("db closed")) },
     logger: { info: () => undefined, error: () => void events.push("logged error") },
@@ -20,13 +21,13 @@ describe("worker shutdown", () => {
     const { events, proc } = setup(() => Promise.resolve());
     proc.emit("SIGTERM");
     await expect.poll(() => events.includes("exit 0")).toBe(true);
-    expect(events).toEqual(["worker stopped", "db closed", "exit 0"]);
+    expect(events).toEqual(["heartbeat stopped", "worker stopped", "db closed", "exit 0"]);
   });
 
   it("exits 1 when the worker cannot stop, still closing the pool", async () => {
     const { events, proc } = setup(() => Promise.reject(new Error("job stuck")));
     proc.emit("SIGINT");
     await expect.poll(() => events.includes("exit 1")).toBe(true);
-    expect(events).toEqual(["logged error", "db closed", "exit 1"]);
+    expect(events).toEqual(["heartbeat stopped", "logged error", "db closed", "exit 1"]);
   });
 });

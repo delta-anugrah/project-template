@@ -69,3 +69,7 @@ it("requires cancel-in-progress concurrency on pull_request workflows", () => {
 it("does not require concurrency on workflows without pull_request", () => {
   expect(check(workflow({ on: "on:\n  push:\n" }))).toBe("");
 });
+it("does not read a pull_request event field in an expression as a trigger", () => {
+  const steps = `${CHECKOUT}      - run: echo "$SHA"\n        env:\n          SHA: \${{ github.event.pull_request.base.sha || github.event.before }}\n`;
+  expect(check(workflow({ on: "on: workflow_call\n", steps }))).toBe("");
+});

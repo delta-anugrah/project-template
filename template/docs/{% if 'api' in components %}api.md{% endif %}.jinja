@@ -4,9 +4,8 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 
 ## Run it
 
-- `make dev` (or `make api-dev`, which skips the web app when the project has one): starts the local Postgres (`make db-up`), then the api in watch mode with `tsx watch`. It listens on `API_PORT` (default 3000). Env comes from your shell, then the .env file, then `.env.example`. Run `make db-migrate` once first on a fresh database.
+- `make dev` (or `make api-dev`, which skips the web app when the project has one): starts the local Postgres (`make db-up`), then the api in watch mode with `tsx watch`. It listens on `API_PORT` (default 3000) at `LISTEN_HOST`; empty (the default) means 127.0.0.1 with `APP_ENV` local or test and 0.0.0.0 otherwise, and the compose `full` profile sets 0.0.0.0 so the published port reaches the container. Env comes from your shell, then the .env file, then `.env.example`. Run `make db-migrate` once first on a fresh database.
 - Build: `make typecheck` compiles every package to dist. Run the built api with `pnpm --dir apps/api start`, which uses `node --enable-source-maps` so err.at in the logs points at the src file, not at dist.
-- On `APP_ENV=local` the api listens on 127.0.0.1 only; elsewhere on every interface (a container needs that).
 
 ## Layout
 
@@ -31,7 +30,7 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 | `apps/api/src/pagination.ts`                | `encodeCursor` and `decodeCursor`: the opaque cursor of every list route                                        |
 | `apps/api/src/modules/orders/`              | The example module (orders): the pattern every new module copies                                                |
 
-Files under the plugins, health and testing folders of `apps/api/src`, plus `apps/api/src/pagination.ts`, `apps/api/src/openapi-document.ts`, `apps/api/src/auth/policy.ts`, `apps/api/src/auth/permit.ts`, `apps/api/src/auth/tenant.ts` and `apps/api/src/route-coverage.int.test.ts`, are template-owned: change them upstream. `apps/api/src/auth/session.ts`, `apps/api/src/route-allowlist.ts` and the orders module are yours to edit.
+Files under the plugins, health and testing folders of `apps/api/src`, plus `apps/api/src/pagination.ts`, `apps/api/src/listen-host.ts`, `apps/api/src/listen-host.test.ts`, `apps/api/src/openapi-document.ts`, `apps/api/src/auth/policy.ts`, `apps/api/src/auth/permit.ts`, `apps/api/src/auth/tenant.ts` and `apps/api/src/route-coverage.int.test.ts`, are template-owned: change them upstream. `apps/api/src/auth/session.ts`, `apps/api/src/route-allowlist.ts` and the orders module are yours to edit.
 
 ## Request ID
 
@@ -92,7 +91,7 @@ Both have a `public` policy with their own rate limit (600 requests per minute p
 
 - helmet sets the security headers; Fastify sends no `x-powered-by`.
 - CORS allows only the origins in `API_CORS_ORIGINS` (comma-separated); empty means no cross-origin access.
-- The global rate limit is 300 requests per minute per client IP, kept in memory per process. A `public` route uses its policy's limit instead. Behind a reverse proxy every client shares the proxy's IP until Fastify's `trustProxy` is set for that proxy.
+- The global rate limit is 300 requests per minute per client IP, kept in memory per process. A `public` route uses its policy's limit instead. `TRUST_PROXY` (0 to 5, default 0) is how many reverse proxies sit in front of the api and is passed to Fastify's `trustProxy`: at 0 `X-Forwarded-For` is ignored and the client IP is the socket's, so behind a proxy every client shares that proxy's bucket until you set it to the number of proxies. A value above 0 is only safe when the api and web are reachable only through those proxies; otherwise clients can spoof `X-Forwarded-For`.
 - `API_BODY_LIMIT_BYTES` caps every request body (default 1 MiB).
 
 ## Shutdown

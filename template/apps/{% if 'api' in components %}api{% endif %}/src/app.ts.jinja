@@ -26,6 +26,11 @@ export type AppDeps = {
   sessions: SessionResolver;
 };
 
+/** Fastify reads a plain number as "trust nothing", so a hop count is a function; 0 turns the header off. */
+function trustProxyHops(hops: number): false | ((address: string, hop: number) => boolean) {
+  return hops === 0 ? false : (_address, hop) => hop < hops;
+}
+
 /** The composition root: wires core services into plugins and routes. Never listens, never reads env. */
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { config, logger, db, clock, sessions } = deps;
@@ -38,6 +43,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     requestIdHeader: false,
     genReqId: requestIdOf,
     bodyLimit: config.API_BODY_LIMIT_BYTES,
+    trustProxy: trustProxyHops(config.TRUST_PROXY),
   });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);

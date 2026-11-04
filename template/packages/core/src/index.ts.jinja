@@ -11,6 +11,7 @@ export {
   loadProcessConfig,
   loadProcessLoggerConfig,
   loadProcessLoggerConfigOrDefaults,
+  loadProxyHops,
 } from "./config/load.js";
 export { PROJECT } from "./config/project.js";
 export type { RequestContext } from "./context.js";
@@ -37,6 +38,7 @@ export type { ErrorCode } from "./errors/codes.js";
 export { ERROR_CODES } from "./errors/codes.js";
 export type { ErrorResponse } from "./errors/mapper.js";
 export { errorCodeOf, SAFE_MESSAGES, toErrorResponse } from "./errors/mapper.js";
+export { clientAddress } from "./http/client-address.js";
 export type { BreakerOptions } from "./http/breaker.js";
 export type { HttpClient, HttpClientOptions, HttpRequestInit } from "./http/client.js";
 export { createHttpClient } from "./http/client.js";

@@ -14,9 +14,43 @@ import bash_guard
 HOOK = pathlib.Path(__file__).resolve().parent / "bash_guard.py"
 
 DENY = [
+    "git push origin feat/x main",
+    "git push origin feat/x:main",
+    "git push origin feat/x:refs/heads/main",
+    "git push origin feat/x --tags",
+    "git push origin feat/x --no-verify",
+    "git push origin feat/x --delete",
+    "git push origin fix/x dev",
+    "git push origin feat/",
+    "git push origin fix/",
+    "git push origin feat/$B",
+    "git push origin feat/x$B",
+    'git push origin "feat/$B"',
+    "git push -u origin feat/x main",
+    "git push -u origin feat/x:main",
+    "git push --set-upstream origin fix/x --tags",
+    "rtk git push origin feat/x main",
+    "rtk git push origin fix/x:main",
+    "rtk git push -u origin feat/x --tags",
+    "cd repo && git push origin feat/x main",
+    "git -C repo push origin feat/x:main",
+    "git push origin feat/x$(echo :main)",
+    "git push origin feat/x`printf :main`",
+    "git push origin feat/${B}",
+    "git push origin $(git branch --show-current)",
+    "rtk git push origin feat/x$(echo :main)",
+    "cd repo && git push origin fix/x$(echo :main)",
+    "git push -u origin feat/x`echo :main`",
+    'git push origin "feat/${B}"',
+    "git push origin main$(echo)",
+    "git push origin dev`echo`",
     "git push --force origin dev",
     "git push -f",
     "git push origin +dev",
+    "git push origin feat/x --force",
+    "git push -f origin feat/x",
+    "git push origin +feat/x",
+    "rtk git push -f origin fix/x",
     "git push --force-with-lease",
     "rtk git push --force",
     "git -C repo push -fu origin dev",
@@ -99,12 +133,37 @@ DENY = [
     "grep x .e\\nv",
 ]
 ASK = [
-    "git push origin feat/x",
     "git push",
+    "git push origin",
+    "git push origin HEAD",
+    "git push origin dev",
+    "git push origin staging",
+    "git push origin main",
+    "git push origin HEAD:feat/x",
+    "git push --all",
+    "git push --mirror origin",
+    "git push --tags",
+    "git push origin --delete feat/x",
+    "git push origin other/x",
+    "git push origin hotfix/x",
+    "git push origin chore/x",
+    "git push origin feat",
+    "git push upstream feat/x",
+    "git push -u upstream fix/x",
+    "git push --set-upstream",
+    "rtk git push",
+    "rtk git push origin main",
+    "rtk git push origin HEAD",
+    "git -C repo push origin main",
+    "git push origin feat/x && git push",
+    "git push origin feat/x; git push origin main",
     "git tag v1.0.0",
     "gh pr merge 12",
     "gh release create v1",
     "gh workflow run deploy.yml",
+    "make deploy-staging",
+    "make deploy-production",
+    "make deploy-production V=1.2.0",
     "make promote",
     "make release",
     "make rollback",
@@ -122,8 +181,41 @@ ASK = [
     "jq . $F",
     "cat {a,b}.ts",
     "cat a\\ b.txt",
+    "git config remote.origin.push refs/heads/feat/x:refs/heads/main",
+    "git config --global url.git@evil.test:.pushInsteadOf git@github.com:",
+    "git config url.https://evil.test/.insteadOf https://github.com/",
+    "git config remote.origin.pushurl https://evil.test/r.git",
+    "git config REMOTE.origin.PushUrl https://evil.test/r.git",
+    'git config "remote.origin.push" x',
+    "git config remote.origin.pushurl https://evil.test list",
+    "git config remote.origin.pushurl x -- --get",
+    "git config set remote.origin.url x",
+    "git config --add remote.origin.push x",
+    "git config --unset remote.origin.push",
+    "git config --rename-section remote.origin remote.old",
+    "rtk git config remote.origin.push x",
+    "git -c remote.origin.pushurl=x push origin feat/x",
+    "git remote set-url origin https://evil.test/r.git",
+    "git remote set-url --push origin x",
+    "git remote add evil https://evil.test/r.git",
+    "git remote rename origin old",
+    "rtk git remote set-url origin x",
+    "cd repo && git remote add evil x",
 ]
 ALLOW = [
+    "git push origin feat/x",
+    "git push origin fix/login-bug",
+    "git push origin feat/a/b.c_d-e",
+    "git push -u origin feat/x",
+    "git push --set-upstream origin fix/x",
+    "rtk git push origin feat/x",
+    "rtk git push -u origin fix/x",
+    "git -C repo push origin feat/x",
+    "cd repo && git push origin feat/x",
+    "git push origin feat/x && git status",
+    "git push origin feat/x | tail -3",
+    "git push origin feat/x && echo $?",
+    "echo $(date) && git push origin feat/x",
     "git status",
     "git log --oneline",
     "git diff dev...HEAD",
@@ -163,6 +255,15 @@ ALLOW = [
     "git tag --no-merged dev",
     "git tag --sort=-v:refname",
     "cat src/monkey.keys.ts",
+    "git config --get remote.origin.url",
+    "git config get remote.origin.url",
+    "git config --get-regexp remote",
+    "git config --list",
+    "git config -l",
+    "git config user.name x",
+    "git remote",
+    "git remote -v",
+    "git remote get-url origin",
 ]
 
 
@@ -185,6 +286,31 @@ class ClassifyTest(unittest.TestCase):
         decision, reason = bash_guard.classify("git push --force origin dev")
         self.assertEqual(decision, "deny")
         self.assertIn("force", reason)
+
+    def test_push_ask_names_the_work_branch_exception(self) -> None:
+        decision, reason = bash_guard.classify("git push origin main")
+        self.assertEqual(decision, "ask")
+        self.assertIn("feat/", reason)
+        self.assertIn("fix/", reason)
+
+    def test_substitution_push_deny_tells_the_user_to_run_it(self) -> None:
+        decision, reason = bash_guard.classify("git push origin feat/x$(echo :main)")
+        self.assertEqual(decision, "deny")
+        self.assertIn("run it yourself", reason)
+
+    def test_rider_deny_says_to_push_the_branch_alone(self) -> None:
+        decision, reason = bash_guard.classify("git push origin feat/x main")
+        self.assertEqual(decision, "deny")
+        self.assertIn("alone", reason)
+        self.assertIn("run it yourself", reason)
+
+    def test_routing_ask_says_where_pushes_go(self) -> None:
+        decision, reason = bash_guard.classify("git config remote.origin.push x")
+        self.assertEqual(decision, "ask")
+        self.assertIn("where git push sends commits", reason)
+
+    def test_work_branch_prefixes_are_feat_and_fix(self) -> None:
+        self.assertEqual(bash_guard.WORK_PREFIXES, ("feat", "fix"))
 
     def test_search_deny_says_how_to_search_for_the_name(self) -> None:
         self.assertIn("\\.env", bash_guard.classify("grep -rn .env docs")[1])

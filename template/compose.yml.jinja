@@ -1,0 +1,102 @@
+# managed by project-template: change it upstream
+# Local only{% if database == 'postgres' %}: every password here is a local placeholder, see db/README.md{% endif %}. `make up` runs the app images of the full profile.
+{%- set apps = [] %}
+{%- for t in ['api', 'worker', 'web'] if t in components %}{% set _ = apps.append(t) %}{% endfor %}
+name: {{ project_slug }}
+
+# make build passes the same values, so the release an image reports matches its labels.
+x-release: &release
+  APP_VERSION: ${APP_VERSION:-0.0.0}
+  GIT_SHA: ${GIT_SHA:-unknown}
+{%- if database == 'postgres' %}
+
+# The app containers reach Postgres by its service name, not localhost.
+x-database-env: &database-env
+  DATABASE_URL: postgres://app:change-me@postgres:5432/{{ project_slug }}?sslmode=disable
+  MIGRATOR_DATABASE_URL: postgres://migrator:change-me@postgres:5432/{{ project_slug }}?sslmode=disable
+{%- endif %}
+
+x-app: &app
+  profiles: [full]
+  env_file:
+    - path: .env.example
+    - path: .env
+      required: false
+
+services:
+{%- if database == 'postgres' %}
+  postgres:
+    image: postgres:18.6@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6
+    command: ["postgres", "-c", "cluster_name={{ project_slug }}-local"]
+    environment:
+      POSTGRES_PASSWORD: change-me
+      MIGRATOR_PASSWORD: change-me
+      APP_PASSWORD: change-me
+      DB_NAMES: "{{ project_slug }} {{ project_slug }}_test"
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP, not the socket: the init-time server listens on the socket only
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrator:
+    <<: *app
+    image: {{ project_slug }}-migrator:local
+    build:
+      context: .
+      target: migrator
+      args: *release
+    environment:
+      <<: [*release, *database-env]
+    depends_on:
+      postgres:
+        condition: service_healthy
+{%- endif %}
+{%- for t in apps %}
+{% if database == 'postgres' or not loop.first %}
+{% endif %}  {{ t }}:
+    <<: *app
+    image: {{ project_slug }}-{{ t }}:local
+    build:
+      context: .
+      target: {{ t }}
+{%- if t == 'web' and 'api' in components %}
+      args:
+        <<: *release
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
+{%- else %}
+      args: *release
+{%- endif %}
+    environment:
+{%- if t == 'web' or database != 'postgres' %}
+      <<: *release
+{%- else %}
+      <<: [*release, *database-env]
+{%- endif %}
+{%- if t == 'api' %}
+      API_PORT: "3000"
+      # The container's port is published, so the api listens beyond its own loopback.
+      LISTEN_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
+{%- elif t == 'web' %}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3001}:3000"
+{%- endif %}
+{%- if t != 'web' and database == 'postgres' %}
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+{%- endif %}
+{%- endfor %}
+{%- if database == 'postgres' %}
+
+volumes:
+  postgres-data:
+{%- endif %}

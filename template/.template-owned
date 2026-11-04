@@ -11,6 +11,8 @@ apps/api/src/plugins/**
 apps/api/src/health/**
 apps/api/src/testing/**
 apps/api/src/pagination.ts
+apps/api/src/listen-host.ts
+apps/api/src/listen-host.test.ts
 apps/api/src/openapi-document.ts
 apps/api/src/auth/policy.ts
 apps/api/src/auth/permit.ts
@@ -22,6 +24,11 @@ apps/web/scripts/**
 e2e/fixtures.ts
 Makefile
 make/**
+Dockerfile
+.dockerignore
+renovate.json
+apps/worker/src/healthcheck.ts
+apps/web/src/app/health/**
 db/init/**
 compose.yml
 .husky/**
@@ -30,6 +37,7 @@ commitlint.config.mjs
 .gitleaks.toml
 docs/CODING-STANDARD.md
 docs/REVIEW-CHECKLIST.md
+docs/security.md
 docs/adr/0000-template.md
 CONTRIBUTING.md
 .github/pull_request_template.md
@@ -54,6 +62,8 @@ CONTRIBUTING.md
 .claude/skills/handoff/**
 .claude/hooks/readonly_bash.py
 .claude/hooks/test_readonly_bash.py
+.claude/hooks/secret_notice.py
+.claude/hooks/test_secret_notice.py
 .claude/agents/**
 .claude/skills/kickoff/**
 .claude/skills/verify/**

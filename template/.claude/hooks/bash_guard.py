@@ -55,6 +55,31 @@ SECRET = (
 READER = r"(?:cat|less|more|head|tail|bat|batcat|nl|tac|xxd|od|strings|base64|jq|sort|uniq|cp|source|\.)\s"
 # Any secret name after a search tool counts, even where it could be the pattern: -e, -f and "" make that unknowable.
 SEARCHER = r"(?:grep|egrep|fgrep|rg|awk|sed)\s"
+# A push of just one of these branches to origin runs without a question; settings.json allows the same prefixes.
+WORK_PREFIXES = ("feat", "fix")
+WORK_PUSH = (
+    r"(?:\s+(?:-u|--set-upstream))?\s+origin\s+(?:"
+    + "|".join(WORK_PREFIXES)
+    + r")/[\w.-]+(?:/[\w.-]+)*(?=\s*(?:$|[;&|)\n]))"
+)
+# What a settings allow rule (`git push [-u] origin feat/*`) accepts; if it is not a clean WORK_PUSH it must not run on that allow.
+WORK_PUSH_RIDER = (
+    r"push" + WORD_END + r"(?!" + WORK_PUSH + r")(?:\s+(?:-u|--set-upstream))?\s+origin\s+(?:" + "|".join(WORK_PREFIXES) + r")/"
+)
+# expose() turns a substitution into a separator, so WORK_PUSH alone would let feat/x$(echo :main) through.
+PUSH_SUBSTITUTION = START + GIT + r"push" + WORD_END + SEG + r"\$ ;"
+PUSH_BRACE = START + GIT + r"push" + WORD_END + SEG + r"\$\{"
+PUSH_VARIABLE = START + GIT + r"push" + WORD_END + SEG + r"\$"
+PUSH_SUBSTITUTION_DENY = "a push whose arguments hold $(...), backticks or ${...} can reach any branch; run it yourself."
+PUSH_VARIABLE_ASK = "a push whose arguments hold a variable can reach any branch; confirm it."
+# Push routing (remote URLs, push refspecs, insteadOf) decides where an allowed work-branch push really lands.
+ROUTING_KEY = r"(?i:(?<![\w-])(?:remote|url)\.)"
+# A read is a --get/--list option or a get/list subcommand; after a bare -- those words are values, so it counts as a write.
+CONFIG_READ = (
+    r"(?!" + SEG + r"\s--(?:\s|$))"
+    r"(?:" + SEG + r"\s(?:--get(?:-all|-regexp|-urlmatch)?|-l|--list)(?![\w-])|(?:\s+-\S+)*\s+(?:get|list)(?![\w-]))"
+)
+ROUTING_ASK = "this changes where git push sends commits (remote URL, push refspec or insteadOf); confirm it."
 RM_TARGET = r"(?:/\*?|~/?\*?|\.{1,2}/?\*?|\*|\$\{?HOME\}?/?\*?)"
 
 RULES: list[tuple[str, str, str]] = [
@@ -62,6 +87,11 @@ RULES: list[tuple[str, str, str]] = [
         "deny",
         GIT + r"push" + WORD_END + SEG + r"\s(?:--force\b|-\w*f\w*\b|\+\S)",
         "force-push rewrites shared history; push normally or open a PR.",
+    ),
+    (
+        "deny",
+        GIT + WORK_PUSH_RIDER,
+        "this push starts like a work-branch push, which settings.json allows, but carries more than that branch; push the work branch alone, or run it yourself.",
     ),
     ("deny", GIT + r"reset" + WORD_END + SEG + r"\s--ha\w*", "git reset --hard throws away uncommitted work."),
     (
@@ -95,13 +125,20 @@ RULES: list[tuple[str, str, str]] = [
         SEARCHER + SEG + SECRET,
         "do not search inside secret files (.env, keys, ~/.ssh, ~/.aws); to search for the name itself, escape the dot (\\.env).",
     ),
-    ("ask", GIT + r"push" + WORD_END, "git push publishes commits; confirm the branch first."),
+    (
+        "ask",
+        GIT + r"push" + WORD_END + r"(?!" + WORK_PUSH + r")",
+        "git push publishes commits; only `git push origin feat/<name>` and `fix/<name>` run without a question.",
+    ),
+    ("ask", GIT + r"config" + WORD_END + r"(?!" + CONFIG_READ + r")" + SEG + r"\s" + ROUTING_KEY, ROUTING_ASK),
+    ("ask", r"git\s+" + SEG + r"(?:-c\s+|--config-env[=\s])" + ROUTING_KEY, ROUTING_ASK),
+    ("ask", GIT + r"remote" + WORD_END + r"(?:\s+-\S+)*\s+(?:set-url|add|rename)" + WORD_END, ROUTING_ASK),
     ("ask", GIT + r"tag\s+(?!(?:-l|--list|-n\d*|--contains|--points-at|--merged|--no-merged|--sort)(?![\w-]))\S", "git tag creates or deletes a release tag."),
     ("ask", r"gh\s+pr\s+merge\b", "merging a PR changes a shared branch."),
     ("ask", r"gh\s+release\s+(?:create|delete|edit|upload)\b", "gh release changes a published release."),
     ("ask", r"gh\s+workflow\s+run\b", "gh workflow run can start a deploy."),
     ("ask", r"gh\s+repo\s+(?:create|delete|edit|rename|archive)\b", "gh repo changes a repository."),
-    ("ask", r"make\s+" + _ARGS + r"(?:promote|release|rollback)" + WORD_END, "this make target deploys or releases."),
+    ("ask", r"make\s+" + _ARGS + r"(?:deploy-staging|deploy-production|promote|release|rollback)" + WORD_END, "this make target deploys or releases."),
     ("ask", r"(?:ssh|scp)\s", "ssh and scp reach another machine."),
 ]
 
@@ -303,10 +340,15 @@ def classify(command: str, rules: list[tuple[str, str, str]] = RULES + LOCAL_RUL
     expanded = expanded_args(command)
     if any(glob_targets_secret(unescape(w)) for w in expanded):
         return "deny", WILDCARD_SECRET
+    masked = expose(command, mask=True)
     for wanted in ("deny", "ask"):
         for decision, pattern, reason in rules:
             if decision == wanted and re.search(START + pattern, code):
                 return decision, reason
+        if wanted == "deny" and (re.search(PUSH_SUBSTITUTION, masked) or re.search(PUSH_BRACE, code)):
+            return "deny", PUSH_SUBSTITUTION_DENY
+    if re.search(PUSH_VARIABLE, masked):
+        return "ask", PUSH_VARIABLE_ASK
     if expanded:
         return "ask", WILDCARD_ASK
     return "allow", ""

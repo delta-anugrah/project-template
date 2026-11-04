@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { runWithContext, systemClock } from "@{{ project_slug }}/core";
+import { ConfigError, loadProxyHops, runWithContext, systemClock } from "@{{ project_slug }}/core";
 import { frontendLogger, requestIdFrom } from "../../platform/frontend-log";
 import { createRateLimiter } from "../../platform/rate-limit";
 import {
@@ -23,6 +23,24 @@ const globalLimiter = createRateLimiter({
   clock: systemClock,
 });
 
+let proxyHops: number | undefined;
+
+/** Read on the first report, so `next build` never needs the runtime env; a bad value counts as no proxy, so the report is still logged. */
+function trustedProxyHops(): number {
+  if (proxyHops !== undefined) return proxyHops;
+  try {
+    proxyHops = loadProxyHops();
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    proxyHops = 0;
+    frontendLogger().warn(
+      { keys: error.keys },
+      "invalid proxy env key, the client key ignores X-Forwarded-For",
+    );
+  }
+  return proxyHops;
+}
+
 /** Browser error reports (sendBeacon) land here; they are logged as source=frontend. */
 export function POST(request: Request): Promise<Response> {
   const requestId = requestIdFrom(request.headers.get("x-request-id"));
@@ -32,6 +50,7 @@ export function POST(request: Request): Promise<Response> {
       mapsDir: join(process.cwd(), SOURCE_MAPS_DIR),
       limiter,
       globalLimiter,
+      proxyHops: trustedProxyHops(),
     }),
   );
 }

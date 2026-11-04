@@ -22,7 +22,7 @@ Locally, `compose.yml` creates both roles with the placeholder password `change-
 
 ## Job queue
 
-The queue is [pg-boss](https://github.com/timgit/pg-boss). Its tables live in the `pgboss` schema, which dbmate never sees: `make db-check`, `db/schema.sql` and `make db-types` leave it out. `scripts/boss-migrate.mjs` installs it. `make db-migrate`, `make db-reset`, `make test-integration` and `make coverage` run the script right after dbmate, as `migrator`, and it gives `app` row access only (`SELECT`, `INSERT`, `UPDATE`, `DELETE`). The worker starts pg-boss with `migrate: false`, so the app role never creates or changes a table there. A pg-boss upgrade is a new `pg-boss` version in `package.json` followed by `make db-migrate`. The role is named `app`, as in the base migration; rename it in `scripts/boss-migrate.mjs` if yours differs.
+The queue is [pg-boss](https://github.com/timgit/pg-boss). Its tables live in the `pgboss` schema, which dbmate never sees: `make db-check`, `db/schema.sql` and `make db-types` leave it out. `scripts/boss-migrate.mjs` installs it. `make db-migrate`, `make db-reset`, `make test-integration` and `make coverage` run the script right after dbmate, as `migrator` (the `migrator` image does the same: dbmate, then `scripts/boss-migrate.mjs`), and it gives `app` row access only (`SELECT`, `INSERT`, `UPDATE`, `DELETE`). The worker starts pg-boss with `migrate: false`, so the app role never creates or changes a table there. A pg-boss upgrade is a new `pg-boss` version in `package.json` followed by `make db-migrate`. The role is named `app`, as in the base migration; rename it in `scripts/boss-migrate.mjs` if yours differs.
 {%- endif %}
 
 ## Make targets

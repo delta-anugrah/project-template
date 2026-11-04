@@ -31,7 +31,8 @@ jobs:
 
   integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # full built its images and ran make ci in 26 min on a slow local host; 60 leaves about 2x
+    timeout-minutes: 60
     permissions:
       contents: read
     strategy:

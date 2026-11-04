@@ -6,6 +6,8 @@ _skip_if_exists:
   - docs/TODO.md
   - docs/PROGRESS.md
   - project.mk
+  - osv-scanner.toml
+  - .grype.yaml
   - .claude/hooks/guard_local.py
   - packages/core/src/db/schema.gen.ts
   - packages/core/src/config/project-schema.ts
@@ -149,4 +151,11 @@ node_version:
 pnpm_version:
   type: str
   default: "12.15.0"
+  when: false
+
+image_targets:
+  type: yaml
+  default: >-
+    {{ (['api', 'web', 'worker'] | select('in', components) | list
+    + (['migrator'] if database == 'postgres' else [])) | tojson }}
   when: false

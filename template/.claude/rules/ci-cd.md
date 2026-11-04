@@ -4,6 +4,10 @@ paths:
   - "deploy/**"
   - "Makefile"
   - "Dockerfile*"
+  - ".dockerignore"
+  - "make/**"
+  - "compose.yml"
+  - "renovate.json"
 ---
 
 <!-- managed by project-template: change it upstream -->

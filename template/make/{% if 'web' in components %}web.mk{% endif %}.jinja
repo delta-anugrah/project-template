@@ -2,7 +2,7 @@
 
 .PHONY: web-dev web-build e2e
 
-# The one source of the web app's dev port; next dev and next start read PORT.
+# The one source of the web app's dev port; next dev reads PORT.
 WEB_PORT ?= 3001
 # e2e runs its own servers on other ports, so a running make dev never gets in the way.
 E2E_WEB_PORT ?= 3101

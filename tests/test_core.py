@@ -8,8 +8,15 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 DB_KEYS = {"DATABASE_URL", "MIGRATOR_DATABASE_URL"}
-API_KEYS = {"API_PORT", "API_CORS_ORIGINS", "API_BODY_LIMIT_BYTES", "AUTH_DEV_SESSIONS"}
+API_KEYS = {
+    "API_PORT",
+    "API_CORS_ORIGINS",
+    "API_BODY_LIMIT_BYTES",
+    "AUTH_DEV_SESSIONS",
+    "LISTEN_HOST",
+}
 WEB_API_KEYS = {"NEXT_PUBLIC_API_URL"}
+PROXY_KEYS = {"TRUST_PROXY"}
 BASE_KEYS = {"APP_ENV", "APP_VERSION", "GIT_SHA", "LOG_LEVEL"}
 
 
@@ -111,13 +118,34 @@ def test_integration_project_is_separate_from_unit_tests(render):
 @pytest.mark.parametrize(
     ("answers_set", "expected"),
     [
-        ("full", BASE_KEYS | DB_KEYS | API_KEYS | WEB_API_KEYS),
-        ("api-only", BASE_KEYS | DB_KEYS | API_KEYS),
-        ("web-only", BASE_KEYS),
+        ("full", BASE_KEYS | DB_KEYS | API_KEYS | WEB_API_KEYS | PROXY_KEYS),
+        ("api-only", BASE_KEYS | DB_KEYS | API_KEYS | PROXY_KEYS),
+        ("web-only", BASE_KEYS | PROXY_KEYS),
     ],
 )
 def test_env_example_keys_follow_answers(render, answers_set, expected):
     assert env_example_keys(render(answers_set=answers_set)) == expected
+
+
+@pytest.mark.parametrize(
+    ("answers_set", "present"),
+    [("full", True), ("api-only", True), ("web-only", True), ("worker-only", False)],
+)
+def test_trust_proxy_in_env_example_with_api_or_web(render, answers_set, present):
+    project = render(answers_set=answers_set)
+    assert ("TRUST_PROXY" in env_example_keys(project)) is present
+    schema = (project / "packages/core/src/config/schema.ts").read_text()
+    assert ("...proxySchema.shape" in schema) is present
+
+
+@pytest.mark.parametrize("answers_set", ["full", "web-only"])
+def test_trust_proxy_docs_warn_about_spoofing(render, answers_set):
+    project = render(answers_set=answers_set)
+    env = (project / ".env.example").read_text()
+    assert "or clients can spoof X-Forwarded-For" in env
+    api_md = project / "docs/api.md"
+    if answers_set == "full":
+        assert "otherwise clients can spoof `X-Forwarded-For`" in api_md.read_text()
 
 
 def test_env_example_secrets_are_placeholders(render):

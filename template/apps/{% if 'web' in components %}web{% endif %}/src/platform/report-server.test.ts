@@ -23,8 +23,8 @@ function post(body: string, headers: Record<string, string> = {}): Request {
   return new Request("http://web.test/client-errors", { method: "POST", body, headers });
 }
 
-const run = (request: Request, limiter = open, globalLimiter = open) =>
-  handleClientError(request, { logger, mapsDir, limiter, globalLimiter });
+const run = (request: Request, limiter = open, globalLimiter = open, proxyHops = 1) =>
+  handleClientError(request, { logger, mapsDir, limiter, globalLimiter, proxyHops });
 
 beforeEach(() => {
   logged = [];
@@ -136,12 +136,24 @@ describe("handleClientError", () => {
     ]);
   });
 
-  it("limits a client by the rightmost forwarded address", async () => {
+  it("limits a client by the address the nearest trusted proxy appended", async () => {
     const seen: string[] = [];
     const recording: Limiter = { allow: (key: string) => (seen.push(key), true) };
-    await run(post("{}", { "x-forwarded-for": "6.6.6.6, 10.0.0.1, 192.0.2.7" }), recording);
+    const chain = post("{}", { "x-forwarded-for": "6.6.6.6, 10.0.0.1, 192.0.2.7" });
+    await run(chain.clone(), recording);
+    await run(chain.clone(), recording, open, 2);
     await run(post("{}"), recording);
-    expect(seen).toEqual(["192.0.2.7", "unknown"]);
+    expect(seen).toEqual(["192.0.2.7", "10.0.0.1", "unknown"]);
+  });
+
+  it("forged forwarded-for does not pick the bucket", async () => {
+    const seen: string[] = [];
+    const recording: Limiter = { allow: (key: string) => (seen.push(key), true) };
+    const forged = { "x-forwarded-for": "1.2.3.4, 5.6.7.8" };
+    await run(post("{}", forged), recording, open, 0);
+    await run(post("{}", { "x-forwarded-for": "9.9.9.9" }), recording, open, 0);
+    await run(post("{}", forged), recording, open, 1);
+    expect(seen).toEqual(["unknown", "unknown", "5.6.7.8"]);
   });
 
   it("maps a minified frame before logging", async () => {

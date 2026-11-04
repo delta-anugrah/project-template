@@ -12,7 +12,7 @@ A Copier template for new projects (Node/TS monorepo preset). Spec: `docs/superp
 ## 3. Commands
 
 - `make test`: render tests (fast, no Docker).
-- `make test-integration`: render a project and run its install and checks inside it (needs the Node and pnpm versions pinned in `copier.yml`). Optional `ANSWERS=<set>`; `ANSWERS=other` runs the integration tests no answer set selects (template CI runs each set plus `other`).
+- `make test-integration`: render a project and run its install and checks inside it (needs the Node and pnpm versions pinned in `copier.yml`, plus Docker for the image builds, which take several minutes per set). Optional `ANSWERS=<set>`; `ANSWERS=other` runs the integration tests no answer set selects (template CI runs each set plus `other`).
 - `make render ANSWERS=full`: render one answer set into `.render/full/`.
 - Template e2e (Playwright in rendered `web-only` and `full`) runs only in template CI (`.github/workflows/template-ci.yml`, job `e2e`); there is no root target.
 - `make lint`: ruff check and format check on `tests`.
@@ -78,7 +78,7 @@ Rules for the report:
 
 - Spec: `docs/superpowers/specs/2026-10-26-project-template-design.md`
 - Roadmap: `docs/superpowers/plans/2026-10-26-roadmap.md`
-- Plans: `docs/superpowers/plans/` (plan 3, core, API, database: `docs/superpowers/plans/2026-10-27-plan-3-core-api-db.md`)
+- Plans: `docs/superpowers/plans/` (plan 3, core, API, database: `docs/superpowers/plans/2026-10-27-plan-3-core-api-db.md`; plan 5, Docker and supply chain: `docs/superpowers/plans/2026-11-02-plan-5-docker-supply-chain.md`)
 - Skills: `.claude/skills/` (`regen-api-docs` rebuilds the template's committed OpenAPI file, Postman collection and generated API types)
 - Open work: `docs/TODO.md`
 - History: `docs/PROGRESS.md` (newest first; entry format in spec section 14)

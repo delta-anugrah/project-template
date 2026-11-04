@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
@@ -8,6 +9,9 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Maps let the frontend reporter resolve browser stack traces.
   productionBrowserSourceMaps: true,
+  // The Docker image runs the standalone server; tracing from the repo root keeps packages/core in it.
+  output: "standalone",
+  outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
 };
 
 export default withNextIntl(nextConfig);

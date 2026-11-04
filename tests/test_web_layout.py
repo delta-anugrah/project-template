@@ -747,6 +747,8 @@ def test_web_port_has_one_source(render, answers_set):
         if path.is_file()
         and path.suffix != ".md"
         and not path.name.endswith(".test.ts")
+        # compose reads WEB_PORT from the environment and needs its own fallback; test_docker_layout pins it.
+        and path.name != "compose.yml"
         and "3001" in path.read_text(errors="ignore")
     ]
     assert found == ["make/web.mk"], found

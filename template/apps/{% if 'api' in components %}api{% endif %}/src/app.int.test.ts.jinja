@@ -16,6 +16,7 @@ import {
   PostgresIntrospector,
   PostgresQueryCompiler,
 } from "kysely";
+import type { FastifyInstance } from "fastify";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 
@@ -204,6 +205,32 @@ describe("api", () => {
       expect((await limited.inject({ method: "GET", url: "/health" })).statusCode).toBe(200);
     } finally {
       await limited.close();
+    }
+  });
+
+  it("forged forwarded-for does not pick the bucket", async () => {
+    const send = (app: FastifyInstance, forwarded: string) =>
+      app.inject({
+        method: "GET",
+        url: "/no-such-route",
+        headers: { "x-forwarded-for": forwarded },
+      });
+    const spend = async (app: FastifyInstance, forwarded: (i: number) => string) => {
+      for (let i = 0; i < 300; i += 1) await send(app, forwarded(i));
+    };
+    const build = (TRUST_PROXY: number) =>
+      buildApp({ config: { ...config, TRUST_PROXY }, logger, db, clock: systemClock, sessions });
+    const direct = await build(0);
+    const proxied = await build(1);
+    try {
+      await spend(direct, (i) => `1.2.3.4, 10.0.${i % 250}.1`);
+      expect((await send(direct, "1.2.3.4, 10.9.9.9")).statusCode).toBe(429);
+      await spend(proxied, (i) => `10.0.${i % 250}.1, 5.6.7.8`);
+      expect((await send(proxied, "10.9.9.9, 5.6.7.8")).statusCode).toBe(429);
+      expect((await send(proxied, "10.9.9.9, 5.6.7.9")).statusCode).toBe(404);
+    } finally {
+      await direct.close();
+      await proxied.close();
     }
   });
 

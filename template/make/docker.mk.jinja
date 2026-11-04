@@ -1,0 +1,42 @@
+# managed by project-template: change it upstream
+
+.PHONY: build up down smoke scan
+
+# One image per target in the Dockerfile; _image.yml and later make files (up, smoke, scan) read the same copier list.
+IMAGE_TARGETS = {{ image_targets | join(' ') }}
+IMAGE_PREFIX = {{ project_slug }}
+APP_VERSION ?= 0.0.0
+GIT_SHA ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+DOCKER_BUILD_ARGS = --build-arg APP_VERSION=$(APP_VERSION) --build-arg GIT_SHA=$(GIT_SHA)
+{%- if 'web' in components and 'api' in components %}
+DOCKER_BUILD_ARGS += --build-arg NEXT_PUBLIC_API_URL=$(NEXT_PUBLIC_API_URL)
+{%- endif %}
+# compose.yml reads these, so the containers report the release the images were built with.
+COMPOSE_ENV = APP_VERSION=$(APP_VERSION) GIT_SHA=$(GIT_SHA){% if 'web' in components %} WEB_PORT=$(WEB_PORT){% endif %}
+# The api and web listen on 3000 inside their containers; smoke asks /health from inside.
+SMOKE_HEALTH_URL = http://127.0.0.1:3000/health
+SMOKE_ARGS_api = --health-url $(SMOKE_HEALTH_URL)
+SMOKE_ARGS_web = --health-url $(SMOKE_HEALTH_URL)
+
+define newline
+
+
+endef
+
+build: ## Build every app image as <slug>-<target>:local (needs Docker); APP_VERSION and GIT_SHA label it
+	$(foreach t,$(IMAGE_TARGETS),docker build --target $(t) --tag $(IMAGE_PREFIX)-$(t):local $(DOCKER_BUILD_ARGS) .$(newline))
+
+up: build ## Build the images, then run the whole stack in Docker (compose profile full) and wait until it is healthy
+	$(COMPOSE_ENV) docker compose --profile full up --detach --wait
+
+down: ## Stop the stack make up started (keeps the database volume)
+	docker compose --profile full down
+
+# Every image is checked even after a failure; the containers smoke started stop at the end, the volumes stay.
+smoke: ## Check every image make build tagged: non-root, no package manager, healthy within 60 s, right release
+	status=0; $(foreach t,$(IMAGE_TARGETS),$(COMPOSE_ENV) node scripts/smoke-image.mjs $(IMAGE_PREFIX)-$(t):local --service $(t) --app-version $(APP_VERSION) --git-sha $(GIT_SHA) $(SMOKE_ARGS_$(t)) || status=1; ) \
+	docker compose --profile full stop; exit $$status
+
+# Every image is scanned even after a failure, so one run lists them all.
+scan: ## Scan every image make build tagged with Grype: fixable high or critical findings fail (needs Docker and network)
+	status=0; $(foreach t,$(IMAGE_TARGETS),$(MAKE) --no-print-directory scan-image IMAGE=$(IMAGE_PREFIX)-$(t):local || status=1; ) exit $$status
