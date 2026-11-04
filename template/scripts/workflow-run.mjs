@@ -7,9 +7,7 @@ const LOOKUP_ATTEMPTS = 10;
 const LOOKUP_DELAY_MS = 3000;
 const LOOKUP_LIMIT = "20";
 
-/** @typedef {{ code: number; stdout: string; stderr?: string }} Result */
-
-/** @typedef {(args: string[]) => Result | Promise<Result>} Run */
+/** @typedef {import("./cli-tools.mjs").AsyncRun} Run */
 
 /** @typedef {{ databaseId: number; displayTitle: string }} RunSummary */
 

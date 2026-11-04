@@ -1,12 +1,19 @@
 // managed by project-template: change it upstream
 import { parseArgs } from "node:util";
-import { FAILED_EXIT, jsonLines, mustOutput, repoSlug, runCli, runGh } from "./cli-tools.mjs";
+import {
+  FAILED_EXIT,
+  FULL_SHA,
+  jsonLines,
+  mustOutput,
+  repoSlug,
+  runCli,
+  runGh,
+} from "./cli-tools.mjs";
 
 /** The ci.yml job `verify` calling the _verify.yml job `verify`: GitHub names the check run `<caller job> / <called job>`. */
 export const CI_CHECK = "verify / verify";
 
 const CI_APP = "github-actions";
-const FULL_SHA = /^[0-9a-f]{40}$/;
 const STILL_RUNNING = "9999-12-31T23:59:59Z";
 
 /** @typedef {{ name: string; status: string; conclusion: string | null; completed_at: string | null; app: { slug: string } | null }} CheckRun */

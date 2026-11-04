@@ -1,6 +1,6 @@
 // managed by project-template: change it upstream
 import { parseArgs } from "node:util";
-import { FAILED_EXIT, mustOutput, runCli, runGit } from "./cli-tools.mjs";
+import { commitsIn, FAILED_EXIT, isAncestor, mustOutput, runCli, runGit } from "./cli-tools.mjs";
 import { compareVersions, nextVersion, normalizeVersion } from "./next-version.mjs";
 
 export const SERVER_DEPLOY_NOT_ACTIVE =
@@ -10,17 +10,13 @@ export const BLOCKED_BY_HOTFIX =
 export const UNREVIEWED =
   "Unreviewed release: required_approvals is 0, so no commit in it needed an approval.";
 
-const FIELD_SEPARATOR = "\u001f";
-const RECORD_SEPARATOR = "\u001e";
-const LOG_FORMAT = "--format=%s%x1f%b%x1e";
 const MAIN_REF = "origin/main";
 const STAGING_REF = "origin/staging";
 const STAGING_MISSING = `${STAGING_REF} does not exist: run make deploy-staging first`;
-const NOT_ANCESTOR = 1;
 
 /** @typedef {"normal" | "hotfix" | "blocked"} Mode */
 
-/** @typedef {(args: string[]) => { code: number; stdout: string; stderr?: string }} Git */
+/** @typedef {import("./cli-tools.mjs").Run} Run */
 
 /** @typedef {{ mode: "normal" | "hotfix"; branch: "staging" | "main"; target: string; from: string | null; suggested: string; version?: string }} Plan */
 
@@ -45,7 +41,7 @@ export function versionProblems(version, { latest, releaseExists, tagTarget, tar
   return problems;
 }
 
-/** @param {Git} git @param {string} ref @returns {string | null} the commit sha, or null when the ref does not exist */
+/** @param {Run} git @param {string} ref @returns {string | null} the commit sha, or null when the ref does not exist */
 function revParse(git, ref) {
   const { code, stdout } = git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
   return code === 0 ? stdout.trim() : null;
@@ -54,7 +50,7 @@ function revParse(git, ref) {
 /** @param {string} text @returns {string[]} the non-empty lines */
 const linesOf = (text) => text.split("\n").filter((line) => line.trim() !== "");
 
-/** @param {Git} git @param {string} target @param {string | null} skip a tag to leave out @returns {string | null} the newest release tag that target contains */
+/** @param {Run} git @param {string} target @param {string | null} skip a tag to leave out @returns {string | null} the newest release tag that target contains */
 function latestTag(git, target, skip) {
   const stdout = mustOutput("git", git, ["tag", "--merged", target, "--list", "v*"]);
   const [newest = null] = linesOf(stdout)
@@ -63,44 +59,33 @@ function latestTag(git, target, skip) {
   return newest;
 }
 
-/** @param {Git} git @param {string | null} from @param {string} target @returns {{ subject: string; body: string }[]} the non-merge commits in from..target */
-function commitsBetween(git, from, target) {
-  const range = from === null ? target : `refs/tags/${from}..${target}`;
-  const stdout = mustOutput("git", git, ["log", "--no-merges", LOG_FORMAT, range]);
-  return stdout
-    .split(RECORD_SEPARATOR)
-    .filter((record) => record.trim() !== "")
-    .map((record) => {
-      const [subject = "", body = ""] = record.replace(/^\n/, "").split(FIELD_SEPARATOR);
-      return { subject, body: body.trim() };
-    });
+/** @param {string | null} from @param {string} target @returns {string} the range of a release: everything after the from tag up to target */
+export const releaseRange = (from, target) =>
+  from === null ? target : `refs/tags/${from}..${target}`;
+
+/** @param {Run} git @param {string | null} main the main HEAD, null when main does not exist @returns {string[]} the v* tags at the main HEAD */
+function tagsAt(git, main) {
+  if (main === null) return [];
+  return linesOf(mustOutput("git", git, ["tag", "--points-at", main, "--list", "v*"]));
 }
 
-/** @param {Git} git @returns {boolean} true when origin/main is contained in origin/staging; any exit but 0 and 1 is a git failure */
-function mainIsAncestor(git) {
-  const args = ["merge-base", "--is-ancestor", MAIN_REF, STAGING_REF];
-  const { code, stderr = "" } = git(args);
-  if (code === 0) return true;
-  if (code === NOT_ANCESTOR) return false;
-  throw new Error(`git ${args.join(" ")} failed with exit ${code}: ${stderr.trim()}`);
-}
+/** @param {Run} git @returns {string[]} the v* tags at the main HEAD; none when main does not exist */
+export const mainHeadTags = (git) => tagsAt(git, revParse(git, MAIN_REF));
 
-/** @param {Git} git @param {string | null} pending a tag at main HEAD that is no obstacle: the version being released, with no GitHub Release yet @returns {{ mode: Mode; branch: "staging" | "main"; target: string | null }} target is null when staging does not exist */
+/** @param {Run} git @param {string | null} pending a tag at main HEAD that is no obstacle: the version being released, with no GitHub Release yet @returns {{ mode: Mode; branch: "staging" | "main"; target: string | null }} target is null when staging does not exist */
 function readMode(git, pending) {
   const main = revParse(git, MAIN_REF);
   const staging = revParse(git, STAGING_REF);
   if (staging === null) return { mode: "normal", branch: "staging", target: null };
-  const ancestor = main === null || mainIsAncestor(git);
-  const tags =
-    main === null ? "" : mustOutput("git", git, ["tag", "--points-at", main, "--list", "v*"]);
-  const [mainHeadTag = null] = linesOf(tags).filter((tag) => tag !== pending);
+  const ancestor = main === null || isAncestor(git, MAIN_REF, STAGING_REF);
+  const [mainHeadTag = null] = tagsAt(git, main).filter((tag) => tag !== pending);
   const mode = releaseMode({ mainIsAncestorOfStaging: ancestor, mainHeadTag });
   return mode === "hotfix"
     ? { mode, branch: "main", target: main }
     : { mode, branch: "staging", target: staging };
 }
 
-/** @param {Git} git @param {string | undefined} latest the caller's latest release tag @param {string} target @param {string | null} wanted the normalized version being released @returns {string | null} the tag the range starts at */
+/** @param {Run} git @param {string | undefined} latest the caller's latest release tag @param {string} target @param {string | null} wanted the normalized version being released @returns {string | null} the tag the range starts at */
 function startTag(git, latest, target, wanted) {
   if (latest !== undefined) return `v${normalizeVersion(latest)}`;
   return latestTag(git, target, wanted === null ? null : `v${wanted}`);
@@ -113,7 +98,7 @@ const pendingTag = (wanted, releaseExists) =>
 /** @param {string} problem @returns {{ plan: null; problems: string[] }} */
 const refused = (problem) => ({ plan: null, problems: [problem] });
 
-/** @param {Git} git @param {string} version what the person typed @param {{ from: string | null; target: string; releaseExists: boolean | undefined }} state @returns {string[]} */
+/** @param {Run} git @param {string} version what the person typed @param {{ from: string | null; target: string; releaseExists: boolean | undefined }} state @returns {string[]} */
 function checkVersion(git, version, { from, target, releaseExists }) {
   const wanted = normalizeVersion(version);
   return versionProblems(version, {
@@ -130,7 +115,7 @@ function latestProblem(latest) {
   return `--latest must be x.y.z or vx.y.z, got: ${latest}`;
 }
 
-/** @param {{ git: Git; version?: string; latest?: string; releaseExists?: boolean }} input releaseExists: a GitHub Release already has the version's tag @returns {{ plan: Plan | null; problems: string[] }} */
+/** @param {{ git: Run; version?: string; latest?: string; releaseExists?: boolean }} input releaseExists: a GitHub Release already has the version's tag @returns {{ plan: Plan | null; problems: string[] }} */
 export function planRelease({ git, version, latest, releaseExists }) {
   const badLatest = latestProblem(latest);
   if (badLatest !== null) return refused(badLatest);
@@ -142,7 +127,7 @@ export function planRelease({ git, version, latest, releaseExists }) {
   if (from !== null && revParse(git, `refs/tags/${from}`) === null) {
     return refused(`tag ${from} does not exist`);
   }
-  const suggested = nextVersion(from, commitsBetween(git, from, target));
+  const suggested = nextVersion(from, commitsIn(git, releaseRange(from, target)));
   const problems =
     version === undefined ? [] : checkVersion(git, version, { from, target, releaseExists });
   if (problems.length > 0) return { plan: null, problems };

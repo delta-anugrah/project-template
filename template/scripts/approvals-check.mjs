@@ -2,21 +2,21 @@
 import { parseArgs } from "node:util";
 import {
   FAILED_EXIT,
+  FIELD_SEPARATOR,
   jsonLines,
   mustOutput,
   repoSlug,
   runCli,
   runGh,
   runGit,
+  shortSha,
 } from "./cli-tools.mjs";
 import { UNREVIEWED } from "./release-plan.mjs";
 
-const SHORT_SHA_LENGTH = 7;
 const MERGE_TARGETS = ["dev", "main"];
 const VERDICT_STATES = ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"];
 const TRUSTED_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"];
 const BOT_SUFFIX = "[bot]";
-const FIELD_SEPARATOR = "\u001f";
 const LOG_FORMAT = "--format=%H%x1f%s";
 const EACH_ITEM = ".[]";
 
@@ -35,8 +35,10 @@ const EACH_ITEM = ".[]";
 /** @param {string} login @returns {boolean} */
 const isBot = (login) => login.toLowerCase().endsWith(BOT_SUFFIX);
 
-/** @param {Pull} pull @returns {number} distinct team reviewers, not the author or a bot, whose latest verdict is an approval of the merged head */
+/** @param {Pull} pull @returns {number} distinct team reviewers, not the author or a bot, whose latest verdict is an approval of the merged head; none without a known head */
 function approvalCount(pull) {
+  const head = /** @type {unknown} */ (pull.headSha);
+  if (typeof head !== "string" || head === "") return 0;
   /** @type {Map<string, Review>} */
   const latest = new Map();
   const verdicts = pull.reviews.filter((review) => VERDICT_STATES.includes(review.state));
@@ -48,7 +50,7 @@ function approvalCount(pull) {
     ([user, review]) =>
       review.state === "APPROVED" &&
       TRUSTED_ASSOCIATIONS.includes(review.association) &&
-      review.commitId === pull.headSha &&
+      review.commitId === head &&
       user !== author &&
       !isBot(user),
   ).length;
@@ -73,7 +75,7 @@ export function judgeApprovals(commits, prs, required) {
   const failures = [];
   for (const { sha, subject } of commits) {
     const reason = refusal(prs[sha] ?? [], required);
-    if (reason !== null) failures.push(`${sha.slice(0, SHORT_SHA_LENGTH)} ${subject}: ${reason}`);
+    if (reason !== null) failures.push(`${shortSha(sha)} ${subject}: ${reason}`);
   }
   return { failures, unreviewed: false };
 }

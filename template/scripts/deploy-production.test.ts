@@ -37,13 +37,13 @@ const normalGit: Answer[] = [
   ["rev-parse --verify --quiet refs/tags/", fail(1)],
   ["merge-base --is-ancestor origin/main origin/staging", ok()],
   ["tag --points-at", ok()],
-  ["log --no-merges --format=%s", ok("feat: add orders\u001f\u001e")],
+  ["log --no-merges --format=%H", ok(`${STAGING}\u001ffeat: add orders\u001f\u001e`)],
   ["log --no-merges --format=%h %s", ok("abc1234 feat: add orders\n")],
 ];
 
 const hotfixGit: Answer[] = [
   ["merge-base --is-ancestor origin/main origin/staging", fail(1)],
-  ["log --no-merges --format=%s", ok("fix: urgent\u001f\u001e")],
+  ["log --no-merges --format=%H", ok(`${MAIN}\u001ffix: urgent\u001f\u001e`)],
 ];
 
 const blockedGit: Answer[] = [
@@ -54,6 +54,7 @@ const blockedGit: Answer[] = [
 const ghAnswers: Answer[] = [
   ["release view --json tagName", ok("v1.0.0\n")],
   ["release view v", notFound],
+  ["release view v1.0.0", ok("v1.0.0\n")],
   ["release view v1.1.0 --json url", ok(`${RELEASE_URL}\n`)],
   ["release view v1.0.1 --json url", ok(`${RELEASE_URL}\n`)],
   ["run list", ok("[]")],
@@ -146,6 +147,31 @@ describe("deployProduction", () => {
     const { gh, lines, deps } = setup([], blockedGit);
     expect(await deployProduction({ version: "1.1.0", interactive: false }, deps)).toBe(1);
     expect(lines).toEqual([BLOCKED_BY_HOTFIX]);
+    expect(dispatches(gh.calls)).toEqual([]);
+  });
+
+  it("suggests the version of an unreleased tag at main HEAD when blocked without V", async () => {
+    const tagged: Answer[] = [["tag --points-at", ok("v1.0.1\n")], ...blockedGit];
+    const { gh, lines, deps } = setup([], tagged);
+    expect(await deployProduction({ interactive: true }, deps)).toBe(1);
+    expect(lines).toEqual([
+      BLOCKED_BY_HOTFIX,
+      "main HEAD carries v1.0.1, which has no GitHub Release yet: to finish that hotfix, run make deploy-production V=1.0.1",
+    ]);
+    expect(dispatches(gh.calls)).toEqual([]);
+  });
+
+  it("suggests nothing more when the tag at main HEAD is already released", async () => {
+    const { lines, deps } = setup([], blockedGit);
+    expect(await deployProduction({ interactive: true }, deps)).toBe(1);
+    expect(lines).toEqual([BLOCKED_BY_HOTFIX]);
+  });
+
+  it("refuses locally when there is nothing to release", async () => {
+    const empty: Answer[] = [["log --no-merges --format=%h %s", ok("")]];
+    const { gh, lines, deps } = setup([], empty);
+    expect(await deployProduction({ version: "1.1.0", interactive: false }, deps)).toBe(1);
+    expect(lines.at(-1)).toBe("nothing to release since v1.0.0");
     expect(dispatches(gh.calls)).toEqual([]);
   });
 

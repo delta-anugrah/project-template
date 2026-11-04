@@ -1,11 +1,17 @@
 // managed by project-template: change it upstream
 import { parseArgs } from "node:util";
-import { FAILED_EXIT, jsonLines, mustOutput, repoSlug, runCli, runGh } from "./cli-tools.mjs";
+import {
+  FAILED_EXIT,
+  FULL_SHA,
+  jsonLines,
+  mustOutput,
+  repoSlug,
+  runCli,
+  runGh,
+} from "./cli-tools.mjs";
 
 /** The workflow whose successful runs record the scanned staging digests. */
 export const PROMOTE_PATH = ".github/workflows/promote.yml";
-
-const FULL_SHA = /^[0-9a-f]{40}$/;
 
 /** @typedef {{ name: string; expired: boolean; workflow_run: { id: number; head_sha: string } }} Artifact */
 

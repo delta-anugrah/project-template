@@ -5,7 +5,7 @@ import { normalizeVersion } from "./next-version.mjs";
 const NOT_FOUND = "release not found";
 const USAGE = "usage: github-release.mjs latest | exists <version>";
 
-/** @typedef {import("./workflow-run.mjs").Run} Run */
+/** @typedef {import("./cli-tools.mjs").AsyncRun} Run */
 
 /** @param {Run} gh @param {string | undefined} tag the release's tag; none reads the latest release @returns {Promise<string | null>} the tag, or null when there is no such release; any other gh failure throws */
 async function releaseTag(gh, tag) {

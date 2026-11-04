@@ -8,7 +8,7 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const TARGET = /^[a-z0-9][a-z0-9-]*$/;
 const USAGE = "usage: retag-images.mjs --version <x.y.z> --digests <digests.json>";
 
-/** @typedef {import("./workflow-run.mjs").Run} Run */
+/** @typedef {import("./cli-tools.mjs").AsyncRun} Run */
 
 /** @param {Record<string, string>} digests target to sha256 digest @param {string} image ghcr.io/<owner>/<repo> @param {string} version x.y.z @returns {string[][]} the docker args that tag each scanned digest v<version>; the source is always the digest, never a tag */
 export function retagCommands(digests, image, version) {

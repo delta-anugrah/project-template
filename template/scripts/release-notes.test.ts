@@ -43,7 +43,6 @@ describe("upgradeNotes", () => {
   it("upgrade notes say None", () => {
     const notes = composeNotes({
       cliff: BODY,
-      version: "0.2.0",
       upgrade: upgradeNotes("A=1\n", "A=2\n", ["README.md"]),
       unreviewed: false,
     });
@@ -55,7 +54,6 @@ describe("composeNotes", () => {
   it("lists env and migration changes under the upgrade notes", () => {
     const notes = composeNotes({
       cliff: BODY,
-      version: "0.2.0",
       upgrade: { envAdded: ["NEW"], envRemoved: ["OLD"], migrations: ["db/migrations/1.sql"] },
       unreviewed: false,
     });
@@ -67,14 +65,12 @@ describe("composeNotes", () => {
   it("unreviewed line comes first", () => {
     const notes = composeNotes({
       cliff: BODY,
-      version: "0.2.0",
       upgrade: NO_UPGRADE,
       unreviewed: true,
     });
     expect(notes.startsWith(`${UNREVIEWED}\n\n## v0.2.0`)).toBe(true);
     const reviewed = composeNotes({
       cliff: BODY,
-      version: "0.2.0",
       upgrade: NO_UPGRADE,
       unreviewed: false,
     });
@@ -82,7 +78,7 @@ describe("composeNotes", () => {
   });
 
   it("empty notes are refused", () => {
-    const empty = { version: "0.2.0", upgrade: NO_UPGRADE, unreviewed: false };
+    const empty = { upgrade: NO_UPGRADE, unreviewed: false };
     expect(() => composeNotes({ ...empty, cliff: "" })).toThrow("release notes are empty");
     expect(() => composeNotes({ ...empty, cliff: "## v0.2.0 - 2026-11-04\n\n" })).toThrow(
       "release notes are empty",
@@ -93,7 +89,6 @@ describe("composeNotes", () => {
     const hostile = '- Handle $(touch pwned) `id` <script>alert(1)</script> \\n & "q" ${HOME} (#3)';
     const notes = composeNotes({
       cliff: `### Fixes\n\n${hostile}\n`,
-      version: "0.2.0",
       upgrade: { envAdded: ["A$(x)"], envRemoved: [], migrations: [] },
       unreviewed: false,
     });

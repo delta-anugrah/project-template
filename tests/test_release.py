@@ -682,11 +682,39 @@ def test_release_notes_defaults_to_the_suggestion_the_latest_tag_and_staging(
 ):
     project = notes_project(render)
     docker = FakeDocker(tmp_path)
+    staging = git_ok(project, "rev-parse", "origin/staging").stdout.strip()
     result = make(project, "release-notes", extra_env=docker.env)
     assert result.returncode == 0, result.stderr
     args = docker.args()
     assert args[args.index("--tag") + 1] == "v1.1.0"
-    assert args[-1] == "v1.0.0..origin/staging"
+    assert args[-1] == f"v1.0.0..{staging}"
+
+
+def test_release_notes_preview_the_hotfix_range(render, tmp_path):
+    project = notes_project(render)
+    git_ok(project, "checkout", "-q", "-b", "hotfix", "v1.0.0")
+    fix = commit(project, "fix(api): reject a bad token (#9)")
+    git_ok(project, "checkout", "-q", "dev")
+    git_ok(project, "update-ref", "refs/remotes/origin/main", fix)
+    docker = FakeDocker(tmp_path)
+    result = make(project, "release-notes", extra_env=docker.env)
+    assert result.returncode == 0, result.stderr
+    args = docker.args()
+    assert args[args.index("--tag") + 1] == "v1.0.1"
+    assert args[-1] == f"v1.0.0..{fix}"
+
+
+def test_release_notes_print_only_the_release_plan_refusal(render, tmp_path):
+    project = git_project(render)
+    commit(project, "feat: first thing")
+    docker = FakeDocker(tmp_path)
+    result = make(project, "release-notes", extra_env=docker.env)
+    assert result.returncode == MAKE_FAILED
+    assert (
+        "origin/staging does not exist: run make deploy-staging first" in result.stderr
+    )
+    assert "SyntaxError" not in result.stderr
+    assert docker.args() == []
 
 
 def test_release_notes_without_a_release_covers_the_full_history(render, tmp_path):
@@ -694,9 +722,10 @@ def test_release_notes_without_a_release_covers_the_full_history(render, tmp_pat
     commit(project, "feat: first thing")
     git_ok(project, "update-ref", "refs/remotes/origin/staging", "HEAD")
     docker = FakeDocker(tmp_path)
+    staging = git_ok(project, "rev-parse", "origin/staging").stdout.strip()
     result = make(project, "release-notes", "V=0.1.0", extra_env=docker.env)
     assert result.returncode == 0, result.stderr
-    assert docker.args()[-1] == "origin/staging"
+    assert docker.args()[-1] == staging
     assert docker.args()[docker.args().index("--tag") + 1] == "v0.1.0"
 
 
@@ -1363,6 +1392,29 @@ def test_retag_images_through_make(render, tmp_path):
         assert (
             "usage: make retag-images V=<x.y.z> DIGESTS=<digests.json>" in result.stderr
         )
+
+
+def test_retag_images_and_the_image_build_name_the_same_image(render, tmp_path):
+    project = render(answers_set="full")
+    flow = yaml.safe_load((project / ".github/workflows/_image.yml").read_text())
+    meta = next(s for s in flow["jobs"]["build"]["steps"] if s.get("id") == "meta")
+    sha = "a" * 40
+    env = {"SHA": sha, "REPOSITORY": "Acme/Shop", "TARGET": "api"}
+    result, found = run_step(meta, project, tmp_path, env)
+    assert result.returncode == 0, result.stderr
+    digest = "sha256:" + "1" * 64
+    docker = FakeDocker(tmp_path, body=json.dumps({"digest": digest}) + "\n")
+    digests = tmp_path / "digests.json"
+    digests.write_text(json.dumps({"api": digest}))
+    retag = make(
+        project,
+        "retag-images",
+        "V=1.2.0",
+        f"DIGESTS={digests}",
+        extra_env={**docker.env, "GH_REPO": "Acme/Shop"},
+    )
+    assert retag.returncode == 0, retag.stderr
+    assert retag.stdout.splitlines() == [f"{found['image']}:v1.2.0"]
 
 
 def test_release_notes_remove_stale_notes_first(render, tmp_path):

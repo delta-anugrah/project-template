@@ -2,15 +2,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
-import { FAILED_EXIT, mustOutput, runCli, runGit } from "./cli-tools.mjs";
+import { commitsIn, FAILED_EXIT, mustOutput, runCli, runGit, shortSha } from "./cli-tools.mjs";
 import { parseCommit } from "./conventional.mjs";
-import { normalizeVersion } from "./next-version.mjs";
 import { UNREVIEWED } from "./release-plan.mjs";
 
-const SHORT_SHA_LENGTH = 7;
-const FIELD_SEPARATOR = "\u001f";
-const LOG_FORMAT = "--format=%H%x1f%s%x1f%b%x1e";
-const RECORD_SEPARATOR = "\u001e";
 const MERGE_SUBJECT = /^Merge /;
 const COMMIT_LINE = /^[-*] \S/m;
 const ENV_ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=/gm;
@@ -19,7 +14,7 @@ const MIGRATIONS_DIR = "db/migrations/";
 const NOTES_FILE = ".release/notes.md";
 const EMPTY_NOTES = "release notes are empty";
 const USAGE =
-  "usage: release-notes.mjs --version <v> --from <ref|empty> --to <ref> --cliff <file> --required <n>";
+  "usage: release-notes.mjs --from <ref|empty> --to <ref> --cliff <file> --required <n>";
 
 /** @typedef {{ envAdded: string[]; envRemoved: string[]; migrations: string[] }} Upgrade */
 
@@ -32,7 +27,7 @@ export function unconventional(commits) {
       ({ subject, body = "" }) =>
         !MERGE_SUBJECT.test(subject) && parseCommit(subject, body) === null,
     )
-    .map(({ sha, subject }) => `${sha.slice(0, SHORT_SHA_LENGTH)} ${subject}`);
+    .map(({ sha, subject }) => `${shortSha(sha)} ${subject}`);
 }
 
 /** @param {string} text @returns {string[]} the names assigned in an env file, in order, without duplicates */
@@ -61,7 +56,7 @@ function upgradeLines({ envAdded, envRemoved, migrations }) {
   return lines.length === 0 ? ["- None."] : lines;
 }
 
-/** @param {{ cliff: string; version: string; upgrade: Upgrade; unreviewed: boolean }} input the git-cliff body and what the range changed @returns {string} the release notes; throws when no commit line is in the body */
+/** @param {{ cliff: string; upgrade: Upgrade; unreviewed: boolean }} input the git-cliff body and what the range changed @returns {string} the release notes; throws when no commit line is in the body */
 export function composeNotes({ cliff, upgrade, unreviewed }) {
   if (!COMMIT_LINE.test(cliff)) throw new Error(EMPTY_NOTES);
   const head = unreviewed ? [UNREVIEWED, ""] : [];
@@ -74,18 +69,6 @@ const rangeOf = (from, to) => (from === null ? to : `${from}..${to}`);
 
 /** @param {string} from empty for the whole history @returns {string | null} */
 const fromOrNull = (from) => (from === "" ? null : from);
-
-/** @param {string} to @param {string | null} from @returns {Commit[]} the non-merge commits in the range */
-function commitsIn(from, to) {
-  const stdout = mustOutput("git", runGit, ["log", "--no-merges", LOG_FORMAT, rangeOf(from, to)]);
-  return stdout
-    .split(RECORD_SEPARATOR)
-    .filter((record) => record.trim() !== "")
-    .map((record) => {
-      const [sha = "", subject = "", body = ""] = record.replace(/^\n/, "").split(FIELD_SEPARATOR);
-      return { sha, subject, body: body.trim() };
-    });
-}
 
 /** @param {string | null} ref null means before the first commit @returns {string} the env file at the ref, empty when it has none */
 function envAt(ref) {
@@ -116,24 +99,21 @@ function requiredCount(text) {
   return required;
 }
 
-/** @param {string[]} args @returns {{ version: string; from: string | null; to: string; cliff: string; required: number }} the checked command line */
+/** @param {string[]} args @returns {{ from: string | null; to: string; cliff: string; required: number }} the checked command line */
 function parseOptions(args) {
   const { values } = parseArgs({
     args,
     options: {
-      version: { type: "string" },
       from: { type: "string" },
       to: { type: "string" },
       cliff: { type: "string" },
       required: { type: "string" },
     },
   });
-  const { version = "", from = "", to = "", cliff = "" } = values;
-  const normal = normalizeVersion(version);
+  const { from = "", to = "", cliff = "" } = values;
   const looksLikeFlag = [from, to, cliff].some((value) => value.startsWith("-"));
-  if (normal === null || to === "" || cliff === "" || looksLikeFlag) throw new Error(USAGE);
+  if (to === "" || cliff === "" || looksLikeFlag) throw new Error(USAGE);
   return {
-    version: normal,
     from: fromOrNull(from),
     to,
     cliff,
@@ -143,8 +123,8 @@ function parseOptions(args) {
 
 /** @param {string[]} args the command line after the script name @returns {number} the exit code */
 function main(args) {
-  const { version, from, to, cliff, required } = parseOptions(args);
-  const bad = unconventional(commitsIn(from, to));
+  const { from, to, cliff, required } = parseOptions(args);
+  const bad = unconventional(commitsIn(runGit, rangeOf(from, to)));
   if (bad.length > 0) {
     process.stderr.write(`not Conventional Commits:\n${bad.map((line) => `  ${line}\n`).join("")}`);
     return FAILED_EXIT;
@@ -152,7 +132,6 @@ function main(args) {
   const upgrade = upgradeNotes(envAt(from), envAt(to), addedMigrations(from, to));
   const notes = composeNotes({
     cliff: readFileSync(cliff, "utf8"),
-    version,
     upgrade,
     unreviewed: required === 0,
   });

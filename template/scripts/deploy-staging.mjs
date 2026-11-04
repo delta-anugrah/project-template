@@ -1,6 +1,14 @@
 // managed by project-template: change it upstream
 import { parseArgs } from "node:util";
-import { FAILED_EXIT, outputOf, runCli, runGit } from "./cli-tools.mjs";
+import {
+  ancestryAnswer,
+  ancestryArgs,
+  FAILED_EXIT,
+  outputOf,
+  runCli,
+  runGit,
+  shortSha,
+} from "./cli-tools.mjs";
 import { SERVER_DEPLOY_NOT_ACTIVE } from "./release-plan.mjs";
 import { fetchOrigin, ghWithLiveWatch, must, runWorkflow } from "./workflow-run.mjs";
 
@@ -13,24 +21,22 @@ const STAGING_REF = "refs/remotes/origin/staging";
 const USAGE = "usage: make deploy-staging [SHA=<commit on dev>]";
 const SHA_INPUT = /^[0-9a-f]{7,40}$/;
 const NOT_FOUND = 1;
-const SHORT_SHA = 7;
 
-/** @typedef {import("./workflow-run.mjs").Run} Run */
+/** @typedef {import("./cli-tools.mjs").AsyncRun} Run */
 
 /** @typedef {{ git: Run; gh: Run; print: (line: string) => void; sleep?: (ms: number) => Promise<void> }} Deps */
 
-/** @param {Run} git @param {string[]} args @returns {Promise<boolean>} true on exit 0, false on exit 1; any other exit throws */
-async function gitYesNo(git, args) {
-  const result = await git(args);
-  if (result.code !== NOT_FOUND) outputOf("git", args, result);
-  return result.code === 0;
+/** @param {Run} git @param {string} ancestor @param {string} descendant @returns {Promise<boolean>} true when descendant contains ancestor; a git failure throws */
+async function contains(git, ancestor, descendant) {
+  const args = ancestryArgs(ancestor, descendant);
+  return ancestryAnswer(args, await git(args));
 }
 
 /** @param {Run} git @param {string | undefined} sha @returns {Promise<string>} the full commit SHA to promote */
 async function resolveTarget(git, sha) {
   const ref = sha ?? DEV_REF;
   const target = (await must("git", git, ["rev-parse", "--verify", `${ref}^{commit}`])).trim();
-  if (!(await gitYesNo(git, ["merge-base", "--is-ancestor", target, DEV_REF]))) {
+  if (!(await contains(git, target, DEV_REF))) {
     throw new Error(`${target} is not on dev: only commits on ${DEV_REF} are promoted`);
   }
   return target;
@@ -41,14 +47,14 @@ async function printCommits(git, target, print) {
   const staging = await git(["rev-parse", "--verify", "--quiet", STAGING_REF]);
   if (staging.code !== 0 && staging.code !== NOT_FOUND) outputOf("git", ["rev-parse"], staging);
   const exists = staging.code === 0;
-  if (exists && !(await gitYesNo(git, ["merge-base", "--is-ancestor", STAGING_REF, target]))) {
+  if (exists && !(await contains(git, STAGING_REF, target))) {
     throw new Error(`staging is not an ancestor of ${target}: staging only moves forward`);
   }
   const range = exists ? `${STAGING_REF}..${target}` : target;
   print(
     exists
-      ? `Commits going to staging (${target.slice(0, SHORT_SHA)}):`
-      : `staging does not exist yet: promote.yml creates it at ${target.slice(0, SHORT_SHA)}. Commits:`,
+      ? `Commits going to staging (${shortSha(target)}):`
+      : `staging does not exist yet: promote.yml creates it at ${shortSha(target)}. Commits:`,
   );
   const log = (await must("git", git, ["log", "--format=%h %s", range])).trim();
   for (const line of log === "" ? ["(none: staging is already there)"] : log.split("\n")) {

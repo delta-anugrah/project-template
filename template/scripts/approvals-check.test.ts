@@ -70,6 +70,16 @@ describe("judgeApprovals", () => {
     expect(judgeApprovals(commits, { [SHA]: [pr(renewed)] }, 1).failures).toEqual([]);
   });
 
+  it("an approval does not count when the head sha and the review commit are both missing", () => {
+    for (const missing of [undefined, ""]) {
+      const reviews = [review("bob", "APPROVED", "2026-11-01T01:00:00Z", { commitId: missing })];
+      const pull = pr(reviews, { headSha: missing });
+      expect(judgeApprovals(commits, { [SHA]: [pull] }, 1).failures).toEqual([
+        "1234567 feat: add orders (#7): PR #7 has 0 of 1 approvals",
+      ]);
+    }
+  });
+
   it("a direct push fails", () => {
     const missing = judgeApprovals(commits, {}, 1);
     expect(missing).toEqual({

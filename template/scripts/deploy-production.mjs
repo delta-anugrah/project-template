@@ -1,10 +1,16 @@
 // managed by project-template: change it upstream
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { FAILED_EXIT, runCli, runGit } from "./cli-tools.mjs";
+import { FAILED_EXIT, runCli, runGit, shortSha } from "./cli-tools.mjs";
 import { latestRelease, releaseExists } from "./github-release.mjs";
 import { normalizeVersion } from "./next-version.mjs";
-import { planRelease, SERVER_DEPLOY_NOT_ACTIVE } from "./release-plan.mjs";
+import {
+  BLOCKED_BY_HOTFIX,
+  mainHeadTags,
+  planRelease,
+  releaseRange,
+  SERVER_DEPLOY_NOT_ACTIVE,
+} from "./release-plan.mjs";
 import { fetchOrigin, ghWithLiveWatch, must, runWorkflow } from "./workflow-run.mjs";
 
 /** release.yml names each run `release <x.y.z>` (its run-name), which is how a dispatched run is found again. */
@@ -12,37 +18,54 @@ export const RUN_TITLE_PREFIX = "release ";
 export const NO_TERMINAL = "usage: make deploy-production V=<x.y.z> (no terminal to ask)";
 
 const WORKFLOW = "release.yml";
-const SHORT_SHA = 7;
 const YES = new Set(["y", "Y"]);
 
-/** @typedef {import("./release-plan.mjs").Git} Git */
+/** @typedef {import("./cli-tools.mjs").Run} Git */
 
 /** @typedef {import("./release-plan.mjs").Plan} Plan */
 
-/** @typedef {import("./workflow-run.mjs").Run} Run */
+/** @typedef {import("./cli-tools.mjs").AsyncRun} Run */
 
 /** @typedef {{ git: Git; gh: Run; ask: (question: string) => Promise<string>; print: (line: string) => void; sleep?: (ms: number) => Promise<void> }} Deps */
 
 /** @param {Plan} plan @returns {string} what the release does to the branches */
 function modeLine({ mode, target }) {
-  const short = target.slice(0, SHORT_SHA);
+  const short = shortSha(target);
   return mode === "normal"
     ? `Mode: normal: main moves to staging at ${short}, whose images passed staging`
     : `Mode: hotfix: main at ${short} is released as it is, after verify and a fresh image build`;
 }
 
-/** @param {Git} git @param {Plan} plan @param {(line: string) => void} print */
+/** @param {Git} git @param {Plan} plan @param {(line: string) => void} print @returns {Promise<boolean>} true when the range holds a commit to release */
 async function printCommits(git, { from, target }, print) {
   print(from === null ? "Commits (no release yet):" : `Commits since ${from}:`);
-  const range = from === null ? target : `refs/tags/${from}..${target}`;
-  const log = (await must("git", git, ["log", "--no-merges", "--format=%h %s", range])).trim();
+  const args = ["log", "--no-merges", "--format=%h %s", releaseRange(from, target)];
+  const log = (await must("git", git, args)).trim();
   for (const line of log === "" ? ["(none)"] : log.split("\n")) print(`  ${line}`);
+  return log !== "";
 }
 
 /** @param {{ plan: Plan | null; problems: string[] }} result @param {(line: string) => void} print @returns {Plan | null} the plan, after printing every problem when there is none */
 function planOrProblems({ plan, problems }, print) {
   for (const problem of problems) print(problem);
   return plan;
+}
+
+/** @param {Git} git @param {Run} gh @returns {Promise<string | null>} the version of a v* tag at main HEAD that has no GitHub Release: a hotfix whose publish did not finish */
+async function unreleasedMainTag(git, gh) {
+  const versions = mainHeadTags(git).flatMap((tag) => normalizeVersion(tag) ?? []);
+  const released = await Promise.all(versions.map((version) => releaseExists(gh, version)));
+  return versions.find((_, index) => released[index] === false) ?? null;
+}
+
+/** @param {string[]} problems why there is no plan @param {Context} context @param {(line: string) => void} print names the V= that finishes an interrupted hotfix, when that is what blocks */
+async function hintPendingHotfix(problems, { git, gh }, print) {
+  if (!problems.includes(BLOCKED_BY_HOTFIX)) return;
+  const pending = await unreleasedMainTag(git, gh);
+  if (pending === null) return;
+  print(
+    `main HEAD carries v${pending}, which has no GitHub Release yet: to finish that hotfix, run make deploy-production V=${pending}`,
+  );
 }
 
 /** @typedef {{ git: Git; gh: Run; latest: string | undefined }} Context */
@@ -58,6 +81,20 @@ async function planFor(wanted, { git, gh, latest }) {
 function firstPlan(version, context) {
   if (version !== undefined) return planFor(version, context);
   return Promise.resolve(planRelease({ git: context.git, latest: context.latest }));
+}
+
+/** @param {string | undefined} version V, when given @param {Context} context @param {(line: string) => void} print @returns {Promise<Plan | null>} the first plan after printing its mode and commits; null after printing why nothing can be released */
+async function firstLook(version, context, print) {
+  const planned = await firstPlan(version, context);
+  const first = planOrProblems(planned, print);
+  if (first === null) {
+    if (version === undefined) await hintPendingHotfix(planned.problems, context, print);
+    return null;
+  }
+  print(modeLine(first));
+  if (await printCommits(context.git, first, print)) return first;
+  print(first.from === null ? "nothing to release" : `nothing to release since ${first.from}`);
+  return null;
 }
 
 /** @param {Plan} first @param {Deps["ask"]} ask @param {Context} context @returns {Promise<{ plan: Plan | null; problems: string[] }>} the plan for the version typed, or the suggestion on Enter */
@@ -89,10 +126,8 @@ export async function deployProduction({ version, interactive }, deps) {
   if (version === undefined && !interactive) throw new Error(NO_TERMINAL);
   await fetchOrigin(git, ["--tags"]);
   const context = { git, gh, latest: (await latestRelease(gh)) ?? undefined };
-  const first = planOrProblems(await firstPlan(version, context), print);
+  const first = await firstLook(version, context, print);
   if (first === null) return FAILED_EXIT;
-  print(modeLine(first));
-  await printCommits(git, first, print);
   const plan =
     version === undefined ? planOrProblems(await askedPlan(first, ask, context), print) : first;
   if (plan?.version === undefined) return FAILED_EXIT;

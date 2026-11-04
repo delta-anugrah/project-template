@@ -1,9 +1,8 @@
 // managed by project-template: change it upstream
 import { parseArgs } from "node:util";
-import { mustOutput, repoSlug, runCli, runGh } from "./cli-tools.mjs";
+import { FULL_SHA, mustOutput, repoSlug, runCli, runGh } from "./cli-tools.mjs";
 
 const BRANCHES = new Set(["staging", "main"]);
-const FULL_SHA = /^[0-9a-f]{40}$/;
 const USAGE = "usage: move-branch.mjs --branch staging|main --sha <40-character commit sha>";
 
 /** @typedef {import("./cli-tools.mjs").Run} Run */
