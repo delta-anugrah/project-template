@@ -17,10 +17,12 @@ const RECORD_SEPARATOR = "\u001e";
 const LOG_FORMAT = "--format=%s%x1f%b%x1e";
 const MAIN_REF = "origin/main";
 const STAGING_REF = "origin/staging";
+const STAGING_MISSING = `${STAGING_REF} does not exist: run make deploy-staging first`;
+const NOT_ANCESTOR = 1;
 
 /** @typedef {"normal" | "hotfix" | "blocked"} Mode */
 
-/** @typedef {(args: string[]) => { code: number; stdout: string }} Git */
+/** @typedef {(args: string[]) => { code: number; stdout: string; stderr?: string }} Git */
 
 /** @typedef {{ mode: "normal" | "hotfix"; branch: "staging" | "main"; target: string; from: string | null; suggested: string; version?: string }} Plan */
 
@@ -51,12 +53,22 @@ function revParse(git, ref) {
   return code === 0 ? stdout.trim() : null;
 }
 
+/** @param {Git} git @param {string[]} args @returns {string} stdout of a git command that must succeed */
+function mustGit(git, args) {
+  const { code, stdout, stderr = "" } = git(args);
+  if (code !== 0) {
+    const detail = stderr.trim() === "" ? "" : `: ${stderr.trim()}`;
+    throw new Error(`git ${args.join(" ")} failed with exit ${code}${detail}`);
+  }
+  return stdout;
+}
+
 /** @param {string} text @returns {string[]} the non-empty lines */
 const linesOf = (text) => text.split("\n").filter((line) => line.trim() !== "");
 
 /** @param {Git} git @param {string} target @param {string | null} skip a tag to leave out @returns {string | null} the newest release tag that target contains */
 function latestTag(git, target, skip) {
-  const { stdout } = git(["tag", "--merged", target, "--list", "v*"]);
+  const stdout = mustGit(git, ["tag", "--merged", target, "--list", "v*"]);
   const [newest = null] = linesOf(stdout)
     .filter((tag) => tag !== skip && normalizeVersion(tag) !== null)
     .sort((a, b) => compareVersions(b, a));
@@ -66,7 +78,7 @@ function latestTag(git, target, skip) {
 /** @param {Git} git @param {string | null} from @param {string} target @returns {{ subject: string; body: string }[]} the non-merge commits in from..target */
 function commitsBetween(git, from, target) {
   const range = from === null ? target : `refs/tags/${from}..${target}`;
-  const { stdout } = git(["log", "--no-merges", LOG_FORMAT, range]);
+  const stdout = mustGit(git, ["log", "--no-merges", LOG_FORMAT, range]);
   return stdout
     .split(RECORD_SEPARATOR)
     .filter((record) => record.trim() !== "")
@@ -76,13 +88,22 @@ function commitsBetween(git, from, target) {
     });
 }
 
-/** @param {Git} git @returns {{ mode: Mode; branch: "staging" | "main"; target: string | null }} */
+/** @param {Git} git @returns {boolean} true when origin/main is contained in origin/staging; any exit but 0 and 1 is a git failure */
+function mainIsAncestor(git) {
+  const args = ["merge-base", "--is-ancestor", MAIN_REF, STAGING_REF];
+  const { code, stderr = "" } = git(args);
+  if (code === 0) return true;
+  if (code === NOT_ANCESTOR) return false;
+  throw new Error(`git ${args.join(" ")} failed with exit ${code}: ${stderr.trim()}`);
+}
+
+/** @param {Git} git @returns {{ mode: Mode; branch: "staging" | "main"; target: string | null }} target is null when staging does not exist */
 function readMode(git) {
   const main = revParse(git, MAIN_REF);
   const staging = revParse(git, STAGING_REF);
-  const ancestor =
-    main === null || git(["merge-base", "--is-ancestor", MAIN_REF, STAGING_REF]).code === 0;
-  const tags = main === null ? "" : git(["tag", "--points-at", main, "--list", "v*"]).stdout;
+  if (staging === null) return { mode: "normal", branch: "staging", target: null };
+  const ancestor = main === null || mainIsAncestor(git);
+  const tags = main === null ? "" : mustGit(git, ["tag", "--points-at", main, "--list", "v*"]);
   const [mainHeadTag = null] = linesOf(tags);
   const mode = releaseMode({ mainIsAncestorOfStaging: ancestor, mainHeadTag });
   return mode === "hotfix"
@@ -92,7 +113,7 @@ function readMode(git) {
 
 /** @param {Git} git @param {string | undefined} latest the caller's latest release tag @param {string} target @param {string | null} wanted the normalized version being released @returns {string | null} the tag the range starts at */
 function startTag(git, latest, target, wanted) {
-  if (latest !== undefined) return `v${normalizeVersion(latest) ?? latest}`;
+  if (latest !== undefined) return `v${normalizeVersion(latest)}`;
   return latestTag(git, target, wanted === null ? null : `v${wanted}`);
 }
 
@@ -110,12 +131,19 @@ function checkVersion(git, version, from, target) {
   });
 }
 
+/** @param {string | undefined} latest @returns {string | null} the refusal for a --latest that is not a version */
+function latestProblem(latest) {
+  if (latest === undefined || normalizeVersion(latest) !== null) return null;
+  return `--latest must be x.y.z or vx.y.z, got: ${latest}`;
+}
+
 /** @param {{ git: Git; version?: string; latest?: string }} input @returns {{ plan: Plan | null; problems: string[] }} */
 export function planRelease({ git, version, latest }) {
+  const badLatest = latestProblem(latest);
+  if (badLatest !== null) return refused(badLatest);
   const { mode, branch, target } = readMode(git);
   if (mode === "blocked") return refused(BLOCKED_BY_HOTFIX);
-  if (target === null)
-    return refused(`${STAGING_REF} does not exist: run make deploy-staging first`);
+  if (target === null) return refused(STAGING_MISSING);
   const wanted = version === undefined ? null : normalizeVersion(version);
   const from = startTag(git, latest, target, wanted);
   if (from !== null && revParse(git, `refs/tags/${from}`) === null) {
@@ -137,8 +165,8 @@ export function planRelease({ git, version, latest }) {
 
 /** @type {Git} */
 function runGit(args) {
-  const { status, stdout } = spawnSync("git", args, { encoding: "utf8" });
-  return { code: status ?? FAILED_EXIT, stdout };
+  const { status, stdout, stderr } = spawnSync("git", args, { encoding: "utf8" });
+  return { code: status ?? FAILED_EXIT, stdout, stderr };
 }
 
 /** @param {string[]} args the command line after the script name @returns {number} the exit code */

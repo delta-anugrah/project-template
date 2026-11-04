@@ -1,6 +1,9 @@
 import json
+import os
 import pathlib
+import shutil
 
+import pytest
 from conftest import git_ok, run
 
 BLOCKED_BY_HOTFIX = (
@@ -132,6 +135,57 @@ def test_release_plan_version_problems(render, tmp_path):
     rerun = plan(project, remote, "--version", "v1.2.0")
     assert rerun.returncode == 0, rerun.stderr
     assert json.loads(rerun.stdout)["from"] == "v1.1.0"
+
+
+def test_release_plan_main_only_no_staging(render, tmp_path):
+    project = render(answers_set="full")
+    remote = Remote(tmp_path)
+    remote.publish()
+    result = plan(project, remote)
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert (
+        "origin/staging does not exist: run make deploy-staging first" in result.stderr
+    )
+
+
+@pytest.mark.parametrize("token", ["--merged", "log", "--points-at", "--is-ancestor"])
+def test_release_plan_fails_on_a_git_error(render, tmp_path, token):
+    project = render(answers_set="full")
+    remote = remote_with_release(tmp_path / "repo")
+    if token == "--is-ancestor":
+        git_ok(remote.work, "checkout", "main")
+        commit(remote.work, "fix: on main only")
+    remote.publish()
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    real_git = shutil.which("git")
+    (shim / "git").write_text(
+        "#!/bin/sh\n"
+        'for arg in "$@"; do\n'
+        f'  if [ "$arg" = "{token}" ]; then echo "fatal: simulated" >&2; exit 128; fi\n'
+        "done\n"
+        f'exec "{real_git}" "$@"\n'
+    )
+    (shim / "git").chmod(0o755)
+    env = {**os.environ, "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}"}
+    script = project / "scripts" / "release-plan.mjs"
+    result = run(["node", str(script)], cwd=remote.clone, env=env)
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert token in result.stderr
+    assert "failed" in result.stderr and "simulated" in result.stderr
+
+
+def test_release_plan_rejects_a_non_version_latest(render, tmp_path):
+    project = render(answers_set="full")
+    remote = remote_with_release(tmp_path)
+    remote.publish()
+    result = plan(project, remote, "--latest", "vfoo")
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "--latest must be x.y.z or vx.y.z, got: vfoo" in result.stderr
+    assert "does not exist" not in result.stderr
 
 
 def test_check_pr_uses_the_shared_parser(render):

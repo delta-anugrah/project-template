@@ -3,6 +3,7 @@ import {
   BLOCKED_BY_HOTFIX,
   SERVER_DEPLOY_NOT_ACTIVE,
   UNREVIEWED,
+  planRelease,
   releaseMode,
   versionProblems,
 } from "./release-plan.mjs";
@@ -60,5 +61,47 @@ describe("fixed copy", () => {
     expect(UNREVIEWED).toBe(
       "Unreviewed release: required_approvals is 0, so no commit in it needed an approval.",
     );
+  });
+});
+
+describe("planRelease with an injected git", () => {
+  type Answer = { code: number; stdout?: string; stderr?: string };
+  const SHA = "c".repeat(40);
+
+  const gitWith = (answers: Record<string, Answer>) => (args: string[]) => {
+    const key = Object.keys(answers).find((token) => args.includes(token));
+    const answer: Answer = (key === undefined ? undefined : answers[key]) ?? { code: 0 };
+    return { code: answer.code, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
+  };
+
+  it("refuses a missing staging and names make deploy-staging", () => {
+    const git = (args: string[]) =>
+      args.includes("origin/staging^{commit}")
+        ? { code: 1, stdout: "" }
+        : { code: 0, stdout: `${SHA}\n` };
+    const { plan, problems } = planRelease({ git });
+    expect(plan).toBeNull();
+    expect(problems).toEqual(["origin/staging does not exist: run make deploy-staging first"]);
+  });
+
+  it("throws when merge-base answers neither 0 nor 1", () => {
+    const git = gitWith({ "--is-ancestor": { code: 128, stderr: "fatal: bad" } });
+    expect(() => planRelease({ git })).toThrow(/merge-base --is-ancestor.*128.*fatal: bad/s);
+  });
+
+  it("throws when git tag or git log fails instead of suggesting 0.1.0", () => {
+    expect(() => planRelease({ git: gitWith({ "--merged": { code: 128 } }) })).toThrow(
+      /git tag --merged/,
+    );
+    expect(() => planRelease({ git: gitWith({ log: { code: 128 } }) })).toThrow(/git log/);
+  });
+
+  it("rejects a --latest that is not a version before running git", () => {
+    const git = (): never => {
+      throw new Error("git must not run");
+    };
+    const { plan, problems } = planRelease({ git, latest: "vfoo" });
+    expect(plan).toBeNull();
+    expect(problems).toEqual(["--latest must be x.y.z or vx.y.z, got: vfoo"]);
   });
 });
