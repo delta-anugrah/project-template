@@ -13,6 +13,9 @@ import { buildApp } from "./app.js";
 export type OpenApiDocument = Exclude<ReturnType<FastifyInstance["swagger"]>, string>;
 
 const UNUSED_DATABASE_URL = "postgres://openapi@localhost/openapi";
+{%- if auth == 'better-auth' %}
+const UNUSED_AUTH_SECRET = "openapi-document-unused-secret-0000";
+{%- endif %}
 
 /** Compiles queries but never connects, so the document builds without a database. */
 function offlineDatabase(): Kysely<DB> {
@@ -32,6 +35,9 @@ export async function buildOpenApiDocument(): Promise<OpenApiDocument> {
     APP_ENV: "local",
     DATABASE_URL: UNUSED_DATABASE_URL,
     MIGRATOR_DATABASE_URL: UNUSED_DATABASE_URL,
+{%- if auth == 'better-auth' %}
+    AUTH_SECRET: UNUSED_AUTH_SECRET,
+{%- endif %}
   });
   const logger = createLogger({ config, source: "api", destination: { write: () => undefined } });
   const app = await buildApp({

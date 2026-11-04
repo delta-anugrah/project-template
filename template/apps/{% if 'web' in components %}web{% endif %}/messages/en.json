@@ -30,6 +30,7 @@
     "PAYLOAD_TOO_LARGE": "The request is too large.",
     "RATE_LIMITED": "Too many requests. Please wait a moment and try again.",
     "INTERNAL": "Something went wrong. Please try again.",
+    "MAIL_FAILED": "We could not send the email. Please try again later.",
     "UNAVAILABLE": "The service is temporarily unavailable. Please try again soon."
   }
 }

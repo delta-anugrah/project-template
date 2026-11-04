@@ -44,10 +44,27 @@ const apiSchema = z.object({
   // Empty picks the default by APP_ENV; see apps/api/src/listen-host.ts.
   LISTEN_HOST: z.union([z.ipv4(), z.ipv6(), z.literal("")]).default(""),
 });
+{% endif %}{% if auth == 'better-auth' %}
+const MIN_AUTH_SECRET_LENGTH = 32;
+
+// Better Auth and the mailer read these from the parsed config, never from process.env (PROD-5).
+const authSchema = z.object({
+  AUTH_SECRET: z.string().min(MIN_AUTH_SECRET_LENGTH),
+  AUTH_BASE_URL: z.url({ protocol: /^https?$/ }).default(`http://localhost:${DEFAULT_API_PORT}`),
+  // Google sign-in is on only when both are set; load.ts refuses one without the other.
+  AUTH_GOOGLE_CLIENT_ID: z.string().default(""),
+  AUTH_GOOGLE_CLIENT_SECRET: z.string().default(""),
+  AUTH_COOKIE_DOMAIN: z.string().default(""),
+  SMTP_URL: z.url({ protocol: /^smtps?$/ }).default("smtp://127.0.0.1:1025"),
+  MAIL_FROM: z.string().min(1).default("no-reply@{{ project_slug }}.local"),
+});
 {% endif %}{% if 'web' in components and 'api' in components %}
 /** The api's public origin; the web reads it per request (the CSP's connect-src), never at build time. */
 export const webSchema = z.object({
   PUBLIC_API_URL: z.url({ protocol: /^https?$/ }).default(`http://localhost:${DEFAULT_API_PORT}`),
+{%- if auth == 'better-auth' %}
+  AUTH_GOOGLE_ENABLED: z.stringbool({ truthy: ["true"], falsy: ["false"] }).default(false),
+{%- endif %}
 });
 {% endif %}
 export const coreEnvSchema = z.object({
@@ -58,6 +75,8 @@ export const coreEnvSchema = z.object({
   ...proxySchema.shape,
 {%- endif %}{% if 'api' in components %}
   ...apiSchema.shape,
+{%- endif %}{% if auth == 'better-auth' %}
+  ...authSchema.shape,
 {%- endif %}{% if 'web' in components and 'api' in components %}
   ...webSchema.shape,
 {%- endif %}

@@ -30,6 +30,7 @@
     "PAYLOAD_TOO_LARGE": "Permintaan terlalu besar.",
     "RATE_LIMITED": "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
     "INTERNAL": "Terjadi kesalahan. Silakan coba lagi.",
+    "MAIL_FAILED": "Email tidak bisa dikirim. Silakan coba lagi nanti.",
     "UNAVAILABLE": "Layanan sedang tidak tersedia. Silakan coba lagi nanti."
   }
 }

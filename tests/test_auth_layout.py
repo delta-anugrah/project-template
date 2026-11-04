@@ -1,9 +1,11 @@
 import json
 import re
+import tomllib
 
 import pytest
 import yaml
 from conftest import render_project
+from test_core import AUTH_KEYS, WEB_AUTH_KEYS, env_example_keys
 from test_questions import QUICK
 
 EXACT = re.compile(r"^\d+\.\d+\.\d+$")
@@ -16,6 +18,17 @@ TODAYS_AUTH_FILES = {
     "auth.test.ts",
 }
 BETTER_AUTH_PACKAGES = ("better-auth", "@better-auth/kysely-adapter", "auth")
+
+
+@pytest.fixture
+def render(tmp_path):
+    """Shadows conftest's render: every call gets its own folder, so a test can compare answer sets."""
+    folders = iter(range(100))
+
+    def _render(answers=None, answers_set=None):
+        return render_project(tmp_path / f"p{next(folders)}", answers, answers_set)
+
+    return _render
 
 
 def answers(project):
@@ -84,10 +97,91 @@ def test_web_only_has_no_better_auth(tmp_path):
 def test_core_gets_nodemailer_only_with_better_auth(tmp_path):
     core = package(render_project(tmp_path / "a", answers_set="full"), "packages/core")
     assert EXACT.match(core["dependencies"]["nodemailer"])
-    assert EXACT.match(core["devDependencies"]["@types/nodemailer"])
+    assert list(core["dependencies"]) == sorted(core["dependencies"])
     none = package(
         render_project(tmp_path / "b", {"auth": "none"}, answers_set="full"),
         "packages/core",
     )
     assert "nodemailer" not in none["dependencies"]
-    assert "@types/nodemailer" not in none["devDependencies"]
+
+
+def test_nodemailer_ships_its_own_types(render):
+    core = package(render(answers_set="full"), "packages/core")
+    assert "@types/nodemailer" not in core["devDependencies"]
+
+
+def test_audit_accepts_nodemailers_mit_0_license(render):
+    text = (render(answers_set="full") / "osv-scanner.toml").read_text()
+    overrides = {o["name"]: o for o in tomllib.loads(text)["PackageOverrides"]}
+    assert overrides["nodemailer"]["license"]["override"] == ["MIT"]
+    assert "MIT-0" in overrides["nodemailer"]["reason"]
+
+
+def test_env_example_lists_auth_keys(render):
+    project = render(answers_set="full")
+    full = (project / ".env.example").read_text()
+    assert env_example_keys(project) >= AUTH_KEYS | WEB_AUTH_KEYS
+    assert "AUTH_SECRET=change-me-change-me-change-me-32\n" in full
+    assert "AUTH_BASE_URL=http://localhost:3000\n" in full
+    assert "SMTP_URL=smtp://127.0.0.1:1025\n" in full
+    assert "MAIL_FROM=no-reply@demo-shop.local\n" in full
+    none = env_example_keys(render(answers_set="api-only"))
+    assert not none & (AUTH_KEYS | WEB_AUTH_KEYS)
+
+
+def test_google_enabled_key_needs_web_api_and_better_auth(render):
+    api = render({**QUICK, "components": ["api"], "auth": "better-auth"})
+    keys = env_example_keys(api)
+    assert AUTH_KEYS <= keys and not keys & WEB_AUTH_KEYS
+    schema = (api / "packages/core/src/config/schema.ts").read_text()
+    assert "AUTH_GOOGLE_ENABLED" not in schema
+    full = (
+        render(answers_set="full") / "packages/core/src/config/schema.ts"
+    ).read_text()
+    assert "authSchema" in full and "AUTH_GOOGLE_ENABLED" in full
+
+
+def test_auth_config_keys_render_only_with_better_auth(render):
+    none = render(answers_set="api-only") / "packages/core/src/config"
+    assert "authSchema" not in (none / "schema.ts").read_text()
+    assert "AUTH_SECRET" not in (none / "load.ts").read_text()
+    load = (render(answers_set="full") / "packages/core/src/config/load.ts").read_text()
+    assert "AUTH_GOOGLE_CLIENT_ID" in load and "AUTH_GOOGLE_CLIENT_SECRET" in load
+
+
+def test_openapi_document_builds_with_an_unused_auth_secret(render):
+    path = "apps/api/src/openapi-document.ts"
+    assert "AUTH_SECRET" in (render(answers_set="full") / path).read_text()
+    assert "AUTH_SECRET" not in (render(answers_set="api-only") / path).read_text()
+
+
+MAIL_FILES = ("mailer.ts", "mailer.test.ts", "mailer.int.test.ts")
+MAIL_EXPORTS = ("createMailer", "type { Mailer", "MailMessage")
+
+
+def test_core_mailer_ships_only_with_better_auth(render):
+    full = render(answers_set="full") / "packages/core/src"
+    for name in MAIL_FILES:
+        text = (full / "mail" / name).read_text()
+        assert text.startswith("// managed by project-template: change it upstream")
+    index = (full / "index.ts").read_text()
+    for export in MAIL_EXPORTS:
+        assert export in index, export
+    none = render(answers_set="api-only") / "packages/core/src"
+    assert not (none / "mail").exists()
+    assert "createMailer" not in (none / "index.ts").read_text()
+
+
+def test_mailer_failure_code_is_in_core_for_every_answer(render):
+    for answers_set in ("full", "api-only", "web-only"):
+        core = render(answers_set=answers_set) / "packages/core/src/errors"
+        assert "MAIL_FAILED: 502" in (core / "codes.ts").read_text(), answers_set
+        mapper = (core / "mapper.ts").read_text()
+        assert 'MAIL_FAILED: "The email could not be sent."' in mapper, answers_set
+
+
+def test_web_messages_cover_the_mail_failed_code(render):
+    messages = render(answers_set="full") / "apps/web/messages"
+    for locale in ("en", "id"):
+        errors = json.loads((messages / f"{locale}.json").read_text())["errors"]
+        assert errors["MAIL_FAILED"], locale
