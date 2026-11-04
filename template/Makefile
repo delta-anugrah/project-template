@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor configure setup dev start format check-format fmt fmt-check lint typecheck test test-hooks mask dup-check check-docs check-comments check-workflows check-env-example check-grype-ignores ai-lint lint-workflows check ci
+.PHONY: help doctor configure template-update setup dev start format check-format fmt fmt-check lint typecheck test test-hooks mask dup-check check-docs check-comments check-workflows check-env-example check-grype-ignores ai-lint lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -16,6 +16,11 @@ COPIER_ARGS ?=
 # The answers can add components and their dependencies, so the lockfile is refreshed, not frozen.
 configure: ## Change the project answers (components, domains, deploy target, ...), then refresh the dependencies
 	copier update --trust --vcs-ref=:current: $(COPIER_ARGS)
+	pnpm install --no-frozen-lockfile
+
+# Run on a clean branch off dev; resolve the .rej files by hand afterwards (see the template-update skill).
+template-update: ## Pull the newest template version in, then refresh the dependencies
+	copier update --trust --defaults --conflict rej $(COPIER_ARGS)
 	pnpm install --no-frozen-lockfile
 
 setup: ## Install dependencies

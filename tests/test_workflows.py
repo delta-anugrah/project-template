@@ -131,6 +131,8 @@ def test_workflows_are_template_owned(render):
         "ghcr-cleanup.yml",
         "promote.yml",
         "release.yml",
+        "backmerge.yml",
+        "template-update.yml",
     )
     for name in names:
         first = (project / ".github/workflows" / name).read_text().splitlines()[0]
@@ -475,3 +477,38 @@ def test_deploy_workflows_check_the_app_secrets_first(render, name, first_job, a
     assert set(first["env"]) == {"RENOVATE_APP_ID", "RENOVATE_APP_PRIVATE_KEY"}
     gate = next(s for s in flow["jobs"][app_job]["steps"] if s.get("id") == "gate")
     assert gate["run"] == first["run"]
+
+
+def plain_workflow(project, name):
+    text = (project / ".github/workflows" / name).read_text()
+    return text, yaml.safe_load(text)
+
+
+def test_template_update_workflow_triggers_and_permissions(render):
+    project = render(answers_set="full")
+    text, flow = plain_workflow(project, "template-update.yml")
+    assert text.splitlines()[0] == "# managed by project-template: change it upstream"
+    assert flow[True] == {
+        "schedule": [{"cron": "0 5 * * 1"}],
+        "workflow_dispatch": None,
+    }
+    assert flow["concurrency"] == {
+        "group": "template-update",
+        "cancel-in-progress": False,
+    }
+    assert list(flow["jobs"]) == ["template-update"]
+    job = flow["jobs"]["template-update"]
+    assert job["permissions"] == {"contents": "read", "issues": "write"}
+    newer = next(s for s in job["steps"] if s.get("id") == "newer")
+    assert newer["env"] == {"GH_TOKEN": "${{ secrets.TEMPLATE_READ_TOKEN }}"}
+    issue = job["steps"][-1]
+    assert issue["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+    assert "gh label create template-update" in issue["run"]
+    assert_workflow_policy(project, flow)
+
+
+def test_backmerge_and_template_update_pass_workflow_policy(render):
+    project = render(answers_set="full")
+    for name in ("backmerge.yml", "template-update.yml"):
+        _, flow = plain_workflow(project, name)
+        assert_workflow_policy(project, flow)

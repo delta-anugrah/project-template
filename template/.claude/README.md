@@ -42,7 +42,7 @@ This folder sets up Claude Code for this repo. It is a guard rail, not a securit
 - `handoff`: writes the PROGRESS entry and the next-session prompt.
 - `write-adr`: writes an architecture decision record.
 - `new-module`: scaffolds a new module.
-- `template-update`: pulls a new template version into the repo.
+- `template-update`: pulls a new template version into the repo with `make template-update`.
 - `write-skill`: turns a repeated procedure into a skill.
 - `new-migration`: adds a database migration the safe way (only with Postgres).
 - `remove-example`: removes the orders example module (only with the api; run it on request).

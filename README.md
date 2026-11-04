@@ -63,7 +63,7 @@ The api and the worker both require postgres: Copier rejects database none with 
 The defaults: database postgres when you build an api or worker (else none), maintainers = you, PR approvals 0 on the free plan (else 1), Indonesian as the web language, and domains and deploy target "decide later".
 When you know the domains and the server, or want to add a component (for example an api to a web-only project), run `make configure` inside the project: Copier asks every question again with your current answers as defaults, then `pnpm install` refreshes `pnpm-lock.yaml` for the new dependencies; review that diff and commit it with the update. The test suite checks that a web-only project grows to web, api and worker this way and still passes `make ci`. `make doctor` reminds you while deploy is not configured yet.
 The shortcut always runs the latest `main`; pin another version with `PROJECT_TEMPLATE_REF`.
-Pulling a newer template version into a project is the `template-update` skill (`copier update`) for now; a `make template-update` target is planned (plan 6).
+Pulling a newer template version into a project is `make template-update` (`copier update --trust --defaults --conflict rej`, then `pnpm install --no-frozen-lockfile`), driven by the `template-update` skill. The weekly `template-update.yml` workflow opens an issue when the template has a newer tag (it needs the optional secret `TEMPLATE_READ_TOKEN`).
 Set `TEMPLATE_SRC` to use another template source; the default is `gh:delta-anugrah/project-template`.
 
 ## What a generated repo contains

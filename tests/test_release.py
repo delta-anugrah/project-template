@@ -1346,3 +1346,212 @@ def test_release_notes_skip_the_tag_being_released(render, tmp_path):
     result = make(project, "release-notes", "V=1.1.0", "TO=HEAD", extra_env=docker.env)
     assert result.returncode == 0, result.stderr
     assert docker.args()[-1] == "v1.0.0..HEAD"
+
+
+def workflow_step(project, name, job, step_id=None, last=False):
+    flow = yaml.safe_load((project / ".github/workflows" / name).read_text())
+    steps = flow["jobs"][job]["steps"]
+    if last:
+        return steps[-1]
+    return next(s for s in steps if s.get("id") == step_id)
+
+
+def test_backmerge_needed_only_when_main_has_commits_dev_lacks(render, tmp_path):
+    project = render(answers_set="full")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_repo(repo, "main")
+    commit(repo, "chore: init")
+    git_ok(repo, "branch", "dev")
+    git_ok(repo, "checkout", "dev")
+    commit(repo, "feat: add orders (#1)")
+    git_ok(repo, "branch", "-f", "main", "dev")
+    main = git_ok(repo, "rev-parse", "main").stdout.strip()
+    # A fast-forward release: main equals a commit dev already holds.
+    script = project / "scripts" / "backmerge-needed.sh"
+    result = run(["bash", str(script), main, "dev"], cwd=repo)
+    assert (result.returncode, result.stdout.strip()) == (0, "not needed")
+    git_ok(repo, "checkout", "main")
+    hotfix = commit(repo, "fix: patch the release")
+    result = run(["bash", str(script), hotfix, "dev"], cwd=repo)
+    assert (result.returncode, result.stdout.strip()) == (0, "needed")
+    result = run(["bash", str(script), hotfix, "origin/dev"], cwd=repo)
+    assert result.returncode != 0 and result.stdout == ""
+    assert run(["bash", str(script), hotfix], cwd=repo).returncode == 2
+
+
+def test_backmerge_workflow_skips_without_the_app_secrets(render, tmp_path):
+    project = render(answers_set="full")
+    flow = yaml.safe_load((project / ".github/workflows/backmerge.yml").read_text())
+    steps = flow["jobs"]["backmerge"]["steps"]
+    gate = steps[0]
+    assert gate["id"] == "gate"
+    assert set(gate["env"]) == {"RENOVATE_APP_ID", "RENOVATE_APP_PRIVATE_KEY"}
+    for app_id, key in (("", ""), ("1", ""), ("", "key")):
+        env = {"RENOVATE_APP_ID": app_id, "RENOVATE_APP_PRIVATE_KEY": key}
+        result, found = run_step(gate, project, tmp_path, env)
+        assert result.returncode == 0, (app_id, key)
+        assert result.stdout.startswith("::notice::"), (app_id, key)
+        assert found == {"ready": "false"}
+    env = {"RENOVATE_APP_ID": "1", "RENOVATE_APP_PRIVATE_KEY": "key"}
+    result, found = run_step(gate, project, tmp_path, env)
+    assert (result.returncode, found) == (0, {"ready": "true"})
+    for step in steps[1:]:
+        assert "steps.gate.outputs.ready == 'true'" in step["if"]
+    checkout = steps[1]
+    assert checkout["with"]["fetch-depth"] == 0
+    assert checkout["with"]["persist-credentials"] is False
+
+
+BACKMERGE_TITLE = "chore: back-merge main into dev"
+
+
+def test_backmerge_workflow_triggers_and_token(render):
+    project = render(answers_set="full")
+    flow = yaml.safe_load((project / ".github/workflows/backmerge.yml").read_text())
+    assert flow[True] == {"push": {"branches": ["main"]}}
+    assert flow["concurrency"] == {"group": "backmerge", "cancel-in-progress": False}
+    assert list(flow["jobs"]) == ["backmerge"]
+    assert flow["jobs"]["backmerge"]["permissions"] == {"contents": "read"}
+    steps = flow["jobs"]["backmerge"]["steps"]
+    token = next(s for s in steps if s.get("id") == "token")
+    assert {k: v for k, v in token["with"].items() if k.startswith("permission-")} == {
+        "permission-pull-requests": "write",
+        "permission-contents": "read",
+    }
+    assert token["if"].endswith("steps.needed.outputs.result == 'needed'")
+    needed = next(s for s in steps if s.get("id") == "needed")
+    assert 'backmerge-needed.sh "$GITHUB_SHA" origin/dev' in needed["run"]
+
+
+def test_backmerge_opens_one_pr_with_a_conventional_title(render, tmp_path):
+    project = render(answers_set="full")
+    step = workflow_step(project, "backmerge.yml", "backmerge", last=True)
+    list_args = ["pr", "list", "--base", "dev", "--head", "main", "--state", "open"]
+    env = {"RUNNER_TEMP": str(tmp_path), "GH_TOKEN": "app-token"}
+    gh = FakeGh(
+        tmp_path, [{"args": list_args, "stdout": "1\n"}, {"args": ["pr", "create"]}]
+    )
+    result, _ = run_step(step, project, tmp_path, {**gh.env, **env})
+    assert result.returncode == 0, result.stderr
+    assert [call[:2] for call in gh.calls()] == [["pr", "list"]]
+    gh.log.unlink()
+    gh = FakeGh(
+        tmp_path, [{"args": list_args, "stdout": "0\n"}, {"args": ["pr", "create"]}]
+    )
+    result, _ = run_step(step, project, tmp_path, {**gh.env, **env})
+    assert result.returncode == 0, result.stderr
+    create = gh.calls()[1]
+    body_file = str(tmp_path / "backmerge-body.md")
+    expected = ["pr", "create", "--base", "dev", "--head", "main"]
+    assert create == [*expected, "--title", BACKMERGE_TITLE, "--body-file", body_file]
+    body = (tmp_path / "backmerge-body.md").read_text()
+    assert "only PR allowed to merge with a merge commit" in body
+    check = "import('./scripts/conventional.mjs').then((m) => process.exit(m.CONVENTIONAL_TITLE.test(process.argv[1]) ? 0 : 1))"
+    title_check = run(["node", "-e", check, BACKMERGE_TITLE], cwd=project)
+    assert title_check.returncode == 0, title_check.stderr
+
+
+def test_template_update_workflow_skips_without_the_token(render, tmp_path):
+    project = render(answers_set="full")
+    flow = yaml.safe_load(
+        (project / ".github/workflows/template-update.yml").read_text()
+    )
+    steps = flow["jobs"]["template-update"]["steps"]
+    gate = steps[0]
+    assert gate["id"] == "gate"
+    assert set(gate["env"]) == {"TEMPLATE_READ_TOKEN"}
+    result, found = run_step(gate, project, tmp_path, {"TEMPLATE_READ_TOKEN": ""})
+    assert result.returncode == 0
+    assert result.stdout.startswith("::notice::")
+    assert found == {"ready": "false"}
+    result, found = run_step(gate, project, tmp_path, {"TEMPLATE_READ_TOKEN": "t"})
+    assert (result.returncode, found) == (0, {"ready": "true"})
+    for step in steps[1:]:
+        assert "steps.gate.outputs.ready == 'true'" in step["if"]
+
+
+def update_project(render, tmp_path, commit="v0.5.0"):
+    project = render(answers_set="full")
+    (project / ".copier-answers.yml").write_text(
+        f"_commit: {commit}\n_src_path: gh:acme/shop-template\n"
+    )
+    return project
+
+
+TAGS_ARGS = ["api", "--paginate", "repos/acme/shop-template/tags"]
+
+
+def test_template_update_finds_the_newer_tag_with_the_read_token(render, tmp_path):
+    project = update_project(render, tmp_path)
+    step = workflow_step(project, "template-update.yml", "template-update", "newer")
+    assert step["env"] == {"GH_TOKEN": "${{ secrets.TEMPLATE_READ_TOKEN }}"}
+    table = [{"args": TAGS_ARGS, "stdout": "v0.6.0\nv0.7.0-rc.1\nv0.5.0\n"}]
+    gh = FakeGh(tmp_path, table)
+    result, found = run_step(step, project, tmp_path, gh.env)
+    assert result.returncode == 0, result.stderr
+    assert found == {"tag": "v0.6.0"}
+    assert gh.calls() == [[*TAGS_ARGS, "--jq", ".[].name"]]
+    table = [{"args": TAGS_ARGS, "stdout": "v0.5.0\n"}]
+    result, found = run_step(step, project, tmp_path, FakeGh(tmp_path, table).env)
+    assert (result.returncode, found) == (0, {"tag": ""})
+    assert "up to date" in result.stdout
+
+
+def test_template_update_lookup_failure_opens_no_issue(render, tmp_path):
+    project = update_project(render, tmp_path)
+    step = workflow_step(project, "template-update.yml", "template-update", "newer")
+    table = [{"args": TAGS_ARGS, "stderr": "HTTP 404\n", "exit": 1}]
+    result, found = run_step(step, project, tmp_path, FakeGh(tmp_path, table).env)
+    assert result.returncode != 0
+    assert found == {}
+
+
+def test_template_update_skips_a_local_template_source(render, tmp_path):
+    project = update_project(render, tmp_path)
+    (project / ".copier-answers.yml").write_text(
+        "_commit: v0.5.0\n_src_path: /Users/dev/project-template\n"
+    )
+    step = workflow_step(project, "template-update.yml", "template-update", "newer")
+    gh = FakeGh(tmp_path, [])
+    result, found = run_step(step, project, tmp_path, gh.env)
+    assert result.returncode == 0, result.stderr
+    assert found == {"tag": ""}
+    assert "not a GitHub repository" in result.stdout + result.stderr
+    assert gh.calls() == []
+
+
+def test_template_update_opens_or_edits_one_issue(render, tmp_path):
+    project = update_project(render, tmp_path)
+    step = workflow_step(project, "template-update.yml", "template-update", last=True)
+    assert step["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+    title = "Template update: v0.6.0 is available"
+    base = [
+        {"args": ["label", "create"]},
+        {"args": ["issue", "create"]},
+        {"args": ["issue", "edit"]},
+    ]
+    env = {"TAG": "v0.6.0"}
+    gh = FakeGh(tmp_path, [*base, {"args": ["issue", "list"], "stdout": ""}])
+    result, _ = run_step(step, project, tmp_path, {**gh.env, **env})
+    assert result.returncode == 0, result.stderr
+    calls = gh.calls()
+    assert (
+        calls[0][:3] == ["label", "create", "template-update"] and "--force" in calls[0]
+    )
+    create = calls[2]
+    assert create[:4] == ["issue", "create", "--title", title]
+    assert create[-2:] == ["--label", "template-update"]
+    body = create[create.index("--body") + 1]
+    assert "v0.5.0" in body and "make template-update" in body
+    gh.log.unlink()
+    gh = FakeGh(tmp_path, [*base, {"args": ["issue", "list"], "stdout": "7\n"}])
+    result, _ = run_step(step, project, tmp_path, {**gh.env, **env})
+    assert result.returncode == 0, result.stderr
+    calls = gh.calls()
+    assert [c[:2] for c in calls] == [
+        ["label", "create"],
+        ["issue", "list"],
+        ["issue", "edit"],
+    ]
+    assert calls[2][2] == "7" and title in calls[2]
