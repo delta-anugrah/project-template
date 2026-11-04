@@ -816,3 +816,196 @@ def test_release_notes_fail_on_an_unconventional_commit(render):
     assert result.returncode == MAKE_FAILED
     assert "Update the readme" in result.stderr
     assert not (project / ".release" / "notes.md").exists()
+
+
+SERVER_DEPLOY_NOT_ACTIVE = (
+    "The server deploy is not active yet (phase 2): no server was changed."
+)
+
+
+def promote_step(project, job, step_id):
+    flow = yaml.safe_load((project / ".github/workflows/promote.yml").read_text())
+    return next(s for s in flow["jobs"][job]["steps"] if s.get("id") == step_id)
+
+
+def run_step(step, cwd, tmp_path, env):
+    output = tmp_path / "github-output"
+    output.write_text("")
+    full_env = {
+        **os.environ,
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+        **env,
+    }
+    result = run(["bash", "-c", step["run"]], cwd=cwd, env=full_env)
+    found = dict(
+        line.split("=", 1) for line in output.read_text().splitlines() if "=" in line
+    )
+    return result, found
+
+
+def promote_remote(tmp_path):
+    """dev two commits past staging, plus a commit only on a side branch."""
+    remote = Remote(tmp_path)
+    remote.branch_off("staging", "main")
+    remote.old = commit(remote.work, "feat: on staging")
+    remote.branch_off("dev", "staging")
+    remote.first = commit(remote.work, "feat: add orders (#1)")
+    remote.head = commit(remote.work, "fix: typo (#2)")
+    remote.branch_off("side", "main")
+    remote.side = commit(remote.work, "feat: not on dev")
+    return remote
+
+
+def test_promote_refuses_a_sha_that_is_not_on_dev(render, tmp_path):
+    project = render(answers_set="full")
+    step = promote_step(project, "checks", "target")
+    remote = promote_remote(tmp_path / "repo")
+    clone = remote.publish()
+
+    def target(input_sha, run_sha=remote.head):
+        env = {"INPUT_SHA": input_sha, "RUN_SHA": run_sha}
+        return run_step(step, clone, tmp_path, env)
+
+    result, found = target(remote.first)
+    assert result.returncode == 0, result.stderr
+    assert found == {"sha": remote.first, "range": f"origin/staging..{remote.first}"}
+    result, found = target("")
+    assert result.returncode == 0, result.stderr
+    assert found["sha"] == remote.head
+    for bad in (remote.side, remote.first[:12], "x" * 40, remote.root, "f" * 40):
+        result, found = target(bad)
+        assert result.returncode != 0, bad
+        assert "::error::" in result.stdout, bad
+        assert found == {}, bad
+    git_ok(remote.work, "push", "origin", "--delete", "staging")
+    git_ok(clone, "fetch", "--prune", "origin")
+    result, found = target(remote.first)
+    assert result.returncode == 0, result.stderr
+    assert found == {"sha": remote.first, "range": remote.first}
+
+
+def test_promote_fails_without_the_app_secrets(render, tmp_path):
+    project = render(answers_set="full")
+    gate = promote_step(project, "move", "gate")
+    for app_id, key in (("", ""), ("1", ""), ("", "key")):
+        env = {"RENOVATE_APP_ID": app_id, "RENOVATE_APP_PRIVATE_KEY": key}
+        result, _ = run_step(gate, project, tmp_path, env)
+        assert result.returncode == 1, (app_id, key)
+        assert result.stdout.startswith("::error::"), (app_id, key)
+    env = {"RENOVATE_APP_ID": "1", "RENOVATE_APP_PRIVATE_KEY": "key"}
+    result, _ = run_step(gate, project, tmp_path, env)
+    assert result.returncode == 0, result.stderr
+
+
+def test_promote_moves_staging_without_force(render, tmp_path):
+    project = render(answers_set="full")
+    move = promote_step(project, "move", "move")
+    sha = "a" * 40
+    refs = f"repos/{OWNER_REPO}/git/matching-refs/heads/staging"
+    patch = [
+        "api",
+        "--method",
+        "PATCH",
+        f"repos/{OWNER_REPO}/git/refs/heads/staging",
+        "-f",
+        f"sha={sha}",
+        "-F",
+        "force=false",
+    ]
+    post = [
+        "api",
+        "--method",
+        "POST",
+        f"repos/{OWNER_REPO}/git/refs",
+        "-f",
+        "ref=refs/heads/staging",
+        "-f",
+        f"sha={sha}",
+    ]
+    writes = [
+        {"args": patch[:3], "stdout": "{}\n"},
+        {"args": post[:3], "stdout": "{}\n"},
+    ]
+    for case, current, expected in (
+        ("moves", "b" * 40, patch),
+        ("creates", "", post),
+        ("already there", sha, None),
+    ):
+        base = tmp_path / case.replace(" ", "-")
+        base.mkdir()
+        listing = {"args": ["api", refs], "stdout": f"{current}\n" if current else ""}
+        gh = FakeGh(base, [listing, *writes])
+        result, _ = run_step(move, project, base, {**gh.env, "SHA": sha})
+        assert result.returncode == 0, (case, result.stderr)
+        calls = gh.calls()
+        assert all("force=true" not in call for call in calls), case
+        written = [call for call in calls if "--method" in call]
+        assert written == ([] if expected is None else [expected]), case
+
+
+def test_promote_reports_the_digests(render, tmp_path):
+    project = render(answers_set="full")
+    report = promote_step(project, "move", "report")
+    digests = {"api": "sha256:" + "1" * 64, "web": "sha256:" + "2" * 64}
+    env = {"SHA": "a" * 40, "DIGESTS": json.dumps(digests)}
+    result, _ = run_step(report, project, tmp_path, env)
+    assert result.returncode == 0, result.stderr
+    assert f"::notice::{SERVER_DEPLOY_NOT_ACTIVE}" in result.stdout.splitlines()
+    summary = (tmp_path / "summary.md").read_text()
+    for target, digest in digests.items():
+        assert f"| {target} | {digest} |" in summary
+    assert SERVER_DEPLOY_NOT_ACTIVE in summary
+
+
+def deploy_project(render, tmp_path):
+    """A rendered project on dev with staging one commit behind, pushed to a bare origin."""
+    project = git_project(render)
+    bare = tmp_path / "origin.git"
+    git_ok(tmp_path, "init", "--bare", "-b", "dev", str(bare))
+    git_ok(project, "remote", "add", "origin", str(bare))
+    git_ok(project, "push", "--quiet", "origin", "dev:staging")
+    sha = commit(project, "feat: add orders (#1)")
+    git_ok(project, "push", "--quiet", "origin", "dev")
+    return project, sha
+
+
+RUN_URL = f"https://github.com/{OWNER_REPO}/actions/runs/42\n"
+
+
+def test_deploy_staging_through_make(render, tmp_path):
+    project, sha = deploy_project(render, tmp_path)
+    table = [
+        {"args": ["workflow", "run", "promote.yml"], "stdout": RUN_URL},
+        {"args": ["run", "watch", "42", "--exit-status"], "stdout": "done\n"},
+    ]
+    gh = FakeGh(tmp_path, table)
+    result = make(project, "deploy-staging", extra_env=gh.env)
+    assert result.returncode == 0, result.stderr
+    dispatch = ["workflow", "run", "promote.yml", "--ref", "dev", "-f", f"sha={sha}"]
+    assert gh.calls() == [dispatch, ["run", "watch", "42", "--exit-status"]]
+    assert "feat: add orders (#1)" in result.stdout
+    assert result.stdout.strip().splitlines()[-1] == SERVER_DEPLOY_NOT_ACTIVE
+
+    root = git_ok(project, "rev-parse", "HEAD~1").stdout.strip()
+    (tmp_path / "failed").mkdir()
+    failed = FakeGh(
+        tmp_path / "failed",
+        [
+            {"args": ["workflow", "run", "promote.yml"], "stdout": RUN_URL},
+            {"args": ["run", "watch", "42"], "exit": 1},
+        ],
+    )
+    result = make(project, "deploy-staging", f"SHA={root[:12]}", extra_env=failed.env)
+    assert result.returncode == MAKE_FAILED
+    assert failed.calls()[0][-1] == f"sha={root}"
+    assert SERVER_DEPLOY_NOT_ACTIVE not in result.stdout
+
+
+def test_deploy_staging_refuses_a_bad_sha_before_dispatch(render, tmp_path):
+    project, _ = deploy_project(render, tmp_path)
+    gh = FakeGh(tmp_path, [])
+    for bad in ("main", "--all", "0" * 40):
+        result = make(project, "deploy-staging", f"SHA={bad}", extra_env=gh.env)
+        assert result.returncode == MAKE_FAILED, bad
+    assert gh.calls() == []

@@ -11,11 +11,11 @@ Today the flow ends at an image in GHCR. Deploy comes in phase 2, so everything 
 1. Renovate opens a pull request for a dependency update.
 2. CI runs `make ci`: checks, `make audit` (osv-scanner) and the secrets scan.
 3. A person reviews the pull request and merges it into `dev`.
-4. `.github/workflows/_image.yml` builds the images into `ghcr.io/{{ github_owner }}/{{ github_repo }}/<target>:sha-<40-character sha>` ({% for t in image_targets %}`{{ t }}`{% if not loop.last %}, {% endif %}{% endfor %}) with an SBOM and provenance from BuildKit, and Grype scans every pushed digest. A finding at or above the gate fails the build. A merge into `dev` builds no image: today only a manual dispatch starts `.github/workflows/_image.yml`.
-5. Staging: `make deploy-staging` builds the images through `.github/workflows/_image.yml` and moves the `staging` branch. It arrives with the next template release; the deploy to a staging server arrives with deploy (phase 2).
+4. `.github/workflows/_image.yml` builds the images into `ghcr.io/{{ github_owner }}/{{ github_repo }}/<target>:sha-<40-character sha>` ({% for t in image_targets %}`{{ t }}`{% if not loop.last %}, {% endif %}{% endfor %}) with an SBOM and provenance from BuildKit, and Grype scans every pushed digest. A finding at or above the gate fails the build. A merge into `dev` builds no image: a manual dispatch or `.github/workflows/promote.yml` starts `.github/workflows/_image.yml`.
+5. Staging: `make deploy-staging` runs `.github/workflows/promote.yml`, which checks CI and the approvals, builds the images through `.github/workflows/_image.yml`, records their digests and moves the `staging` branch. The deploy to a staging server arrives with deploy (phase 2).
 6. Production: `make deploy-production` suggests the next version, retags the same image digest without a rebuild, and creates the tag and the GitHub Release. It arrives with the next template release; the deploy to a production server arrives with deploy (phase 2).
 
-Renovate runs as a GitHub App. Set the repository secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY`; without them `.github/workflows/renovate.yml` skips with a notice and no Renovate pull request appears.
+Renovate runs as a GitHub App. Set the repository secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY`; without them `.github/workflows/renovate.yml` skips with a notice and no Renovate pull request appears, and `.github/workflows/promote.yml` fails before it moves `staging`.
 
 ## Intervals
 

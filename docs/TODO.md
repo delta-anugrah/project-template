@@ -16,7 +16,6 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 - [ ] Unplanned enforcers marked `(planned)` in the generated `docs/CODING-STANDARD.md`: SEC-3 raw-SQL lint ban, SEC-6 webhook example and tests, DATA-3 route policy requiring `Idempotency-Key`, DATA-4 float-money lint, EFF-1 N+1 integration test; assign each to a plan (this line names no plan yet)
 - [ ] P3/P5: more `bash_guard` gaps: interpreter reads (`python3 -c 'open(".env")'`, `node -e 'readFileSync(".env")'`) and `git show HEAD:.env` / `git show :.env` are allowed
 - [ ] P8 (server deploy): the deploy config must set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`) and `TRUST_PROXY` per environment
-- [ ] P6: `_image.yml` uploads artifacts named `digest-<target>`, so a caller that invokes it twice in one run collides on the names; add a caller-unique suffix before plan 6 calls it more than once
 
 ### Plan 3 deferred minors
 

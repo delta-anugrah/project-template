@@ -48,6 +48,7 @@
 - `make scan`: Grype over every image `make build` tagged; fails on a high or critical finding that has a fix (`make scan-image IMAGE=<ref>` scans one image; needs Docker and network, not part of `make check` or `make ci`; for a registry image pass `IMAGE=registry:<name>@<digest>` with `GRYPE_REGISTRY_AUTH_*` in the environment, as `.github/workflows/_image.yml` does).
 - `make approvals-check RANGE=<a>..<b>`, `make ci-status SHA=<sha>`: check that every commit in a range came through a merged PR with `required_approvals` human approvals, and that CI (`verify / verify`) succeeded on a commit (both need `gh`; `REQUIRED_APPROVALS` is set once in `make/release.mk`).
 - `make release-notes [V=] [FROM=] [TO=]`, `make changelog`: preview the release notes (git-cliff in a pinned Docker image over the range from FROM to TO; defaults: the latest `v*` tag, the staging branch on origin, the suggested version; the notes go to notes.md in the git-ignored .release folder; it fails on a commit that is not a Conventional Commit or on empty notes), and rewrite the changelog file from the tags with `cliff.toml` (both need Docker).
+- `make deploy-staging [SHA=]`: promote a commit on dev (default: the dev HEAD) to the staging branch through `.github/workflows/promote.yml` (CI and approvals checks, image build, digests recorded) and watch the run (needs `gh`; deploy, so only with the owner's go-ahead).
 - `make help`: list every target.
 
 ## 4. Rules

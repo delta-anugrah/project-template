@@ -675,10 +675,10 @@ def test_image_workflow_digests_job_collects_every_target(render):
     job = flow["jobs"]["digests"]
     assert job["needs"] == "build"
     upload = step_using(build_job(flow), "actions/upload-artifact")
-    assert upload["with"]["name"] == "digest-${{ matrix.target }}"
+    assert upload["with"]["name"] == "digest-${{ inputs.name }}-${{ matrix.target }}"
     assert upload["with"]["if-no-files-found"] == "error"
     download = step_using(job, "actions/download-artifact")
-    assert download["with"]["pattern"] == "digest-*"
+    assert download["with"]["pattern"] == "digest-${{ inputs.name }}-*"
     assert download["with"]["merge-multiple"] is True
     assert job["outputs"] == {"digests": "${{ steps.collect.outputs.digests }}"}
     (collect,) = [s for s in job["steps"] if s.get("id") == "collect"]

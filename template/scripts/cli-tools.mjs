@@ -28,7 +28,11 @@ export const runGh = runner("gh");
 
 /** @param {string} tool @param {Run} run @param {string[]} args @returns {string} stdout of a command that must succeed */
 export function mustOutput(tool, run, args) {
-  const { code, stdout, stderr = "" } = run(args);
+  return outputOf(tool, args, run(args));
+}
+
+/** @param {string} tool @param {string[]} args @param {{ code: number; stdout: string; stderr?: string }} result @returns {string} stdout of a result that must be a success */
+export function outputOf(tool, args, { code, stdout, stderr = "" }) {
   if (code !== 0) {
     const detail = stderr.trim() === "" ? "" : `: ${stderr.trim()}`;
     throw new Error(`${tool} ${args.join(" ")} failed with exit ${code}${detail}`);
@@ -53,14 +57,18 @@ export function repoSlug(gh, fromEnv) {
   return slug.trim().split("/").slice(-SLUG_PARTS).join("/");
 }
 
-/** @param {string} name script name for error lines @param {string} moduleUrl import.meta.url of the script @param {(args: string[]) => number} main runs only when the script is the entry point */
+/** @param {string} name script name for error lines @param {string} moduleUrl import.meta.url of the script @param {(args: string[]) => number | Promise<number>} main runs only when the script is the entry point */
 export function runCli(name, moduleUrl, main) {
   const [, entry = "", ...rest] = process.argv;
   if (moduleUrl !== pathToFileURL(entry).href) return;
-  try {
-    process.exitCode = main(rest);
-  } catch (error) {
+  /** @param {unknown} error */
+  const fail = (error) => {
     process.stderr.write(`${name}: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = FAILED_EXIT;
-  }
+  };
+  Promise.resolve(rest)
+    .then(main)
+    .then((code) => {
+      process.exitCode = code;
+    }, fail);
 }
