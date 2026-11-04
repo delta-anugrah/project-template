@@ -1,7 +1,6 @@
 // managed by project-template: change it upstream
-import { spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
-import { pathToFileURL } from "node:url";
+import { FAILED_EXIT, mustOutput, runCli, runGit } from "./cli-tools.mjs";
 import { compareVersions, nextVersion, normalizeVersion } from "./next-version.mjs";
 
 export const SERVER_DEPLOY_NOT_ACTIVE =
@@ -11,7 +10,6 @@ export const BLOCKED_BY_HOTFIX =
 export const UNREVIEWED =
   "Unreviewed release: required_approvals is 0, so no commit in it needed an approval.";
 
-const FAILED_EXIT = 1;
 const FIELD_SEPARATOR = "\u001f";
 const RECORD_SEPARATOR = "\u001e";
 const LOG_FORMAT = "--format=%s%x1f%b%x1e";
@@ -53,22 +51,12 @@ function revParse(git, ref) {
   return code === 0 ? stdout.trim() : null;
 }
 
-/** @param {Git} git @param {string[]} args @returns {string} stdout of a git command that must succeed */
-function mustGit(git, args) {
-  const { code, stdout, stderr = "" } = git(args);
-  if (code !== 0) {
-    const detail = stderr.trim() === "" ? "" : `: ${stderr.trim()}`;
-    throw new Error(`git ${args.join(" ")} failed with exit ${code}${detail}`);
-  }
-  return stdout;
-}
-
 /** @param {string} text @returns {string[]} the non-empty lines */
 const linesOf = (text) => text.split("\n").filter((line) => line.trim() !== "");
 
 /** @param {Git} git @param {string} target @param {string | null} skip a tag to leave out @returns {string | null} the newest release tag that target contains */
 function latestTag(git, target, skip) {
-  const stdout = mustGit(git, ["tag", "--merged", target, "--list", "v*"]);
+  const stdout = mustOutput("git", git, ["tag", "--merged", target, "--list", "v*"]);
   const [newest = null] = linesOf(stdout)
     .filter((tag) => tag !== skip && normalizeVersion(tag) !== null)
     .sort((a, b) => compareVersions(b, a));
@@ -78,7 +66,7 @@ function latestTag(git, target, skip) {
 /** @param {Git} git @param {string | null} from @param {string} target @returns {{ subject: string; body: string }[]} the non-merge commits in from..target */
 function commitsBetween(git, from, target) {
   const range = from === null ? target : `refs/tags/${from}..${target}`;
-  const stdout = mustGit(git, ["log", "--no-merges", LOG_FORMAT, range]);
+  const stdout = mustOutput("git", git, ["log", "--no-merges", LOG_FORMAT, range]);
   return stdout
     .split(RECORD_SEPARATOR)
     .filter((record) => record.trim() !== "")
@@ -103,7 +91,8 @@ function readMode(git) {
   const staging = revParse(git, STAGING_REF);
   if (staging === null) return { mode: "normal", branch: "staging", target: null };
   const ancestor = main === null || mainIsAncestor(git);
-  const tags = main === null ? "" : mustGit(git, ["tag", "--points-at", main, "--list", "v*"]);
+  const tags =
+    main === null ? "" : mustOutput("git", git, ["tag", "--points-at", main, "--list", "v*"]);
   const [mainHeadTag = null] = linesOf(tags);
   const mode = releaseMode({ mainIsAncestorOfStaging: ancestor, mainHeadTag });
   return mode === "hotfix"
@@ -163,12 +152,6 @@ export function planRelease({ git, version, latest }) {
   return { plan, problems };
 }
 
-/** @type {Git} */
-function runGit(args) {
-  const { status, stdout, stderr } = spawnSync("git", args, { encoding: "utf8" });
-  return { code: status ?? FAILED_EXIT, stdout, stderr };
-}
-
 /** @param {string[]} args the command line after the script name @returns {number} the exit code */
 function main(args) {
   const { values } = parseArgs({
@@ -181,14 +164,4 @@ function main(args) {
   return plan === null ? FAILED_EXIT : 0;
 }
 
-const [, entry = "", ...rest] = process.argv;
-if (import.meta.url === pathToFileURL(entry).href) {
-  try {
-    process.exitCode = main(rest);
-  } catch (error) {
-    process.stderr.write(
-      `release-plan: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
-    process.exitCode = FAILED_EXIT;
-  }
-}
+runCli("release-plan", import.meta.url, main);

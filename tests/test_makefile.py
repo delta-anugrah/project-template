@@ -15,7 +15,7 @@ def make(project, *args):
 
 def test_help_lists_targets(render):
     out = make(render(answers_set="full"), "help")
-    for target in ("doctor", "setup", "check", "ci"):
+    for target in ("doctor", "setup", "check", "ci", "approvals-check", "ci-status"):
         assert target in out
 
 

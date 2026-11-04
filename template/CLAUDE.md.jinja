@@ -46,6 +46,7 @@
 - `make build`: build every app image as `{{ project_slug }}-<target>:local` from the `Dockerfile` (needs Docker); `APP_VERSION` and `GIT_SHA` label it{% if 'web' in components and 'api' in components %}; the web image reads `PUBLIC_API_URL` at runtime, so set it where the container runs, not at build time{% endif %}{% if 'api' in components or 'web' in components %}; behind a reverse proxy set `TRUST_PROXY` to the number of proxies, only when the app is reachable only through them{% endif %}.
 - `make up`, `make down`, `make smoke`: run the whole stack from the images in Docker (compose profile `full`), stop it, and smoke-test every built image (non-root, no package manager, healthy, right release).
 - `make scan`: Grype over every image `make build` tagged; fails on a high or critical finding that has a fix (`make scan-image IMAGE=<ref>` scans one image; needs Docker and network, not part of `make check` or `make ci`; for a registry image pass `IMAGE=registry:<name>@<digest>` with `GRYPE_REGISTRY_AUTH_*` in the environment, as `.github/workflows/_image.yml` does).
+- `make approvals-check RANGE=<a>..<b>`, `make ci-status SHA=<sha>`: check that every commit in a range came through a merged PR with `required_approvals` human approvals, and that CI (`verify / verify`) succeeded on a commit (both need `gh`; `REQUIRED_APPROVALS` is set once in `make/release.mk`).
 - `make help`: list every target.
 
 ## 4. Rules

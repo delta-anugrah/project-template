@@ -1,0 +1,15 @@
+# managed by project-template: change it upstream
+
+.PHONY: approvals-check ci-status
+
+# The one place the approval count is rendered: workflows and scripts read it through make.
+REQUIRED_APPROVALS = {{ required_approvals }}
+
+# RANGE and SHA reach the shell through the environment, never spliced into the command line.
+approvals-check: ## Check that every commit in RANGE=<base>..<head> came through an approved PR (needs gh)
+	@test -n "$$RANGE" || { echo "usage: make approvals-check RANGE=<base>..<head>" >&2; exit 1; }
+	@node scripts/approvals-check.mjs --range "$$RANGE" --required $(REQUIRED_APPROVALS)
+
+ci-status: ## Check that CI is green on SHA=<40-character commit sha> (needs gh)
+	@test -n "$$SHA" || { echo "usage: make ci-status SHA=<40-character commit sha>" >&2; exit 1; }
+	@node scripts/ci-status.mjs --sha "$$SHA"
