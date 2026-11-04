@@ -248,17 +248,33 @@ def lines(*items):
     return "".join(json.dumps(item) + "\n" for item in items)
 
 
+PR_HEAD = "f" * 40
+
+
 def pull(number, author="dev-a", base="dev", merged="2026-11-01T00:00:00Z"):
     return {
         "number": number,
         "user": {"login": author},
         "merged_at": merged,
         "base": {"ref": base},
+        "head": {"sha": PR_HEAD},
     }
 
 
-def approval(user, state="APPROVED", at="2026-11-01T01:00:00Z"):
-    return {"user": {"login": user}, "state": state, "submitted_at": at}
+def approval(
+    user,
+    state="APPROVED",
+    at="2026-11-01T01:00:00Z",
+    association="MEMBER",
+    commit_id=PR_HEAD,
+):
+    return {
+        "user": {"login": user},
+        "state": state,
+        "submitted_at": at,
+        "author_association": association,
+        "commit_id": commit_id,
+    }
 
 
 class FakeGh:
@@ -312,14 +328,14 @@ def test_ci_check_name_matches_the_workflows(render):
     project = render(answers_set="full")
     workflows = project / ".github" / "workflows"
     ci = yaml.safe_load((workflows / "ci.yml").read_text())["jobs"]
-    caller = next(
-        job_id
+    caller, caller_job = next(
+        (job_id, job)
         for job_id, job in ci.items()
         if job.get("uses") == "./.github/workflows/_verify.yml"
     )
     verify = yaml.safe_load((workflows / "_verify.yml").read_text())["jobs"]
     [(called_id, called)] = verify.items()
-    expected = f"{caller} / {called.get('name', called_id)}"
+    expected = f"{caller_job.get('name', caller)} / {called.get('name', called_id)}"
     script = (
         'import { CI_CHECK } from "./scripts/ci-status.mjs"; console.log(CI_CHECK);'
     )
@@ -372,6 +388,44 @@ def test_approvals_check_counts_the_required_approvals(render, tmp_path):
     ]
 
 
+def test_approvals_check_ignores_untrusted_and_stale_approvals(render, tmp_path):
+    project = git_project(render)
+    root = git_ok(project, "rev-parse", "HEAD").stdout.strip()
+    sha = commit(project, "feat: add orders (#1)")
+    outsider = approval("stranger", association="CONTRIBUTOR")
+    stale = approval("bob", commit_id="e" * 40)
+    table = [pulls_entry(sha, pull(1)), reviews_entry(1, outsider, stale)]
+    result = approvals(project, FakeGh(tmp_path, table), f"{root}..{sha}")
+    assert result.returncode == MAKE_FAILED
+    assert result.stderr.strip().splitlines()[:-1] == [
+        f"{sha[:7]} feat: add orders (#1): PR #1 has 0 of 1 approvals"
+    ]
+    table = [
+        pulls_entry(sha, pull(1)),
+        reviews_entry(1, outsider, stale, approval("eve")),
+    ]
+    result = approvals(project, FakeGh(tmp_path, table), f"{root}..{sha}")
+    assert result.returncode == 0, result.stderr
+
+
+def test_release_checks_fail_closed(render, tmp_path):
+    project = git_project(render)
+    root = git_ok(project, "rev-parse", "HEAD").stdout.strip()
+    sha = commit(project, "feat: add orders (#1)")
+    empty = FakeGh(tmp_path, [])
+    nothing = approvals(project, empty, f"{root}..{sha}")
+    assert nothing.returncode == MAKE_FAILED
+    assert nothing.stdout.strip() == ""
+    assert "no table entry" in nothing.stderr
+    for bad in ("nosuchref..HEAD", "nosuchref", "--all", "a..b..c"):
+        result = approvals(project, empty, bad)
+        assert result.returncode == MAKE_FAILED, bad
+        assert "approvals: " not in result.stdout, bad
+    ci = make(project, "ci-status", f"SHA={'d' * 40}", extra_env=empty.env)
+    assert ci.returncode == MAKE_FAILED
+    assert ci.stdout.strip() == ""
+
+
 def test_approvals_check_finds_the_repository_without_gh_repo(render, tmp_path):
     project = git_project(render)
     root = git_ok(project, "rev-parse", "HEAD").stdout.strip()
@@ -411,12 +465,13 @@ def test_ci_status_through_make(render, tmp_path):
         gh = FakeGh(tmp_path, [entry])
         return make(project, "ci-status", f"SHA={sha}", extra_env=gh.env)
 
-    def check(status, conclusion, at, name="verify / verify"):
+    def check(status, conclusion, at, name="verify / verify", slug="github-actions"):
         return {
             "name": name,
             "status": status,
             "conclusion": conclusion,
             "completed_at": at,
+            "app": {"slug": slug},
         }
 
     green = run_with(check("completed", "success", "2026-11-01T01:00:00Z"))
@@ -428,6 +483,11 @@ def test_ci_status_through_make(render, tmp_path):
     other = run_with(check("completed", "success", "2026-11-01T01:00:00Z", "lint"))
     assert other.returncode == MAKE_FAILED
     assert "no check run named verify / verify" in other.stderr
+    forged = run_with(
+        check("completed", "success", "2026-11-01T01:00:00Z", slug="evil-app")
+    )
+    assert forged.returncode == MAKE_FAILED
+    assert "no check run named verify / verify" in forged.stderr
     bad = make(project, "ci-status", "SHA=main", extra_env=FakeGh(tmp_path, []).env)
     assert bad.returncode == MAKE_FAILED
     assert "usage: ci-status.mjs --sha" in bad.stderr

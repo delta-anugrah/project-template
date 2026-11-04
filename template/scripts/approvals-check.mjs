@@ -14,6 +14,7 @@ import { UNREVIEWED } from "./release-plan.mjs";
 const SHORT_SHA_LENGTH = 7;
 const MERGE_TARGETS = ["dev", "main"];
 const VERDICT_STATES = ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"];
+const TRUSTED_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"];
 const BOT_SUFFIX = "[bot]";
 const FIELD_SEPARATOR = "\u001f";
 const LOG_FORMAT = "--format=%H%x1f%s";
@@ -21,30 +22,35 @@ const EACH_ITEM = ".[]";
 
 /** @typedef {import("./cli-tools.mjs").Run} Run */
 
-/** @typedef {{ user: string; state: string; submittedAt: string }} Review */
+/** @typedef {{ user: string; state: string; submittedAt: string; association: string; commitId: string }} Review */
 
-/** @typedef {{ number: number; author: string; mergedAt: string | null; base: string; reviews: Review[] }} Pull */
+/** @typedef {{ number: number; author: string; mergedAt: string | null; base: string; headSha: string; reviews: Review[] }} Pull */
 
 /** @typedef {{ sha: string; subject: string }} Commit */
 
-/** @typedef {{ user: { login: string } | null; state: string; submitted_at: string | null }} ApiReview */
+/** @typedef {{ user: { login: string } | null; state: string; submitted_at: string | null; author_association: string; commit_id: string }} ApiReview */
 
-/** @typedef {{ number: number; user: { login: string } | null; merged_at: string | null; base: { ref: string } }} ApiPull */
+/** @typedef {{ number: number; user: { login: string } | null; merged_at: string | null; base: { ref: string }; head: { sha: string } }} ApiPull */
 
 /** @param {string} login @returns {boolean} */
 const isBot = (login) => login.toLowerCase().endsWith(BOT_SUFFIX);
 
-/** @param {Pull} pull @returns {number} distinct human reviewers, not the author, whose latest verdict review is an approval */
+/** @param {Pull} pull @returns {number} distinct team reviewers, not the author or a bot, whose latest verdict is an approval of the merged head */
 function approvalCount(pull) {
-  /** @type {Map<string, string>} */
+  /** @type {Map<string, Review>} */
   const latest = new Map();
   const verdicts = pull.reviews.filter((review) => VERDICT_STATES.includes(review.state));
   for (const review of verdicts.sort((a, b) => a.submittedAt.localeCompare(b.submittedAt))) {
-    latest.set(review.user.toLowerCase(), review.state);
+    latest.set(review.user.toLowerCase(), review);
   }
   const author = pull.author.toLowerCase();
   return [...latest].filter(
-    ([user, state]) => state === "APPROVED" && user !== author && !isBot(user),
+    ([user, review]) =>
+      review.state === "APPROVED" &&
+      TRUSTED_ASSOCIATIONS.includes(review.association) &&
+      review.commitId === pull.headSha &&
+      user !== author &&
+      !isBot(user),
   ).length;
 }
 
@@ -84,7 +90,15 @@ function reviewsOf(gh, repo, number) {
   return reviews.flatMap((review) =>
     review.user === null
       ? []
-      : [{ user: review.user.login, state: review.state, submittedAt: review.submitted_at ?? "" }],
+      : [
+          {
+            user: review.user.login,
+            state: review.state,
+            submittedAt: review.submitted_at ?? "",
+            association: review.author_association,
+            commitId: review.commit_id,
+          },
+        ],
   );
 }
 
@@ -105,6 +119,7 @@ function lookUpPulls(gh, repo, commits) {
         author: pull.user?.login ?? "",
         mergedAt: pull.merged_at,
         base: pull.base.ref,
+        headSha: pull.head.sha,
         reviews: cache.get(pull.number) ?? [],
       };
     });

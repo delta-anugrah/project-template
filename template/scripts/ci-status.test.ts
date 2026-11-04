@@ -5,12 +5,13 @@ const run = (
   status: string,
   conclusion: string | null,
   completedAt: string | null,
-  name = CI_CHECK,
+  { name = CI_CHECK, slug = "github-actions" }: { name?: string; slug?: string | null } = {},
 ) => ({
   name,
   status,
   conclusion,
   completed_at: completedAt,
+  app: slug === null ? null : { slug },
 });
 
 describe("ciGreen", () => {
@@ -44,7 +45,7 @@ describe("ciGreen", () => {
 
   it("a missing verify run is not green", () => {
     expect(ciGreen([]).green).toBe(false);
-    const other = [run("completed", "success", "2026-11-01T01:00:00Z", "lint")];
+    const other = [run("completed", "success", "2026-11-01T01:00:00Z", { name: "lint" })];
     const result = ciGreen(other);
     expect(result.green).toBe(false);
     expect(result.reason).toContain(CI_CHECK);
@@ -53,5 +54,19 @@ describe("ciGreen", () => {
   it("a skipped or cancelled run is not green", () => {
     expect(ciGreen([run("completed", "skipped", "2026-11-01T01:00:00Z")]).green).toBe(false);
     expect(ciGreen([run("completed", "cancelled", "2026-11-01T01:00:00Z")]).green).toBe(false);
+  });
+
+  it("a same-named run from another app is ignored", () => {
+    const forged = run("completed", "success", "2026-11-01T01:00:00Z", { slug: "evil-app" });
+    const result = ciGreen([forged]);
+    expect(result.green).toBe(false);
+    expect(result.reason).toContain(CI_CHECK);
+    expect(
+      ciGreen([run("completed", "success", "2026-11-01T01:00:00Z", { slug: null })]).green,
+    ).toBe(false);
+    const real = run("completed", "failure", "2026-11-01T01:00:00Z");
+    const late = run("completed", "success", "2026-11-01T09:00:00Z", { slug: "evil-app" });
+    expect(ciGreen([real, late]).green).toBe(false);
+    expect(ciGreen([run("completed", "success", "2026-11-01T01:00:00Z"), late]).green).toBe(true);
   });
 });

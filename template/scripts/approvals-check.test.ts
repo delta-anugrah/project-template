@@ -4,12 +4,21 @@ import { checkApprovals, judgeApprovals } from "./approvals-check.mjs";
 
 const SHA = "1234567".padEnd(40, "0");
 const commits = [{ sha: SHA, subject: "feat: add orders (#7)" }];
-const review = (user: string, state: string, submittedAt: string) => ({ user, state, submittedAt });
+const HEAD = "f".repeat(40);
+const review = (user: string, state: string, submittedAt: string, extra = {}) => ({
+  user,
+  state,
+  submittedAt,
+  association: "MEMBER",
+  commitId: HEAD,
+  ...extra,
+});
 const pr = (reviews: ReturnType<typeof review>[], extra = {}) => ({
   number: 7,
   author: "dev-a",
   mergedAt: "2026-11-01T00:00:00Z",
   base: "dev",
+  headSha: HEAD,
   reviews,
   ...extra,
 });
@@ -36,6 +45,29 @@ describe("judgeApprovals", () => {
       review("bob", "COMMENTED", "2026-11-01T02:00:00Z"),
     ];
     expect(judgeApprovals(commits, { [SHA]: [pr(reviews)] }, 1).failures).toEqual([]);
+  });
+
+  it("an approval from a reader outside the team does not count", () => {
+    for (const association of ["CONTRIBUTOR", "NONE", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", ""]) {
+      const reviews = [review("stranger", "APPROVED", "2026-11-01T01:00:00Z", { association })];
+      expect(judgeApprovals(commits, { [SHA]: [pr(reviews)] }, 1).failures).toEqual([
+        "1234567 feat: add orders (#7): PR #7 has 0 of 1 approvals",
+      ]);
+    }
+    for (const association of ["OWNER", "MEMBER", "COLLABORATOR"]) {
+      const reviews = [review("friend", "APPROVED", "2026-11-01T01:00:00Z", { association })];
+      expect(judgeApprovals(commits, { [SHA]: [pr(reviews)] }, 1).failures).toEqual([]);
+    }
+  });
+
+  it("an approval on an older commit does not count", () => {
+    const old = "e".repeat(40);
+    const reviews = [review("bob", "APPROVED", "2026-11-01T01:00:00Z", { commitId: old })];
+    expect(judgeApprovals(commits, { [SHA]: [pr(reviews)] }, 1).failures).toEqual([
+      "1234567 feat: add orders (#7): PR #7 has 0 of 1 approvals",
+    ]);
+    const renewed = [...reviews, review("bob", "APPROVED", "2026-11-01T02:00:00Z")];
+    expect(judgeApprovals(commits, { [SHA]: [pr(renewed)] }, 1).failures).toEqual([]);
   });
 
   it("a direct push fails", () => {
