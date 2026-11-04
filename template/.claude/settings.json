@@ -47,6 +47,8 @@
       "Read(./.env.example)"
     ],
     "ask": [
+      "Edit(./.mcp.json)",
+      "Write(./.mcp.json)",
       "Bash(git push)",
       "Bash(git push --all*)",
       "Bash(git push --mirror*)",

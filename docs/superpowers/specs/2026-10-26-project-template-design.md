@@ -599,7 +599,7 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - AGENTS.md is a symlink;
   - hooks exist and are called through their interpreter;
   - `settings.local.json` is not tracked;
-  - `enableAllProjectMcpServers` is not set;
+  - `enableAllProjectMcpServers` is not set, `enabledMcpjsonServers` is only `["context7"]`, and `.mcp.json` holds exactly the Context7 server;
   - the guard table passes;
   - there is no AI attribution in commits or the PR body;
   - every agent and skill is referenced somewhere (a skill, a hook or CLAUDE.md).

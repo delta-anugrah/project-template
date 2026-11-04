@@ -122,6 +122,8 @@ def test_context7_is_the_only_mcp_server(render):
     assert "mcp__context7__resolve-library-id" in allow
     assert "mcp__context7__query-docs" in allow
     assert not any(r.startswith("mcp__") and "context7" not in r for r in allow)
+    assert {"Edit(./.mcp.json)", "Write(./.mcp.json)"} <= set(s["permissions"]["ask"])
+    assert "checkMcp(" in (project / "scripts/ai-lint.mjs").read_text()
     claude_md = (project / "CLAUDE.md").read_text()
     assert "look it up with Context7" in claude_md
     assert ".mcp.json" in (project / ".template-owned").read_text().splitlines()
