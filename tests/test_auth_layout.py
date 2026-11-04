@@ -205,6 +205,14 @@ def test_better_auth_reads_the_parsed_config_only(render):
     assert 'ORG_PERSONAL_NAME = "Personal"' in text
 
 
+def test_auth_schema_int_test_ships_only_with_better_auth(render):
+    name = "better-auth.schema.int.test.ts"
+    text = (render(answers_set="full") / AUTH_DIR / name).read_text()
+    assert "auth schema matches the config" in text
+    assert 'from "better-auth/db/migration"' in text
+    assert not (render(answers_set="api-only") / AUTH_DIR / name).exists()
+
+
 def test_auth_mail_subjects_are_the_fixed_copy(render):
     text = (render(answers_set="full") / AUTH_DIR / "auth-mail.ts").read_text()
     for subject in (

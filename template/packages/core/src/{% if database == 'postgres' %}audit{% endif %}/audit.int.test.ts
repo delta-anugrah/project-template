@@ -60,4 +60,31 @@ describe("audit", () => {
     ]);
     expect(await rowsOf(targetId)).toEqual([]);
   });
+
+  it("audit row with a null tenant is written", async () => {
+    const targetId = newId();
+    const seen = await withRollback(db, async (trx) => {
+      await writeAudit(trx, {
+        action: "auth.sign_in_failed",
+        actorId: "anonymous",
+        tenantId: null,
+        targetType: "user",
+        targetId,
+        data: { reason: "INVALID_EMAIL_OR_PASSWORD" },
+      });
+      return trx
+        .selectFrom("audit_log")
+        .select(["action", "actor_id", "tenant_id", "data"])
+        .where("target_id", "=", targetId)
+        .execute();
+    });
+    expect(seen).toEqual([
+      {
+        action: "auth.sign_in_failed",
+        actor_id: "anonymous",
+        tenant_id: null,
+        data: { reason: "INVALID_EMAIL_OR_PASSWORD" },
+      },
+    ]);
+  });
 });

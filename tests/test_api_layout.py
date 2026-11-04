@@ -326,8 +326,8 @@ def test_orders_table_only_with_api(render):
     schema = (project / "db/schema.sql").read_text()
     assert "CREATE TABLE public.orders" in schema
     assert (
-        "    ('20261027000000'),\n    ('20261028000000'),\n    ('20261101000000');"
-        in schema
+        "    ('20261027000000'),\n    ('20261028000000'),\n    ('20261101000000'),\n"
+        "    ('20261105000000'),\n    ('20261105000001');" in schema
     )
     types = (project / "packages/core/src/db/schema.gen.ts").read_text()
     assert "export interface Orders {" in types and "  orders: Orders;" in types
@@ -340,7 +340,10 @@ def test_postgres_without_api_has_no_orders_table(render):
     assert not (worker / ORDERS_MIGRATION).exists()
     schema = (worker / "db/schema.sql").read_text()
     assert "orders" not in schema
-    assert "    ('20261027000000'),\n    ('20261101000000');" in schema
+    assert (
+        "    ('20261027000000'),\n    ('20261101000000'),\n    ('20261105000001');"
+        in schema
+    )
     assert "Orders" not in (worker / "packages/core/src/db/schema.gen.ts").read_text()
 
 

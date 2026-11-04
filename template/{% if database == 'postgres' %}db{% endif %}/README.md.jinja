@@ -18,6 +18,22 @@ Postgres 18, plain SQL migrations run by [dbmate](https://github.com/amacneil/db
 Locally, `compose.yml` creates both roles with the placeholder password `change-me` and the databases for the app and for the tests. In staging and prod the roles come from `infra` (ROOM-6) or the managed database, with real secrets; nothing in this repo creates them there.
 
 `dead_letter_jobs` holds the jobs the worker gave up on: the table exists with or without the worker, so adding the worker later needs no migration.
+{%- if auth == 'better-auth' %}
+
+## Auth schema
+
+Better Auth's tables (`user`, `session`, `account`, `verification`, `rateLimit`, `organization`, `member`, `invitation`) live in the Postgres schema `auth`, under Better Auth's own table and column names, so they never mix with the snake_case app tables. The base migration's default privileges cover `public` only, so `20261105000000_auth.sql` creates the schema, gives `app` `USAGE` on it and `SELECT`, `INSERT`, `UPDATE`, `DELETE` on its tables. `make db-types` leaves the schema out of `schema.gen.ts`: only `apps/api/src/auth` queries it.
+
+The tables are the output of `auth generate` for the instance in `apps/api/src/auth/better-auth.ts`, qualified with `auth.`. After a Better Auth upgrade or a new plugin, build core and generate again from `apps/api` with the local database up (the CLI reads `apps/api/.env`), then put the difference in a new migration:
+
+```bash
+pnpm exec tsc -b
+cd apps/api
+pnpm exec auth generate --config src/auth/auth-cli.ts --output /tmp/auth.sql --yes
+```
+
+`better-auth.schema.int.test.ts` fails when the config and the migrated database drift apart.
+{%- endif %}
 {%- if 'worker' in components %}
 
 ## Job queue
@@ -50,7 +66,7 @@ Three more helpers cover idempotency, the outbox and the audit log. Their writes
 
 - `createIdempotencyStore(db, clock)` backs `Idempotency-Key` (DATA-3). `begin(key, scope, requestHash)` returns `new`, `in_progress`, `replay` (stored status and body) or `mismatch` (same key, other request); only one of many parallel callers gets `new`. `complete(key, scope, { status, body }, trx)` stores the response in the business transaction and fails on a key that is not open (unknown, completed or expired). `release(key, scope)` frees a key whose request failed, so a retry can begin again; a completed key stays. Keys live `IDEMPOTENCY_TTL_MS` (24 hours); an expired key starts fresh.
 - `enqueueOutbox(trx, { type, payload })` stores an event that ships only if the transaction commits (DATA-1); {% if 'worker' in components %}the worker's relay (`apps/worker/src/runtime/outbox-relay.ts`) then sends it as a pg-boss job on the queue named by `type` (an event waits until a job with that queue name exists; the scan that finds such events, one `distinct` query over the unpublished rows, runs at most once every 5 minutes per worker process and warns once per type){% else %}the relay that publishes it comes with the worker{% endif %}.
-- `writeAudit(trx, { action, actorId, tenantId, targetType, targetId, data })` appends to `audit_log` (DATA-8).
+- `writeAudit(trx, { action, actorId, tenantId, targetType, targetId, data })` appends to `audit_log` (DATA-8). `tenantId` is `null` for an event that happens before any tenant exists, such as a failed sign-in.
 
 ## Safety
 

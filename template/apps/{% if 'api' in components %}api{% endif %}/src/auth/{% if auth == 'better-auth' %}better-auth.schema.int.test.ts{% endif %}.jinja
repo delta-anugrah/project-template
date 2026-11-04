@@ -1,0 +1,98 @@
+import {
+  createDatabase,
+  createLogger,
+  isUuid,
+  loadProcessConfig,
+  newId,
+  type MailMessage,
+} from "@{{ project_slug }}/core";
+import { getMigrations } from "better-auth/db/migration";
+import { sql, type Kysely } from "kysely";
+import { afterAll, describe, expect, it } from "vitest";
+import { AUTH_SCHEMA, buildAuthOptions, createAuth, type AuthDeps } from "./better-auth.js";
+
+const config = loadProcessConfig();
+const db = createDatabase(config.DATABASE_URL, {
+  onPoolError: (error) => {
+    throw error;
+  },
+});
+const sent: MailMessage[] = [];
+
+function deps(): AuthDeps {
+  return {
+    config,
+    db,
+    mailer: {
+      send: (message) => {
+        sent.push(message);
+        return Promise.resolve();
+      },
+    },
+    logger: createLogger({ config, source: "api", destination: { write: () => undefined } }),
+    audit: { record: () => Promise.resolve() },
+  };
+}
+
+/** Better Auth's tables in its default column names; nothing outside the auth module reads them. */
+type AuthRows = {
+  user: { id: string; email: string };
+  organization: { id: string; name: string };
+  member: { id: string; organizationId: string; userId: string; role: string };
+};
+
+const authRows = (db as unknown as Kysely<AuthRows>).withSchema(AUTH_SCHEMA);
+
+afterAll(() => db.destroy());
+
+describe("better auth schema", () => {
+  it("auth schema matches the config", async () => {
+    const plan = await getMigrations(buildAuthOptions(deps()));
+    expect(plan.toBeCreated).toEqual([]);
+    expect(plan.toBeAdded).toEqual([]);
+    expect(plan.toBeAddedIndexes).toEqual([]);
+    expect(plan.unsafeChanges).toEqual([]);
+    expect(plan.schemaProblems).toEqual([]);
+  });
+
+  it("sign-up rows land in the auth schema through the adapter transaction", async () => {
+    const email = `schema-${newId()}@sentinel.test`;
+    const auth = createAuth(deps());
+    const { user } = await auth.api.signUpEmail({
+      body: { name: "Schema Check", email, password: "correct-horse-battery" },
+    });
+    try {
+      const stored = await authRows
+        .selectFrom("user")
+        .select(["id", "email"])
+        .where("id", "=", user.id)
+        .execute();
+      expect(stored).toEqual([{ id: user.id, email }]);
+      const members = await authRows
+        .selectFrom("member")
+        .innerJoin("organization", "organization.id", "member.organizationId")
+        .select(["member.role", "member.organizationId", "organization.name"])
+        .where("member.userId", "=", user.id)
+        .execute();
+      expect(members.map(({ role, name }) => ({ role, name }))).toEqual([
+        { role: "owner", name: "Personal" },
+      ]);
+      expect(members.every(({ organizationId }) => isUuid(organizationId))).toBe(true);
+      const publicUsers = await sql<{ found: string | null }>`
+        select to_regclass('public."user"') as found
+      `.execute(db);
+      expect(publicUsers.rows[0]?.found).toBeNull();
+      expect(sent.map((message) => message.to)).toContain(email);
+    } finally {
+      await authRows
+        .deleteFrom("organization")
+        .where(
+          "id",
+          "in",
+          authRows.selectFrom("member").select("organizationId").where("userId", "=", user.id),
+        )
+        .execute();
+      await authRows.deleteFrom("user").where("id", "=", user.id).execute();
+    }
+  });
+});

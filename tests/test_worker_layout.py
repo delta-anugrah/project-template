@@ -98,7 +98,7 @@ def test_dead_letter_migration_exists_with_postgres(render, answers_set):
         assert column in up, column
     schema = (project / "db/schema.sql").read_text()
     assert "CREATE TABLE public.dead_letter_jobs" in schema
-    assert "('20261101000000');" in schema
+    assert "('20261101000000')," in schema
     types = (project / "packages/core/src/db/schema.gen.ts").read_text()
     assert "export interface DeadLetterJobs {" in types
     assert "  dead_letter_jobs: DeadLetterJobs;" in types

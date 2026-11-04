@@ -126,6 +126,86 @@ def test_migrations_never_drop_in_base(render):
     )
 
 
+AUTH_MIGRATION = "db/migrations/20261105000000_auth.sql"
+AUDIT_NULLABLE_MIGRATION = "db/migrations/20261105000001_audit_tenant_nullable.sql"
+AUTH_TABLES = (
+    "user",
+    "session",
+    "account",
+    "verification",
+    "rateLimit",
+    "organization",
+    "member",
+    "invitation",
+)
+GRANT_PATTERN = re.compile(r"^\s*GRANT\b.*?;", re.MULTILINE | re.DOTALL)
+
+
+def test_auth_migration_uses_schema_auth_and_grants_app(render):
+    project = render(answers_set="full")
+    text = (project / AUTH_MIGRATION).read_text()
+    up = text.split("-- migrate:down")[0]
+    assert up.lstrip().startswith("-- migrate:up")
+    assert "-- migrate:down" in text
+    assert "CREATE SCHEMA auth;" in up
+    assert "GRANT USAGE ON SCHEMA auth TO app;" in up
+    assert re.search(
+        r"ALTER DEFAULT PRIVILEGES IN SCHEMA auth\s+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app;",
+        up,
+    )
+    for grant in GRANT_PATTERN.findall(up):
+        assert not re.search(
+            r"\b(CREATE|ALL PRIVILEGES|TRUNCATE|REFERENCES|TRIGGER)\b", grant
+        ), grant
+    created = re.findall(r"CREATE TABLE (\S+)", up)
+    assert created, "no tables"
+    assert all(name.startswith("auth.") for name in created), created
+    assert {name.removeprefix("auth.").strip('"') for name in created} == set(
+        AUTH_TABLES
+    )
+    assert not re.search(r"\bdrop\b", text, re.IGNORECASE)
+    assert re.search(r"^-- .*Better Auth \d+\.\d+\.\d+", up, re.MULTILINE)
+
+
+def test_no_auth_migration_without_better_auth(render):
+    project = render(answers_set="api-only")
+    assert not (project / AUTH_MIGRATION).exists()
+    assert "CREATE SCHEMA" not in (project / "db/schema.sql").read_text()
+
+
+def test_audit_tenant_migration_follows_postgres(tmp_path):
+    for answers_set in ("full", "api-only", "worker-only"):
+        project = conftest.render_project(
+            tmp_path / answers_set, answers_set=answers_set
+        )
+        text = (project / AUDIT_NULLABLE_MIGRATION).read_text()
+        up = text.split("-- migrate:down")[0]
+        assert up.lstrip().startswith("-- migrate:up")
+        assert "ALTER TABLE audit_log ALTER COLUMN tenant_id DROP NOT NULL;" in up
+        assert not re.search(r"\bdrop (table|column)\b", text, re.IGNORECASE)
+        schema = (project / "db/schema.sql").read_text()
+        assert "    tenant_id text NOT NULL,\n    target_type" not in schema
+    web = conftest.render_project(tmp_path / "web-only", answers_set="web-only")
+    assert not (web / AUDIT_NULLABLE_MIGRATION).exists()
+
+
+def test_audit_tenant_type_is_nullable_in_core(render):
+    project = render(answers_set="full")
+    audit = (project / "packages/core/src/audit/audit.ts").read_text()
+    assert "tenantId: string | null;" in audit
+    types = (project / "packages/core/src/db/schema.gen.ts").read_text()
+    assert "  tenant_id: string | null;\n}\n\nexport interface DeadLetterJobs" in types
+    assert "AuthUser" not in types and "auth." not in types
+
+
+def test_schema_sql_has_the_auth_schema_only_with_better_auth(render):
+    full = (render(answers_set="full") / "db/schema.sql").read_text()
+    assert "CREATE SCHEMA auth;" in full
+    for table in AUTH_TABLES:
+        assert re.search(rf'CREATE TABLE auth\."?{table}"? \(', full), table
+    assert "    ('20261105000000'),\n    ('20261105000001');" in full
+
+
 def test_db_targets_are_listed_and_phony(render):
     project = render(answers_set="full")
     help_out = make(project, "help").stdout

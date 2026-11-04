@@ -7,7 +7,8 @@ import { newId } from "../ids.js";
 export type AuditEntry = {
   action: string;
   actorId: string;
-  tenantId: string;
+  /** Null for events that happen before any tenant exists, such as signing in. */
+  tenantId: string | null;
   targetType: string;
   targetId: string;
   data?: unknown;
