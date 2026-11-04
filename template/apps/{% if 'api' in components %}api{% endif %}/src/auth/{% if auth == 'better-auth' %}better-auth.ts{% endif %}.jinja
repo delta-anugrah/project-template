@@ -182,6 +182,9 @@ function advancedOptions(config: AuthConfig) {
   return {
     useSecureCookies: SECURE_COOKIE_ENVS.includes(config.APP_ENV),
     crossSubDomainCookies: domain === "" ? undefined : { enabled: true, domain },
+    // Better Auth turns both checks off when NODE_ENV is test; set here they hold in every env.
+    disableOriginCheck: false,
+    disableCSRFCheck: false,
     // The auth bridge overwrites this header with Fastify's request.ip (decision 9).
     ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
     database: { generateId: () => newId() },

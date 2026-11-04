@@ -133,6 +133,13 @@ describe("buildAuthOptions", () => {
     expect(optionsWith().advanced.ipAddress).toEqual({ ipAddressHeaders: ["x-forwarded-for"] });
   });
 
+  it("origin and csrf checks stay on whatever NODE_ENV says", () => {
+    expect(optionsWith().advanced).toMatchObject({
+      disableOriginCheck: false,
+      disableCSRFCheck: false,
+    });
+  });
+
   it("email and password follow decision 11", () => {
     const options = optionsWith();
     expect(options.emailAndPassword).toMatchObject({
@@ -173,6 +180,19 @@ describe("buildAuthOptions", () => {
     const [line] = capture.lines();
     expect(line).toMatchObject({ level: "warn", msg: "sentinel warning" });
     expect(JSON.stringify(line)).not.toContain("a@b.test");
+  });
+
+  it("a forwarded pg error never logs the email in its detail", () => {
+    const capture = captureLogger();
+    const options = buildAuthOptions(depsWith({}, { logger: capture.logger }));
+    const pgError = Object.assign(
+      new Error('duplicate key value violates unique constraint "user_email_key"'),
+      { code: "23505", detail: "Key (email)=(taken@sentinel.test) already exists." },
+    );
+    options.logger.log("error", "Failed to create user", pgError);
+    const [line] = capture.lines();
+    expect(line).toMatchObject({ level: "error", msg: "Failed to create user" });
+    expect(JSON.stringify(line)).not.toContain("taken@sentinel.test");
   });
 });
 

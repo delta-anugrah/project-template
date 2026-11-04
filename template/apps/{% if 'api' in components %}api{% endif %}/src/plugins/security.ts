@@ -11,9 +11,13 @@ const ONE_MINUTE_MS = 60_000;
 export async function registerSecurity(
   app: FastifyInstance,
   config: { API_CORS_ORIGINS: readonly string[] },
+  options: { credentials: boolean } = { credentials: false },
 ): Promise<void> {
   await app.register(helmet);
   const origins = [...config.API_CORS_ORIGINS];
-  await app.register(cors, { origin: origins.length > 0 ? origins : false });
+  await app.register(cors, {
+    origin: origins.length > 0 ? origins : false,
+    credentials: options.credentials,
+  });
   await app.register(rateLimit, { max: RATE_LIMIT_PER_MINUTE, timeWindow: ONE_MINUTE_MS });
 }

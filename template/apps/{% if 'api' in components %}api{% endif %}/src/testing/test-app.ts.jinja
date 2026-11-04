@@ -7,24 +7,51 @@ import {
   type AppConfig,
   type DB,
   type Logger,
+{%- if auth == 'better-auth' %}
+  type MailMessage,
+{%- endif %}
 } from "@{{ project_slug }}/core";
 import type { FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
 import { buildApp } from "../app.js";
+{%- if auth == 'better-auth' %}
+import { createAuth, type Auth } from "../auth/better-auth.js";
+import { devSessionResolver, type SessionResolver } from "../auth/session.js";
+{%- else %}
 import { devSessionResolver } from "../auth/session.js";
+{%- endif %}
 
 export type TestApp = {
   app: FastifyInstance;
   db: Kysely<DB>;
   config: AppConfig;
   logger: Logger;
+{%- if auth == 'better-auth' %}
+  /** The real Better Auth instance the app serves under /auth. */
+  auth: Auth;
+  /** Every message Better Auth sent, in order; nothing leaves the process. */
+  sentMail: MailMessage[];
+{%- endif %}
   /** Closes the app, then the pool; call it in afterAll. */
   close: () => Promise<void>;
 };
+{%- if auth == 'better-auth' %}
+
+export type TestAppOptions = {
+  poolMax?: number;
+  config?: Partial<AppConfig>;
+  sessions?: SessionResolver;
+};
+{%- endif %}
 
 /** The real app on the test database, with a silent logger and dev sessions from x-dev-* headers. */
+{%- if auth == 'better-auth' %}
+export async function buildTestApp(options: TestAppOptions = {}): Promise<TestApp> {
+  const config = { ...loadProcessConfig(), ...options.config };
+{%- else %}
 export async function buildTestApp(options: { poolMax?: number } = {}): Promise<TestApp> {
   const config = loadProcessConfig();
+{%- endif %}
   const logger = createLogger({ config, source: "api", destination: { write: () => undefined } });
   const db = createDatabase(config.DATABASE_URL, {
     ...(options.poolMax === undefined ? {} : { max: options.poolMax }),
@@ -32,18 +59,38 @@ export async function buildTestApp(options: { poolMax?: number } = {}): Promise<
       throw error;
     },
   });
+{%- if auth == 'better-auth' %}
+  const sentMail: MailMessage[] = [];
+  const mailer = {
+    send: (message: MailMessage) => {
+      sentMail.push(message);
+      return Promise.resolve();
+    },
+  };
+  const audit = { record: () => Promise.resolve() };
+  const auth = createAuth({ config, db, mailer, logger, audit });
+{%- endif %}
   const app = await buildApp({
     config,
     logger,
     db,
     clock: systemClock,
+{%- if auth == 'better-auth' %}
+    sessions: options.sessions ?? devSessionResolver(),
+    auth,
+{%- else %}
     sessions: devSessionResolver(),
+{%- endif %}
   });
   return {
     app,
     db,
     config,
     logger,
+{%- if auth == 'better-auth' %}
+    auth,
+    sentMail,
+{%- endif %}
     close: async () => {
       await app.close();
       await db.destroy();

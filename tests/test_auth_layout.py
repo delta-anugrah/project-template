@@ -181,8 +181,18 @@ def test_mailer_failure_code_is_in_core_for_every_answer(render):
 
 
 TEMPLATE_HEADER = "// managed by project-template: change it upstream"
-TEMPLATE_OWNED_AUTH_FILES = ("better-auth.ts", "auth-mail.ts", "auth-cli.ts")
-BETTER_AUTH_FILES = (*TEMPLATE_OWNED_AUTH_FILES, "roles.ts", "better-auth.test.ts")
+TEMPLATE_OWNED_AUTH_FILES = (
+    "better-auth.ts",
+    "auth-mail.ts",
+    "auth-cli.ts",
+    "auth.routes.ts",
+)
+BETTER_AUTH_FILES = (
+    *TEMPLATE_OWNED_AUTH_FILES,
+    "roles.ts",
+    "better-auth.test.ts",
+    "auth.routes.int.test.ts",
+)
 
 
 def test_better_auth_instance_files_ship_only_with_better_auth(render):
@@ -203,6 +213,32 @@ def test_better_auth_reads_the_parsed_config_only(render):
     assert "console." not in text
     assert "schemaName: AUTH_SCHEMA" in text and 'AUTH_SCHEMA = "auth"' in text
     assert 'ORG_PERSONAL_NAME = "Personal"' in text
+
+
+def test_auth_bridge_is_wired_only_with_better_auth(render):
+    full = render(answers_set="full") / "apps/api/src"
+    app = (full / "app.ts").read_text()
+    assert "auth?: Auth;" in app
+    assert (
+        "registerSecurity(app, config, { credentials: deps.auth !== undefined })" in app
+    )
+    assert "authRoutes(app, { auth: deps.auth, baseUrl: config.AUTH_BASE_URL })" in app
+    bridge = (full / "auth/auth.routes.ts").read_text()
+    assert 'headers.set("x-forwarded-for", request.ip)' in bridge
+    assert "getSetCookie()" in bridge and "schema: { hide: true }" in bridge
+    helper = (full / "testing/test-app.ts").read_text()
+    assert "sentMail: MailMessage[];" in helper and "createAuth(" in helper
+    none = render(answers_set="api-only") / "apps/api/src"
+    app = (none / "app.ts").read_text()
+    assert "authRoutes" not in app and "await registerSecurity(app, config);" in app
+    assert "sentMail" not in (none / "testing/test-app.ts").read_text()
+    security = (none / "plugins/security.ts").read_text()
+    assert "options: { credentials: boolean } = { credentials: false }" in security
+
+
+def test_better_auth_keeps_origin_checks_on_in_tests(render):
+    text = (render(answers_set="full") / AUTH_DIR / "better-auth.ts").read_text()
+    assert "disableOriginCheck: false," in text and "disableCSRFCheck: false," in text
 
 
 def test_auth_schema_int_test_ships_only_with_better_auth(render):

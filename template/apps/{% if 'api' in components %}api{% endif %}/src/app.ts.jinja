@@ -2,6 +2,10 @@ import type { AppConfig, Clock, DB, Logger } from "@{{ project_slug }}/core";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import type { Kysely } from "kysely";
+{%- if auth == 'better-auth' %}
+import { authRoutes } from "./auth/auth.routes.js";
+import type { Auth } from "./auth/better-auth.js";
+{%- endif %}
 import { registerRoutePolicies } from "./auth/policy.js";
 import type { SessionResolver } from "./auth/session.js";
 import { healthRoutes } from "./health/health.routes.js";
@@ -24,6 +28,10 @@ export type AppDeps = {
   db: Kysely<DB>;
   clock: Clock;
   sessions: SessionResolver;
+{%- if auth == 'better-auth' %}
+  /** Served under /auth/* when given; CORS then lets the listed origins send cookies. */
+  auth?: Auth;
+{%- endif %}
 };
 
 /** Fastify reads a plain number as "trust nothing", so a hop count is a function; 0 turns the header off. */
@@ -50,10 +58,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await registerOpenApi(app, { title: config.project, version: config.APP_VERSION });
   registerRequestContext(app, { logger });
   registerRoutePolicies(app, ROUTE_ALLOWLIST);
+{%- if auth == 'better-auth' %}
+  await registerSecurity(app, config, { credentials: deps.auth !== undefined });
+{%- else %}
   await registerSecurity(app, config);
+{%- endif %}
   registerSessionResolution(app, sessions);
   registerErrorHandling(app, logger);
   healthRoutes(app, { release: config.release, db });
+{%- if auth == 'better-auth' %}
+  if (deps.auth !== undefined) authRoutes(app, { auth: deps.auth, baseUrl: config.AUTH_BASE_URL });
+{%- endif %}
   ordersRoutes(app, { db, clock, logger });
   if (config.APP_ENV === "test") errorLeakRoutes(app, db);
   return app;
