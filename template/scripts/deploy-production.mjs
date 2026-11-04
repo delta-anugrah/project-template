@@ -45,13 +45,25 @@ function planOrProblems({ plan, problems }, print) {
   return plan;
 }
 
-/** @param {Plan} suggestion @param {string | undefined} version @param {{ git: Git; gh: Run; ask: Deps["ask"]; latest: string | undefined }} context @returns {Promise<{ plan: Plan | null; problems: string[] }>} the plan for the version typed, or V, or the suggestion on Enter */
-async function planVersion(suggestion, version, { git, gh, ask, latest }) {
-  const typed = version ?? (await ask(`Version [${suggestion.suggested}]: `)).trim();
-  const wanted = typed === "" ? suggestion.suggested : typed;
+/** @typedef {{ git: Git; gh: Run; latest: string | undefined }} Context */
+
+/** @param {string} wanted the version typed or given as V @param {Context} context @returns {Promise<{ plan: Plan | null; problems: string[] }>} the plan for that version, knowing whether a GitHub Release already has it */
+async function planFor(wanted, { git, gh, latest }) {
   const normal = normalizeVersion(wanted);
   const exists = normal !== null && (await releaseExists(gh, normal));
   return planRelease({ git, latest, version: wanted, releaseExists: exists });
+}
+
+/** @param {string | undefined} version V, when given @param {Context} context @returns {Promise<{ plan: Plan | null; problems: string[] }>} with V, the plan for it (so a hotfix whose tag is already at main HEAD can run again); else the plan that carries the suggestion */
+function firstPlan(version, context) {
+  if (version !== undefined) return planFor(version, context);
+  return Promise.resolve(planRelease({ git: context.git, latest: context.latest }));
+}
+
+/** @param {Plan} first @param {Deps["ask"]} ask @param {Context} context @returns {Promise<{ plan: Plan | null; problems: string[] }>} the plan for the version typed, or the suggestion on Enter */
+async function askedPlan(first, ask, context) {
+  const typed = (await ask(`Version [${first.suggested}]: `)).trim();
+  return planFor(typed === "" ? first.suggested : typed, context);
 }
 
 /** @param {Plan & { version: string }} plan @param {Deps} deps @returns {Promise<number>} 0 when the release run succeeded */
@@ -76,15 +88,13 @@ export async function deployProduction({ version, interactive }, deps) {
   const { git, gh, ask, print } = deps;
   if (version === undefined && !interactive) throw new Error(NO_TERMINAL);
   await fetchOrigin(git, ["--tags"]);
-  const latest = (await latestRelease(gh)) ?? undefined;
-  const suggestion = planOrProblems(planRelease({ git, latest }), print);
-  if (suggestion === null) return FAILED_EXIT;
-  print(modeLine(suggestion));
-  await printCommits(git, suggestion, print);
-  const plan = planOrProblems(
-    await planVersion(suggestion, version, { git, gh, ask, latest }),
-    print,
-  );
+  const context = { git, gh, latest: (await latestRelease(gh)) ?? undefined };
+  const first = planOrProblems(await firstPlan(version, context), print);
+  if (first === null) return FAILED_EXIT;
+  print(modeLine(first));
+  await printCommits(git, first, print);
+  const plan =
+    version === undefined ? planOrProblems(await askedPlan(first, ask, context), print) : first;
   if (plan?.version === undefined) return FAILED_EXIT;
   const confirmed =
     version !== undefined ||

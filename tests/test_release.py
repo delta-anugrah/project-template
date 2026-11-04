@@ -105,6 +105,31 @@ def test_release_plan_modes(render, tmp_path):
     assert BLOCKED_BY_HOTFIX in (result.stdout + result.stderr).splitlines()
 
 
+def test_release_plan_hotfix_rerun_with_the_tag_at_main_head(render, tmp_path):
+    project = render(answers_set="full")
+    rerun = remote_with_release(tmp_path)
+    git_ok(rerun.work, "checkout", "main")
+    fix = commit(rerun.work, "fix(api): reject a bad token")
+    git_ok(rerun.work, "tag", "v1.0.1")
+    rerun.publish()
+    result = plan(project, rerun, "--version", "1.0.1", "--latest", "v1.0.0")
+    assert result.returncode == 0, result.stderr
+    found = json.loads(result.stdout)
+    assert (found["mode"], found["target"], found["version"]) == (
+        "hotfix",
+        fix,
+        "1.0.1",
+    )
+    released = plan(
+        project, rerun, "--version", "1.0.1", "--latest", "v1.0.0", "--release-exists"
+    )
+    assert released.returncode == 1
+    assert BLOCKED_BY_HOTFIX in released.stderr.splitlines()
+    other = plan(project, rerun, "--version", "1.0.2", "--latest", "v1.0.0")
+    assert other.returncode == 1
+    assert BLOCKED_BY_HOTFIX in other.stderr.splitlines()
+
+
 def test_release_plan_without_a_release(render, tmp_path):
     project = render(answers_set="full")
     remote = Remote(tmp_path)
@@ -1177,6 +1202,19 @@ def test_release_tag_step_reads_the_notes_file(render, tmp_path):
     result, _ = run_step(step, project, tmp_path, {**env, **again.env})
     assert result.returncode == 0, result.stderr
     assert again.calls() == []
+
+
+def test_release_tag_step_refuses_a_tag_at_another_commit(render, tmp_path):
+    project = git_project(render)
+    git_ok(project, "tag", "v0.1.0")
+    other = commit(project, "fix: later")
+    step = release_step(project, "publish", "tag")
+    gh = FakeGh(tmp_path, [])
+    env = {**gh.env, "VERSION": "0.1.0", "TARGET": other}
+    result, _ = run_step(step, project, tmp_path, env)
+    assert result.returncode == 1
+    assert result.stdout.startswith("::error::v0.1.0 already points at")
+    assert gh.calls() == []
 
 
 def production_table(*extra):

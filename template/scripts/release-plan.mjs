@@ -85,15 +85,15 @@ function mainIsAncestor(git) {
   throw new Error(`git ${args.join(" ")} failed with exit ${code}: ${stderr.trim()}`);
 }
 
-/** @param {Git} git @returns {{ mode: Mode; branch: "staging" | "main"; target: string | null }} target is null when staging does not exist */
-function readMode(git) {
+/** @param {Git} git @param {string | null} pending a tag at main HEAD that is no obstacle: the version being released, with no GitHub Release yet @returns {{ mode: Mode; branch: "staging" | "main"; target: string | null }} target is null when staging does not exist */
+function readMode(git, pending) {
   const main = revParse(git, MAIN_REF);
   const staging = revParse(git, STAGING_REF);
   if (staging === null) return { mode: "normal", branch: "staging", target: null };
   const ancestor = main === null || mainIsAncestor(git);
   const tags =
     main === null ? "" : mustOutput("git", git, ["tag", "--points-at", main, "--list", "v*"]);
-  const [mainHeadTag = null] = linesOf(tags);
+  const [mainHeadTag = null] = linesOf(tags).filter((tag) => tag !== pending);
   const mode = releaseMode({ mainIsAncestorOfStaging: ancestor, mainHeadTag });
   return mode === "hotfix"
     ? { mode, branch: "main", target: main }
@@ -105,6 +105,10 @@ function startTag(git, latest, target, wanted) {
   if (latest !== undefined) return `v${normalizeVersion(latest)}`;
   return latestTag(git, target, wanted === null ? null : `v${wanted}`);
 }
+
+/** @param {string | null} wanted the normalized version being released @param {boolean | undefined} releaseExists @returns {string | null} its tag while it has no GitHub Release, so a failed hotfix publish can run again */
+const pendingTag = (wanted, releaseExists) =>
+  wanted === null || releaseExists === true ? null : `v${wanted}`;
 
 /** @param {string} problem @returns {{ plan: null; problems: string[] }} */
 const refused = (problem) => ({ plan: null, problems: [problem] });
@@ -130,10 +134,10 @@ function latestProblem(latest) {
 export function planRelease({ git, version, latest, releaseExists }) {
   const badLatest = latestProblem(latest);
   if (badLatest !== null) return refused(badLatest);
-  const { mode, branch, target } = readMode(git);
+  const wanted = version === undefined ? null : normalizeVersion(version);
+  const { mode, branch, target } = readMode(git, pendingTag(wanted, releaseExists));
   if (mode === "blocked") return refused(BLOCKED_BY_HOTFIX);
   if (target === null) return refused(STAGING_MISSING);
-  const wanted = version === undefined ? null : normalizeVersion(version);
   const from = startTag(git, latest, target, wanted);
   if (from !== null && revParse(git, `refs/tags/${from}`) === null) {
     return refused(`tag ${from} does not exist`);

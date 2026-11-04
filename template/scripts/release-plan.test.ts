@@ -105,6 +105,27 @@ describe("planRelease with an injected git", () => {
     expect(problems).toEqual(["--latest must be x.y.z or vx.y.z, got: vfoo"]);
   });
 
+  it("hotfix re-run with the tag at main HEAD plans hotfix", () => {
+    const MAIN = "d".repeat(40);
+    const git = (args: string[]) => {
+      const line = args.join(" ");
+      if (line.includes("origin/main^{commit}")) return { code: 0, stdout: `${MAIN}\n` };
+      if (line.includes("refs/tags/v1.0.1^{commit}")) return { code: 0, stdout: `${MAIN}\n` };
+      if (line.includes("refs/tags/")) return { code: 0, stdout: `${SHA}\n` };
+      if (args[0] === "rev-parse") return { code: 0, stdout: `${SHA}\n` };
+      if (line.startsWith("merge-base")) return { code: 1, stdout: "" };
+      if (line.startsWith("tag --points-at")) return { code: 0, stdout: "v1.0.1\n" };
+      return { code: 0, stdout: "" };
+    };
+    const rerun = planRelease({ git, version: "1.0.1", latest: "v1.0.0" });
+    expect(rerun.problems).toEqual([]);
+    expect(rerun.plan?.mode).toBe("hotfix");
+    expect(rerun.plan?.target).toBe(MAIN);
+    const released = planRelease({ git, version: "1.0.1", latest: "v1.0.0", releaseExists: true });
+    expect(released.problems).toEqual([BLOCKED_BY_HOTFIX]);
+    expect(planRelease({ git, latest: "v1.0.0" }).problems).toEqual([BLOCKED_BY_HOTFIX]);
+  });
+
   it("refuses a version that already has a GitHub Release", () => {
     const git = (args: string[]) =>
       args.some((arg) => arg.startsWith("refs/tags/"))

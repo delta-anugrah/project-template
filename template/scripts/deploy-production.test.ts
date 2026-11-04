@@ -129,6 +129,19 @@ describe("deployProduction", () => {
     expect(lines[0]).toContain("hotfix");
   });
 
+  it("re-runs a hotfix whose tag is already at main HEAD but has no release", async () => {
+    const rerun: Answer[] = [
+      ...hotfixGit,
+      ["tag --points-at", ok("v1.0.1\n")],
+      ["rev-parse --verify --quiet refs/tags/v1.0.1^{commit}", ok(`${MAIN}\n`)],
+    ];
+    const { gh, deps } = setup([], rerun);
+    expect(await deployProduction({ version: "1.0.1", interactive: false }, deps)).toBe(0);
+    expect(dispatches(gh.calls)).toEqual([
+      ["workflow", "run", "release.yml", "--ref", "main", "-f", "version=1.0.1"],
+    ]);
+  });
+
   it("deploy-production stops when blocked", async () => {
     const { gh, lines, deps } = setup([], blockedGit);
     expect(await deployProduction({ version: "1.1.0", interactive: false }, deps)).toBe(1);

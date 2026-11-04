@@ -404,7 +404,10 @@ def test_release_workflow_order_and_permissions(render):
         "name": "hotfix",
     }
     assert jobs["publish"]["needs"] == ["plan", "digests", "image"]
-    assert "!cancelled()" in jobs["publish"]["if"]
+    assert jobs["publish"]["if"] == (
+        "${{ !cancelled() && needs.plan.result == 'success' && "
+        "(needs.digests.result == 'success' || needs.image.result == 'success') }}"
+    )
     ids = step_ids(jobs["publish"])
     assert [i for i in ids if i in PUBLISH_ORDER] == PUBLISH_ORDER
     steps = {s.get("id"): s for s in jobs["publish"]["steps"]}
