@@ -4,9 +4,12 @@
     "commit": "",
     "pr": ""
   },
+  "enabledMcpjsonServers": ["context7"],
   "permissions": {
     "disableBypassPermissionsMode": "disable",
     "allow": [
+      "mcp__context7__resolve-library-id",
+      "mcp__context7__query-docs",
       "Bash(git status *)",
       "Bash(git log *)",
       "Bash(git diff *)",
