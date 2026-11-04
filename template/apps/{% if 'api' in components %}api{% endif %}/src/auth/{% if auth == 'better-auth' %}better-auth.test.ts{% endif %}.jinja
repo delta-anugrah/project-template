@@ -1,0 +1,272 @@
+import {
+  AppError,
+  createDatabase,
+  createLogger,
+  isUuid,
+  loadConfig,
+  type AppConfig,
+  type Logger,
+  type Mailer,
+  type MailMessage,
+} from "@{{ project_slug }}/core";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { invitationMessage, MAIL_SUBJECTS } from "./auth-mail.js";
+import {
+  buildAuthOptions,
+  ORG_PERSONAL_NAME,
+  type AuthAudit,
+  type AuthDeps,
+} from "./better-auth.js";
+import { permissionsOf, ROLE_PERMISSIONS } from "./roles.js";
+
+const SECRET = "sentinel-secret-sentinel-secret-0042";
+const BASE_URL = "https://auth.sentinel.test";
+const WEB_ORIGIN = "https://web.sentinel.test";
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7/;
+
+const config: AppConfig = loadConfig({
+  APP_ENV: "test",
+  DATABASE_URL: "postgres://app:app@127.0.0.1:1/sentinel",
+  MIGRATOR_DATABASE_URL: "postgres://migrator:migrator@127.0.0.1:1/sentinel",
+  AUTH_SECRET: SECRET,
+  AUTH_BASE_URL: BASE_URL,
+  API_CORS_ORIGINS: WEB_ORIGIN,
+});
+const db = createDatabase(config.DATABASE_URL, { onPoolError: () => undefined });
+const noAudit: AuthAudit = { record: () => Promise.resolve() };
+
+afterAll(async () => {
+  await db.destroy();
+});
+
+function captureLogger(): { logger: Logger; lines: () => Record<string, unknown>[] } {
+  const written: string[] = [];
+  const logger = createLogger({
+    config: { project: "test", APP_ENV: "test", release: "0.0.0+test", LOG_LEVEL: "debug" },
+    source: "api",
+    destination: { write: (line: string) => written.push(line) },
+  });
+  return {
+    logger,
+    lines: () => written.map((line) => JSON.parse(line) as Record<string, unknown>),
+  };
+}
+
+function depsWith(overrides: Partial<AppConfig> = {}, parts: Partial<AuthDeps> = {}): AuthDeps {
+  return {
+    config: { ...config, ...overrides },
+    db,
+    mailer: { send: () => Promise.resolve() },
+    logger: captureLogger().logger,
+    audit: noAudit,
+    ...parts,
+  };
+}
+
+const optionsWith = (overrides: Partial<AppConfig> = {}) => buildAuthOptions(depsWith(overrides));
+
+describe("buildAuthOptions", () => {
+  it("options read only the parsed config", () => {
+    const options = optionsWith();
+    expect(options.secret).toBe(SECRET);
+    expect(options.baseURL).toBe(BASE_URL);
+    expect(options.basePath).toBe("/auth");
+    expect(options.trustedOrigins).toEqual([WEB_ORIGIN]);
+    expect(options.database).toMatchObject({ db, type: "postgres", schemaName: "auth" });
+    expect(options.database.transaction).toBe(true);
+    expect(options.telemetry).toEqual({ enabled: false });
+  });
+
+  it("google is on only with both keys", () => {
+    expect(optionsWith().socialProviders).toEqual({});
+    const google = optionsWith({
+      AUTH_GOOGLE_CLIENT_ID: "sentinel-id",
+      AUTH_GOOGLE_CLIENT_SECRET: "sentinel-secret",
+    }).socialProviders;
+    expect(google).toEqual({
+      google: { clientId: "sentinel-id", clientSecret: "sentinel-secret" },
+    });
+    expect(optionsWith({ AUTH_GOOGLE_CLIENT_ID: "only-id" }).socialProviders).toEqual({});
+  });
+
+  it("account linking is off", () => {
+    expect(optionsWith().account.accountLinking.enabled).toBe(false);
+  });
+
+  it("secure cookies in staging and prod only", () => {
+    const secure = (["local", "test", "staging", "prod"] as const).map(
+      (APP_ENV) => optionsWith({ APP_ENV }).advanced.useSecureCookies,
+    );
+    expect(secure).toEqual([false, false, true, true]);
+  });
+
+  it("cookie domain turns on cross-subdomain cookies", () => {
+    expect(optionsWith().advanced.crossSubDomainCookies).toBeUndefined();
+    expect(
+      optionsWith({ AUTH_COOKIE_DOMAIN: "sentinel.test" }).advanced.crossSubDomainCookies,
+    ).toEqual({ enabled: true, domain: "sentinel.test" });
+  });
+
+  it("rate limit rules match decision 10", () => {
+    expect(optionsWith().rateLimit).toEqual({
+      enabled: true,
+      storage: "database",
+      window: 60,
+      max: 100,
+      customRules: {
+        "/sign-in/email": { window: 60, max: 5 },
+        "/sign-up/email": { window: 60, max: 5 },
+        "/request-password-reset": { window: 60, max: 3 },
+        "/send-verification-email": { window: 60, max: 3 },
+        "/reset-password": { window: 60, max: 5 },
+      },
+    });
+  });
+
+  it("ids are uuidv7", () => {
+    const id = optionsWith().advanced.database.generateId();
+    expect(isUuid(id)).toBe(true);
+    expect(id).toMatch(UUID_V7);
+  });
+
+  it("client ip header is x-forwarded-for only", () => {
+    expect(optionsWith().advanced.ipAddress).toEqual({ ipAddressHeaders: ["x-forwarded-for"] });
+  });
+
+  it("email and password follow decision 11", () => {
+    const options = optionsWith();
+    expect(options.emailAndPassword).toMatchObject({
+      enabled: true,
+      requireEmailVerification: true,
+      minPasswordLength: 12,
+      maxPasswordLength: 128,
+      revokeSessionsOnPasswordReset: true,
+      resetPasswordTokenExpiresIn: 3600,
+    });
+    expect(options.emailVerification).toMatchObject({
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      expiresIn: 3600,
+    });
+  });
+
+  it("sessions last 7 days, refresh after 1 day and skip the cookie cache", () => {
+    expect(optionsWith().session).toEqual({
+      expiresIn: 604_800,
+      updateAge: 86_400,
+      cookieCache: { enabled: false },
+    });
+  });
+
+  it("the organization plugin and the tenant hooks are wired", () => {
+    const options = optionsWith();
+    expect(options.plugins.map((plugin) => plugin.id)).toEqual(["organization"]);
+    expect(options.databaseHooks.user.create.after).toBeTypeOf("function");
+    expect(options.databaseHooks.session.create.before).toBeTypeOf("function");
+    expect(ORG_PERSONAL_NAME).toBe("Personal");
+  });
+
+  it("better auth logs go to the core logger", () => {
+    const capture = captureLogger();
+    const options = buildAuthOptions(depsWith({}, { logger: capture.logger }));
+    options.logger.log("warn", "sentinel warning", { email: "a@b.test" });
+    const [line] = capture.lines();
+    expect(line).toMatchObject({ level: "warn", msg: "sentinel warning" });
+    expect(JSON.stringify(line)).not.toContain("a@b.test");
+  });
+});
+
+describe("auth mail", () => {
+  const user = {
+    id: "u1",
+    email: "owner@sentinel.test",
+    name: "Owner",
+    emailVerified: false,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+
+  it("sends the reset mail without waiting for it", async () => {
+    const sent: MailMessage[] = [];
+    let release = (): void => undefined;
+    const mailer: Mailer = {
+      send: (message) => {
+        sent.push(message);
+        return new Promise((resolve) => (release = resolve));
+      },
+    };
+    const options = buildAuthOptions(depsWith({}, { mailer }));
+    await options.emailAndPassword.sendResetPassword({ user, url: "https://x.test/r" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: user.email, subject: "Reset your password" });
+    expect(sent[0]?.text).toContain("https://x.test/r");
+    release();
+  });
+
+  it("sends the verification mail with its subject", async () => {
+    const send = vi.fn<Mailer["send"]>(() => Promise.resolve());
+    const options = buildAuthOptions(depsWith({}, { mailer: { send } }));
+    await options.emailVerification.sendVerificationEmail({ user, url: "https://x.test/v" });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ to: user.email, subject: MAIL_SUBJECTS.verifyEmail }),
+    );
+  });
+
+  it("a failed mail logs MAIL_FAILED and no address", async () => {
+    const capture = captureLogger();
+    const mailer: Mailer = {
+      send: () => Promise.reject(new Error(`smtp refused ${user.email}`)),
+    };
+    const options = buildAuthOptions(depsWith({}, { mailer, logger: capture.logger }));
+    await options.emailVerification.sendVerificationEmail({ user, url: "https://x.test/v" });
+    await vi.waitFor(() => expect(capture.lines()).toHaveLength(1));
+    const [line] = capture.lines();
+    expect(line).toMatchObject({ level: "error", errorCode: "MAIL_FAILED" });
+    expect(JSON.stringify(line)).not.toContain(user.email);
+  });
+
+  it("keeps the mailer's own MAIL_FAILED error", async () => {
+    const capture = captureLogger();
+    const failure = new AppError("MAIL_FAILED", "the email could not be sent");
+    const mailer: Mailer = { send: () => Promise.reject(failure) };
+    const options = buildAuthOptions(depsWith({}, { mailer, logger: capture.logger }));
+    await options.emailVerification.sendVerificationEmail({ user, url: "https://x.test/v" });
+    await vi.waitFor(() => expect(capture.lines()).toHaveLength(1));
+    expect(capture.lines()[0]).toMatchObject({ errorCode: "MAIL_FAILED" });
+  });
+
+  it("names the organization in the invitation subject", () => {
+    const message = invitationMessage({
+      to: "guest@sentinel.test",
+      organization: "Acme",
+      inviter: "Owner",
+      invitationId: "inv-1",
+    });
+    expect(message.subject).toBe("You are invited to Acme");
+    expect(message.text).toContain("inv-1");
+  });
+});
+
+describe("permissionsOf", () => {
+  it("permissionsOf unions comma roles and ignores unknown ones", () => {
+    expect(permissionsOf("member")).toEqual(["orders:read"]);
+    expect(new Set(permissionsOf("admin,member"))).toEqual(new Set(ROLE_PERMISSIONS.admin));
+    expect(permissionsOf("member, ghost")).toEqual(["orders:read"]);
+    expect(permissionsOf("ghost")).toEqual([]);
+    expect(permissionsOf("")).toEqual([]);
+  });
+
+  it("owner and admin can create, read and delete orders", () => {
+    for (const role of ["owner", "admin"]) {
+      expect([...permissionsOf(role)].sort()).toEqual([
+        "orders:create",
+        "orders:delete",
+        "orders:read",
+      ]);
+    }
+  });
+
+  it("returns each permission once", () => {
+    expect(permissionsOf("owner,admin")).toHaveLength(3);
+  });
+});

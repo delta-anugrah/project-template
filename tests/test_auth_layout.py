@@ -180,6 +180,47 @@ def test_mailer_failure_code_is_in_core_for_every_answer(render):
         assert 'MAIL_FAILED: "The email could not be sent."' in mapper, answers_set
 
 
+TEMPLATE_HEADER = "// managed by project-template: change it upstream"
+TEMPLATE_OWNED_AUTH_FILES = ("better-auth.ts", "auth-mail.ts", "auth-cli.ts")
+BETTER_AUTH_FILES = (*TEMPLATE_OWNED_AUTH_FILES, "roles.ts", "better-auth.test.ts")
+
+
+def test_better_auth_instance_files_ship_only_with_better_auth(render):
+    full = render(answers_set="full") / AUTH_DIR
+    for name in BETTER_AUTH_FILES:
+        assert (full / name).is_file(), name
+    for name in TEMPLATE_OWNED_AUTH_FILES:
+        assert (full / name).read_text().startswith(TEMPLATE_HEADER), name
+    assert not (full / "roles.ts").read_text().startswith(TEMPLATE_HEADER)
+    none = render(answers_set="api-only") / AUTH_DIR
+    for name in BETTER_AUTH_FILES:
+        assert not (none / name).exists(), name
+
+
+def test_better_auth_reads_the_parsed_config_only(render):
+    text = (render(answers_set="full") / AUTH_DIR / "better-auth.ts").read_text()
+    assert "process.env" not in text
+    assert "console." not in text
+    assert "schemaName: AUTH_SCHEMA" in text and 'AUTH_SCHEMA = "auth"' in text
+    assert 'ORG_PERSONAL_NAME = "Personal"' in text
+
+
+def test_auth_mail_subjects_are_the_fixed_copy(render):
+    text = (render(answers_set="full") / AUTH_DIR / "auth-mail.ts").read_text()
+    for subject in (
+        '"Verify your email"',
+        '"Reset your password"',
+        "`You are invited to ${",
+    ):
+        assert subject in text, subject
+
+
+def test_auth_cli_config_is_named_in_its_comment(render):
+    text = (render(answers_set="full") / AUTH_DIR / "auth-cli.ts").read_text()
+    assert "auth generate --config src/auth/auth-cli.ts" in text
+    assert "export const auth = createAuth(" in text
+
+
 def test_web_messages_cover_the_mail_failed_code(render):
     messages = render(answers_set="full") / "apps/web/messages"
     for locale in ("en", "id"):

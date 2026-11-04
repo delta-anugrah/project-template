@@ -1,0 +1,61 @@
+// managed by project-template: change it upstream
+import { AppError, isAppError, type Logger, type Mailer, type MailMessage } from "@{{ project_slug }}/core";
+
+/** How long a verify or reset link works, in seconds. */
+export const LINK_TTL_SECONDS = 3600;
+const SECONDS_PER_MINUTE = 60;
+const MAIL_FAILED = "MAIL_FAILED";
+
+export const MAIL_SUBJECTS = {
+  verifyEmail: "Verify your email",
+  resetPassword: "Reset your password",
+} as const;
+
+export function invitationSubject(organization: string): string {
+  return `You are invited to ${organization}`;
+}
+
+const linkExpiry = `The link works for ${LINK_TTL_SECONDS / SECONDS_PER_MINUTE} minutes.`;
+
+export function verifyEmailMessage(to: string, url: string): MailMessage {
+  return {
+    to,
+    subject: MAIL_SUBJECTS.verifyEmail,
+    text: `Open this link to verify your email:\n\n${url}\n\n${linkExpiry} If you did not sign up, ignore this email.\n`,
+  };
+}
+
+export function resetPasswordMessage(to: string, url: string): MailMessage {
+  return {
+    to,
+    subject: MAIL_SUBJECTS.resetPassword,
+    text: `Open this link to choose a new password:\n\n${url}\n\n${linkExpiry} If you did not ask for this, ignore this email.\n`,
+  };
+}
+
+export type Invitation = {
+  to: string;
+  organization: string;
+  inviter: string;
+  invitationId: string;
+};
+
+export function invitationMessage(invitation: Invitation): MailMessage {
+  const { to, organization, inviter, invitationId } = invitation;
+  return {
+    to,
+    subject: invitationSubject(organization),
+    text: `${inviter} invited you to ${organization}.\n\nSign in with this email address and accept invitation ${invitationId}.\n`,
+  };
+}
+
+/** Never awaited, so a slow or failing SMTP server cannot reveal whether an account exists; the log names no address. */
+export function sendInBackground(mailer: Mailer, logger: Logger, message: MailMessage): void {
+  mailer.send(message).catch((error: unknown) => {
+    const err =
+      isAppError(error) && error.code === MAIL_FAILED
+        ? error
+        : new AppError(MAIL_FAILED, "auth email failed");
+    logger.error({ err }, "auth email failed");
+  });
+}

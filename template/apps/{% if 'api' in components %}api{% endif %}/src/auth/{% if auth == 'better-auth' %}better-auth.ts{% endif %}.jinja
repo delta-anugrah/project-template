@@ -1,0 +1,251 @@
+// managed by project-template: change it upstream
+import { newId, type AppConfig, type DB, type Logger, type Mailer } from "@{{ project_slug }}/core";
+import { betterAuth, type BetterAuthOptions, type Session, type User } from "better-auth";
+import { organization } from "better-auth/plugins";
+import type { Kysely } from "kysely";
+import {
+  invitationMessage,
+  LINK_TTL_SECONDS,
+  resetPasswordMessage,
+  sendInBackground,
+  verifyEmailMessage,
+} from "./auth-mail.js";
+
+export const ORG_PERSONAL_NAME = "Personal";
+/** Better Auth's tables live in their own Postgres schema, under its default names (decision 3). */
+export const AUTH_SCHEMA = "auth";
+const BASE_PATH = "/auth";
+const OWNER_ROLE = "owner";
+const SECURE_COOKIE_ENVS: readonly string[] = ["staging", "prod"];
+const SECONDS_PER_DAY = 86_400;
+const SESSION_DAYS = 7;
+const RATE_LIMIT_WINDOW_SECONDS = 60;
+const MIN_PASSWORD_LENGTH = 12;
+const MAX_PASSWORD_LENGTH = 128;
+
+export type AuthAction =
+  | "auth.sign_up"
+  | "auth.sign_in"
+  | "auth.sign_in_failed"
+  | "auth.sign_out"
+  | "auth.email_verified"
+  | "auth.password_reset_requested"
+  | "auth.password_reset"
+  | "auth.member_role_changed"
+  | "auth.member_removed"
+  | "auth.member_added";
+
+export type AuthAuditEvent = {
+  action: AuthAction;
+  /** The user id, or `anonymous` when unknown. */
+  actorId: string;
+  targetType: "user" | "member";
+  targetId: string;
+  tenantId: string | null;
+  /** Never an email, password, token or IP. */
+  data?: Record<string, string>;
+};
+
+export type AuthAudit = { record(event: AuthAuditEvent): Promise<void> };
+
+export type AuthConfig = Pick<
+  AppConfig,
+  | "project"
+  | "APP_ENV"
+  | "API_CORS_ORIGINS"
+  | "AUTH_SECRET"
+  | "AUTH_BASE_URL"
+  | "AUTH_GOOGLE_CLIENT_ID"
+  | "AUTH_GOOGLE_CLIENT_SECRET"
+  | "AUTH_COOKIE_DOMAIN"
+>;
+
+export type AuthDeps = {
+  config: AuthConfig;
+  db: Kysely<DB>;
+  mailer: Mailer;
+  logger: Logger;
+  audit: AuthAudit;
+};
+
+/** The two Better Auth tables the tenant hooks touch, in its default column names. */
+type AuthTables = {
+  organization: { id: string; name: string; slug: string; createdAt: Date };
+  member: { id: string; organizationId: string; userId: string; role: string; createdAt: Date };
+};
+
+function authTables(db: Kysely<DB>): Kysely<AuthTables> {
+  return (db as unknown as Kysely<AuthTables>).withSchema(AUTH_SCHEMA);
+}
+
+async function createPersonalOrganization(tables: Kysely<AuthTables>, user: User): Promise<void> {
+  const organizationId = newId();
+  const createdAt = user.createdAt;
+  await tables.transaction().execute(async (trx) => {
+    await trx
+      .insertInto("organization")
+      .values({
+        id: organizationId,
+        name: ORG_PERSONAL_NAME,
+        slug: `personal-${user.id}`,
+        createdAt,
+      })
+      .execute();
+    await trx
+      .insertInto("member")
+      .values({ id: newId(), organizationId, userId: user.id, role: OWNER_ROLE, createdAt })
+      .execute();
+  });
+}
+
+async function oldestOrganizationId(
+  tables: Kysely<AuthTables>,
+  userId: string,
+): Promise<string | undefined> {
+  const row = await tables
+    .selectFrom("member")
+    .select("organizationId")
+    .where("userId", "=", userId)
+    .orderBy("createdAt")
+    .orderBy("id")
+    .limit(1)
+    .executeTakeFirst();
+  return row?.organizationId;
+}
+
+/** Signing up creates the personal tenant; a new session starts in the user's oldest one (decision 5). */
+function tenantHooks(db: Kysely<DB>) {
+  const tables = authTables(db);
+  return {
+    user: { create: { after: (user: User) => createPersonalOrganization(tables, user) } },
+    session: {
+      create: {
+        before: async (session: Session) => {
+          const activeOrganizationId = await oldestOrganizationId(tables, session.userId);
+          if (activeOrganizationId === undefined) return;
+          return { data: { ...session, activeOrganizationId } };
+        },
+      },
+    },
+  };
+}
+
+function emailOptions({ mailer, logger }: AuthDeps) {
+  return {
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: true,
+      minPasswordLength: MIN_PASSWORD_LENGTH,
+      maxPasswordLength: MAX_PASSWORD_LENGTH,
+      revokeSessionsOnPasswordReset: true,
+      resetPasswordTokenExpiresIn: LINK_TTL_SECONDS,
+      sendResetPassword: ({ user, url }: { user: User; url: string }) => {
+        sendInBackground(mailer, logger, resetPasswordMessage(user.email, url));
+        return Promise.resolve();
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      expiresIn: LINK_TTL_SECONDS,
+      sendVerificationEmail: ({ user, url }: { user: User; url: string }) => {
+        sendInBackground(mailer, logger, verifyEmailMessage(user.email, url));
+        return Promise.resolve();
+      },
+    },
+  };
+}
+
+function organizationPlugin({ mailer, logger }: AuthDeps) {
+  return organization({
+    sendInvitationEmail: (invitation) => {
+      const message = invitationMessage({
+        to: invitation.email,
+        organization: invitation.organization.name,
+        inviter: invitation.inviter.user.name,
+        invitationId: invitation.id,
+      });
+      sendInBackground(mailer, logger, message);
+      return Promise.resolve();
+    },
+  });
+}
+
+/** Google is on only when both keys are set; loadConfig refuses one without the other. */
+function socialProviders(config: AuthConfig) {
+  const { AUTH_GOOGLE_CLIENT_ID: clientId, AUTH_GOOGLE_CLIENT_SECRET: clientSecret } = config;
+  return clientId !== "" && clientSecret !== "" ? { google: { clientId, clientSecret } } : {};
+}
+
+function advancedOptions(config: AuthConfig) {
+  const domain = config.AUTH_COOKIE_DOMAIN;
+  return {
+    useSecureCookies: SECURE_COOKIE_ENVS.includes(config.APP_ENV),
+    crossSubDomainCookies: domain === "" ? undefined : { enabled: true, domain },
+    // The auth bridge overwrites this header with Fastify's request.ip (decision 9).
+    ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
+    database: { generateId: () => newId() },
+  };
+}
+
+function rateLimitOptions() {
+  return {
+    enabled: true,
+    storage: "database" as const,
+    window: RATE_LIMIT_WINDOW_SECONDS,
+    max: 100,
+    customRules: {
+      "/sign-in/email": { window: RATE_LIMIT_WINDOW_SECONDS, max: 5 },
+      "/sign-up/email": { window: RATE_LIMIT_WINDOW_SECONDS, max: 5 },
+      "/request-password-reset": { window: RATE_LIMIT_WINDOW_SECONDS, max: 3 },
+      "/send-verification-email": { window: RATE_LIMIT_WINDOW_SECONDS, max: 3 },
+      "/reset-password": { window: RATE_LIMIT_WINDOW_SECONDS, max: 5 },
+    },
+  };
+}
+
+type LogLevel = "debug" | "info" | "warn" | "error";
+
+/** Only an Error argument is kept, so user data Better Auth passes along never reaches the log. */
+function routeLogs(logger: Logger) {
+  return {
+    level: "debug" as const,
+    log: (level: LogLevel, message: string, ...args: unknown[]) => {
+      const err = args.find((arg) => arg instanceof Error);
+      logger[level](err === undefined ? {} : { err }, message);
+    },
+  };
+}
+
+/** Every value comes from the parsed config, never straight from the environment (PROD-5). */
+export function buildAuthOptions(deps: AuthDeps) {
+  const { config, db, logger } = deps;
+  return {
+    appName: config.project,
+    secret: config.AUTH_SECRET,
+    baseURL: config.AUTH_BASE_URL,
+    basePath: BASE_PATH,
+    trustedOrigins: config.API_CORS_ORIGINS,
+    database: { db, type: "postgres" as const, schemaName: AUTH_SCHEMA, transaction: true },
+    ...emailOptions(deps),
+    socialProviders: socialProviders(config),
+    account: { accountLinking: { enabled: false } },
+    session: {
+      expiresIn: SESSION_DAYS * SECONDS_PER_DAY,
+      updateAge: SECONDS_PER_DAY,
+      cookieCache: { enabled: false },
+    },
+    rateLimit: rateLimitOptions(),
+    advanced: advancedOptions(config),
+    databaseHooks: tenantHooks(db),
+    plugins: [organizationPlugin(deps)],
+    logger: routeLogs(logger),
+    telemetry: { enabled: false },
+  } satisfies BetterAuthOptions;
+}
+
+export function createAuth(deps: AuthDeps) {
+  return betterAuth(buildAuthOptions(deps));
+}
+
+export type Auth = ReturnType<typeof createAuth>;

@@ -1,0 +1,25 @@
+import { ORDER_PERMISSIONS } from "../modules/orders/orders.constants.js";
+import type { Permission } from "./policy.js";
+
+const ORDERS_DELETE: Permission = "orders:delete";
+const ORDER_ADMIN: readonly Permission[] = [
+  ORDER_PERMISSIONS.create,
+  ORDER_PERMISSIONS.read,
+  ORDERS_DELETE,
+];
+
+/** Project-owned: what each organization role may do in this api; Better Auth's own endpoints keep its defaults. */
+export const ROLE_PERMISSIONS: Readonly<Record<string, readonly Permission[]>> = {
+  owner: ORDER_ADMIN,
+  admin: ORDER_ADMIN,
+  member: [ORDER_PERMISSIONS.read],
+};
+
+/** A member row may hold several roles (`"admin,member"`): the union of theirs; an unknown role adds nothing. */
+export function permissionsOf(role: string): Permission[] {
+  const roles = role
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => Object.hasOwn(ROLE_PERMISSIONS, name));
+  return [...new Set(roles.flatMap((name) => ROLE_PERMISSIONS[name] ?? []))];
+}
