@@ -7,7 +7,7 @@ space := $(empty) $(empty)
 OTHER_FILTER := not ($(subst $(space), or ,$(ANSWER_SETS)))
 
 test:
-	uv run pytest -m "not integration"
+	uv run pytest -n auto -m "not integration"
 
 test-integration:
 	uv run pytest -m integration $(if $(ANSWERS),-k "$(if $(filter other,$(ANSWERS)),$(OTHER_FILTER),$(ANSWERS))")
