@@ -46,7 +46,6 @@ class AllowedTest(unittest.TestCase):
             "grep -rn 'a.*b' src",
             "ls src/*.ts",
             "node scripts/release-plan.mjs",
-            "grep -rn foo src --include=*.ts",
         ]:
             self.assertTrue(readonly_bash.allowed(command), command)
 

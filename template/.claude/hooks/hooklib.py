@@ -78,12 +78,6 @@ def glob_targets_secret(pattern: str) -> bool:
     return any(BRACE.search(word) or _glob_aims_at_secret(word) for word in words)
 
 
-# A search tool's name filter (grep --include, rg --glob) lets a wildcard match a leading dot.
-def name_filter_hits_secret(pattern: str) -> bool:
-    words = expand_braces(pattern.lower())
-    return any(BRACE.search(w) or any(fnmatch.fnmatchcase(n, w) for n in SECRET_SAMPLES) for w in words)
-
-
 def project_dir(event: dict) -> pathlib.Path:
     root = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
     return pathlib.Path(root) if root else pathlib.Path.cwd()

@@ -5,7 +5,7 @@ import io
 import re
 import sys
 
-from hooklib import glob_targets_secret, name_filter_hits_secret, pre_tool, read_event
+from hooklib import glob_targets_secret, pre_tool, read_event
 
 # A command word starts the line or follows a separator, so `cd x && git push` counts and `grep git push` does not.
 START = r"(?:^|[;&|(\n{!]\s*)"
@@ -340,28 +340,6 @@ def expanded_args(command: str) -> list[str]:
     return [w for w in words if EXPANDS.search(w)]
 
 
-# A glob glued to a name filter (--include=*.ts) only narrows which files a recursive search opens.
-NAME_FILTER = re.compile(r"--(include|exclude|exclude-dir|glob|iglob)=")
-
-
-def glob_of(word: str) -> str:
-    return unescape(NAME_FILTER.sub("", word, count=1))
-
-
-SHELL_EXPANSION = re.compile(r"[$`(<>]")
-
-
-def harmless_filter(word: str) -> bool:
-    m = NAME_FILTER.match(word)
-    if not m or SHELL_EXPANSION.search(word[m.end() :]):
-        return False
-    return m.group(1).startswith("exclude") or not name_filter_hits_secret(glob_of(word))
-
-
-def file_wildcards(command: str) -> list[str]:
-    return [w for w in expanded_args(command) if not harmless_filter(w)]
-
-
 def unescape(word: str) -> str:
     return re.sub(r"\\(.)", r"\1", word)
 
@@ -369,7 +347,7 @@ def unescape(word: str) -> str:
 def classify(command: str, rules: list[tuple[str, str, str]] = RULES + LOCAL_RULES) -> tuple[str, str]:
     code = expose(command)
     expanded = expanded_args(command)
-    if any(glob_targets_secret(glob_of(w)) for w in expanded):
+    if any(glob_targets_secret(unescape(w)) for w in expanded):
         return "deny", WILDCARD_SECRET
     masked = expose(command, mask=True)
     for wanted in ("deny", "ask"):
@@ -380,7 +358,7 @@ def classify(command: str, rules: list[tuple[str, str, str]] = RULES + LOCAL_RUL
             return "deny", PUSH_SUBSTITUTION_DENY
     if re.search(PUSH_VARIABLE, masked):
         return "ask", PUSH_VARIABLE_ASK
-    if file_wildcards(command):
+    if expanded:
         return "ask", WILDCARD_ASK
     return "allow", ""
 

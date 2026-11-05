@@ -131,8 +131,6 @@ DENY = [
     "cat ~/.SSH/id_ed25519",
     "cat .e\\nv",
     "grep x .e\\nv",
-    "grep -rn foo . --include=.e*",
-    "rg foo --glob=*.key .",
 ]
 ASK = [
     "git push",
@@ -191,20 +189,12 @@ ASK = [
     "head -n 1 ${FILE}",
     "cat src/*.ts",
     "cat src/?.ts",
-    "grep -rn foo . --include=*.env",
-    "grep -rn foo . --include=*",
-    "grep -rn foo . --include=$X",
-    "grep -rn foo . --exclude=${X}",
-    'grep -rn foo . --include="$X"',
     "grep -n TODO *",
     "grep TOKEN $(ls)",
     "cat `ls`",
     "jq . $F",
     "cat {a,b}.ts",
     "cat a\\ b.txt",
-    "grep -rn foo src --include *.ts",
-    "grep --file=$F src",
-    "grep -rn foo src/*.ts --include=*.ts",
     "git config remote.origin.push refs/heads/feat/x:refs/heads/main",
     "git config --global url.git@evil.test:.pushInsteadOf git@github.com:",
     "git config url.https://evil.test/.insteadOf https://github.com/",
@@ -294,10 +284,6 @@ ALLOW = [
     "git remote",
     "git remote -v",
     "git remote get-url origin",
-    "grep -rn foo src --include=*.ts",
-    'rtk grep -rn "export const \\(A\\|B\\)\\b" src --include=*.ts',
-    "grep -rn foo src --exclude-dir=node_* --exclude=*.map",
-    "rg -n foo --glob=*.ts src",
 ]
 
 
