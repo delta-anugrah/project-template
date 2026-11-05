@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor configure template-update setup dev start format check-format fmt fmt-check lint typecheck test test-hooks mask dup-check check-docs check-comments check-workflows check-env-example check-grype-ignores ai-lint lint-workflows check ci
+.PHONY: help doctor configure template-update setup dev start format check-format fmt fmt-check lint typecheck test test-hooks mask dup-check check-docs check-comments check-workflows check-env-example ai-lint lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -89,9 +89,6 @@ check-workflows: ## Check workflow policy, then actionlint and zizmor (those nee
 check-env-example: ## Check .env.example lists exactly the config keys
 	node scripts/check-env-example.mjs
 
-check-grype-ignores: ## Check .grype.yaml ignores: reason format, real date, not expired (UTC)
-	node scripts/check-grype-ignores.mjs
-
 ai-lint: ## Check the Claude layer (frontmatter, links, hooks, guard table)
 	node scripts/ai-lint.mjs
 
@@ -100,7 +97,7 @@ lint-workflows:
 	@echo "make lint-workflows is renamed: use make check-workflows" >&2
 	@$(MAKE) --no-print-directory check-workflows
 
-check: check-format lint typecheck test dup-check check-docs check-comments check-workflows check-env-example check-grype-ignores ai-lint ## Run every check
+check: check-format lint typecheck test dup-check check-docs check-comments check-workflows check-env-example ai-lint ## Run every check
 
 ci: check check-renovate audit ## Run what CI runs
 

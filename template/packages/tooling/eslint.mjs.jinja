@@ -17,10 +17,6 @@ const API_FILES = ["apps/api/**/*.ts"];
 const FETCH_MESSAGE =
   "call outbound services through createHttpClient from packages/core (SEC-7, PROD-3)";
 const MODULE_FILES = "apps/*/src/modules/**/*.ts";
-{%- if 'api' in components %}
-// k6 runs the load scripts in its own runtime, outside every tsconfig, so they are linted without types.
-const LOAD_FILES = ["tests/load/**/*.js"];
-{%- endif %}
 const LAYER_MESSAGE =
   "MAINT-2: a module's layers are routes, controller, service, repository; import only the next one";
 // A repository import that is not a sibling (./<name>.repository.js) reaches into another module.
@@ -174,9 +170,6 @@ export function baseConfig({ tsconfigRootDir }) {
         "no-restricted-syntax": "off",
       },
     },
-{%- if 'api' in components %}
-    { ...tseslint.configs.disableTypeChecked, files: LOAD_FILES },
-{%- endif %}
     { files: [CLOCK_FILE], rules: { "no-restricted-syntax": "off" } },
     { files: [CONFIG_LOADER_FILE], rules: { "no-restricted-properties": "off" } },
     {

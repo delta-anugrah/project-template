@@ -81,4 +81,5 @@ CONTRIBUTING.md
 .claude/skills/release-deploy/**
 .claude/skills/new-migration/**
 .claude/skills/remove-example/**
+.claude/skills/load-test/**
 .claude/rules/**

@@ -148,7 +148,6 @@ READ_ONLY_SCRIPTS = {
     "check-doc-links",
     "check-docs-impact",
     "check-env-example",
-    "check-grype-ignores",
     "check-osv",
     "check-pr",
     "check-workflows",
@@ -341,8 +340,9 @@ SKILLS = {
     "new-migration",
     "remove-example",
     "release-deploy",
+    "load-test",
 }
-SIDE_EFFECTS = {"kickoff", "remove-example", "release-deploy"}
+SIDE_EFFECTS = {"kickoff", "remove-example", "release-deploy", "load-test"}
 MODULE_TEMPLATES = {
     "package.json.tpl",
     "tsconfig.json.tpl",
@@ -422,9 +422,31 @@ RELEASE_REFERENCE_PATHS = [
     "template/.github/workflows/_image",
     "template/.github/workflows/ghcr-cleanup",
     "template/.github/workflows/eol",
+    "template/.github/workflows/template-update.yml",
     "template/scripts/",
     "template/make/release.mk.jinja",
     "template/cliff.toml.jinja",
+]
+# Edits the slim-down made to files that stayed: a rebuild restores them by diffing against v0.7.0.
+RELEASE_KEPT_FILE_EDITS = [
+    "e2e.yml",
+    "workflow_call",
+    "pr-lint.yml",
+    "flow-guard",
+    ".claude/hooks/bash_guard.py",
+    ".claude/settings.json",
+    "renovate.json",
+    "customManager",
+    "make/release.mk",
+    "Makefile",
+]
+# The Grype files the slim-down deleted, named so a rebuild finds them at v0.7.0.
+GRYPE_REFERENCE_PATHS = [
+    ".grype.yaml",
+    "scripts/check-grype-ignores.mjs",
+    "scan-image",
+    "make/supply-chain.mk",
+    "make/docker.mk.jinja",
 ]
 
 
@@ -442,6 +464,40 @@ def test_release_deploy_skill_is_a_guide(render):
         assert f"\n## {section}\n" in body, section
     assert ".template-owned" in body
     assert "opt-in" in body
+    assert "TEMPLATE_READ_TOKEN" in body
+
+
+def _skill_section(body, name):
+    return body.split(f"\n## {name}\n", 1)[1].split("\n## ", 1)[0]
+
+
+def test_release_deploy_skill_lists_edits_to_kept_files(render):
+    path = render(answers_set="full") / ".claude/skills/release-deploy/SKILL.md"
+    setup = _skill_section(path.read_text(), "Setup steps")
+    step = next(line for line in setup.splitlines() if "stayed" in line)
+    assert "v0.7.0" in step
+    for edit in RELEASE_KEPT_FILE_EDITS:
+        assert edit in step, edit
+
+
+def test_release_deploy_skill_names_the_deleted_grype_files(render):
+    path = render(answers_set="full") / ".claude/skills/release-deploy/SKILL.md"
+    grype = _skill_section(path.read_text(), "Grype")
+    assert "v0.7.0" in grype
+    for reference in GRYPE_REFERENCE_PATHS:
+        assert reference in grype, reference
+
+
+def test_release_deploy_skill_limits_the_app_secrets_to_the_release_workflows(render):
+    path = render(answers_set="full") / ".claude/skills/release-deploy/SKILL.md"
+    rule = next(
+        line
+        for line in _skill_section(path.read_text(), "Rules").splitlines()
+        if "RENOVATE_APP_ID" in line
+    )
+    assert "RENOVATE_APP_PRIVATE_KEY" in rule
+    assert "branch-move and tag workflows only" in rule
+    assert "hosted GitHub App" in rule
 
 
 @pytest.mark.parametrize("answers_set", ["full", "api-only", "web-only", "free"])

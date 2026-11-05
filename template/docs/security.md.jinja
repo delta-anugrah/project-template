@@ -2,9 +2,9 @@
 
 # Security
 
-How this repo keeps its dependencies and images safe, and what to do when a scan complains. The report channel for a vulnerability is in [SECURITY.md](../SECURITY.md).
+How this repo keeps its dependencies safe, and what to do when a scan complains. The report channel for a vulnerability is in [SECURITY.md](../SECURITY.md).
 
-Release and deploy are not set up in this project yet: the `release-deploy` skill adds them, with the release flow, the image registry and the end-of-life check. Today the flow ends at a merge into `dev`.
+Release and deploy are not set up in this project yet: the `release-deploy` skill adds them, with the release flow, the image registry, the image vulnerability scan and the end-of-life check. Until then nothing scans the built images, and the flow ends at a merge into `dev`.
 
 ## Flow
 
@@ -30,26 +30,10 @@ The clock starts when a scan or an alert shows a finding that has a fix. A findi
 
 ## Handling a scan finding
 
-1. Read the finding: the CVE id, the package, the installed and the fixed version. `make audit` (dependencies) and `make scan` (the local images) print them.
+1. Read the finding: the CVE id, the package, the installed and the fixed version. `make audit` prints them.
 2. Fix it first: merge the Renovate pull request, or raise the package yourself. The base image digest in the template-owned `Dockerfile` moves through a Renovate pull request or upstream in project-template, not by hand.
-3. If a fix exists but you cannot take it within the SLA, add an expiring ignore (next section). It needs the owner's approval.
-4. When the fix ships, delete the ignore entry in the same pull request.
-
-## Adding an expiring ignore
-
-An ignore for an image finding goes in `.grype.yaml`. Its `reason` must read `expires=YYYY-MM-DD; owner=@handle; why=<text>`:
-
-```yaml
-ignore:
-  - vulnerability: CVE-2026-12345
-    package:
-      name: libexample
-    reason: "expires=2027-01-31; owner=@alice; why=the fix ships in the next Debian point release"
-```
-
-- Pick an expiry that is no later than the SLA date of the finding.
-- `make check-grype-ignores` (part of `make check`) fails when an entry has no valid reason, names an impossible date, or is past its date. The day itself still passes; dates count in UTC.
-- Renew an entry only with a new approval from the owner.
+3. If a fix exists but you cannot take it within the SLA, ask the owner. Only with the owner's approval add an exception to `osv-scanner.toml` (see "Adding an osv-scanner exception"), with an `ignoreUntil` date no later than the SLA date.
+4. When the fix ships, delete the exception in the same pull request.
 
 ## License allowlist
 

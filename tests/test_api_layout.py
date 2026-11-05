@@ -207,7 +207,7 @@ def test_dev_target_starts_db_then_api_in_watch_mode(render):
     mk = (project / "make/api.mk").read_text()
     assert mk.startswith("# managed by project-template: change it upstream")
     assert re.search(
-        r"^\.PHONY: api-dev api-docs check-api-docs load$",
+        r"^\.PHONY: api-dev api-docs check-api-docs$",
         mk,
         re.MULTILINE,
     )

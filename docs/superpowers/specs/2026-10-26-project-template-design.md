@@ -133,19 +133,19 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 ├─ db/migrations/            # SQL, forward-only
 ├─ e2e/                      # Playwright specs, page guard (if web)
 ├─ playwright.config.ts      # (if web)
-├─ tests/load/               # k6 scripts
+├─ tests/load/               # k6 scripts (owner, slim-down: removed; the load-test skill replaces it)
 ├─ postman/collections/  postman/environments/
 ├─ docs/                     # TODO, PROGRESS, CODING-STANDARD, REVIEW-CHECKLIST, architecture,
 │                            # security, github-setup, adr/, runbooks/, progress/ (archive)
 ├─ deploy/                   # compose.yml (app services), deploy config (data only), README.md
-├─ scripts/                  # doctor, check-env-example, check-grype-ignores, ai-lint,
+├─ scripts/                  # doctor, check-env-example, check-grype-ignores (owner, slim-down: removed), ai-lint,
 │                            # check-osv, check-eol, smoke-image, ghcr-cleanup,
 │                            # mask-secrets (+ secret-patterns.json, shared with the secret_notice hook),
 │                            # approvals-check, deploy-staging, deploy-production, github-setup
 ├─ .claude/                  # settings.json, hooks/, agents/, skills/, rules/, README.md
 ├─ .mcp.json                 # Context7 MCP server only (template-owned)
 ├─ .github/                  # workflows/, actions/notify, CODEOWNERS, pull_request_template.md
-├─ renovate.json .grype.yaml osv-scanner.toml .gitleaks.toml
+├─ renovate.json .grype.yaml (owner, slim-down: removed) osv-scanner.toml .gitleaks.toml
 └─ SECURITY.md CONTRIBUTING.md
 ```
 
@@ -339,7 +339,7 @@ All layers below were agreed **(user)**.
 | Migration | All migrations applied to an empty DB, then a schema drift check | Expand/contract is checked in review |
 | E2E | Playwright against the production build and a test DB, desktop + mobile | A page guard fails the test on console errors and failed requests. Outbound requests are blocked. No fixed sleeps. Trace kept on failure. axe accessibility checks on key pages |
 | Smoke | Image smoke before deploy; post-deploy smoke through the public URL | Before deploy: starts, healthy, right version, non-root. After deploy: version, readiness, headers, one read-only business flow |
-| Load | k6 per critical endpoint | Run on demand against staging before big releases; not part of PR CI |
+| Load | k6 per critical endpoint **(owner, slim-down: no scripts in the project; the `load-test` skill keeps the rules and points at tag `v0.7.0`)** | Run on demand against staging before big releases; not part of PR CI |
 | Restore drill | Quarterly issue with a checklist | Restore the latest backup into a scratch DB, then run smoke |
 
 DB safety: tests refuse any non-local DB host and require a `cluster_name` marker on the DB (eo-web pattern). DB URLs are never printed.
@@ -400,8 +400,8 @@ Targets:
 | Setup | `doctor`, `setup` |
 | Run locally | `dev`, `api-dev`, `web-dev`, `start`, `up`, `down` |
 | Checks | `check`, `format`, `check-format`, `lint`, `typecheck`, `check-workflows`, `ci`, `mask` (masks secrets in piped text, `cmd | make mask`) **(user, 2026-11-03)** |
-| Supply chain | `audit`, `secrets-scan RANGE=`, `check-renovate`, `check-grype-ignores`, `scan`, `scan-image IMAGE=` |
-| Tests | `test`, `test-integration`, `e2e`, `load`, `smoke`, `deploy-test` (phase 2) |
+| Supply chain | `audit`, `secrets-scan RANGE=`, `check-renovate` **(owner, slim-down: `check-grype-ignores`, `scan` and `scan-image` removed; the `release-deploy` skill covers the image scan)** |
+| Tests | `test`, `test-integration`, `e2e`, `load` **(owner, slim-down: removed)**, `smoke`, `deploy-test` (phase 2) |
 | Build | `build`, `web-build`, `api-docs` |
 | Database | `db-up`, `db-migrate`, `db-new-migration NAME=`, `db-reset` (local only, guarded) |
 | Release **(owner, slim-down: removed from the template; the `release-deploy` skill points at tag `v0.7.0`)** | `deploy-staging`, `deploy-production` (optional `V=`) **(user, 2026-11-03)**; phase 2: `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
@@ -539,11 +539,11 @@ CI checks:
 - **gitleaks:** a pinned binary checked by checksum, scanning the PR's commit range.
 - **actionlint, zizmor and renovate-config-validator.**
 - **`check-env-example`.**
-- **`check-grype-ignores`:** each `.grype.yaml` entry must carry `reason: "expires=YYYY-MM-DD; owner=@handle; why=…"`, and CI fails once an entry expires.
+- **`check-grype-ignores`** **(owner, slim-down: removed with Grype until deploy time; the `release-deploy` skill keeps the rule)**: each `.grype.yaml` entry must carry `reason: "expires=YYYY-MM-DD; owner=@handle; why=…"`, and CI fails once an entry expires.
 
 Images:
 
-- A Grype gate runs in `_image.yml` on every pushed digest: it fails on high/critical findings that have a fix. The image is pushed before its scan, so promote only from the `digests` output, never by tag (plan 5 decision 8).
+- **(owner, slim-down: no Grype until deploy time; the guidance lives in the `release-deploy` skill)** A Grype gate runs in `_image.yml` on every pushed digest: it fails on high/critical findings that have a fix. The image is pushed before its scan, so promote only from the `digests` output, never by tag (plan 5 decision 8).
 - BuildKit pushes SBOM and provenance attestations with the image.
 - No keyless cosign, because it publishes the private repo identity to the public Rekor log. Key-based signing can come later.
 
@@ -791,7 +791,7 @@ The final check on DigitalOcean covers only what a real cloud server can prove:
 1. Template CI is green for every answer set, including the component upgrade path, the image builds and the container smoke.
 2. On a sandbox repo, `make deploy-staging` and `make deploy-production` run end to end through the real workflows: images in GHCR scanned by digest, the `staging` ref moved, production retagged by digest with no rebuild, the tag and the GitHub Release with notes, and the "server deploy not active yet" message.
 3. On a Free-plan sandbox repo, the free-mode approvals check blocks an unapproved commit.
-4. Renovate opens PRs on a sandbox repo, and the Grype gate fails on a known-vulnerable test image.
+4. Renovate opens PRs on a sandbox repo, and the Grype gate fails on a known-vulnerable test image **(owner, slim-down: the Grype gate left the template; check it when the release flow comes back)**.
 5. A teammate who didn't build the template went from the README to `make dev` in 15 minutes or less.
 6. With `rtk` active, force push, `.env` reads and release attempts are blocked or prompted exactly as designed.
 

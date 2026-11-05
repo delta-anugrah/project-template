@@ -4,7 +4,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] Slim-down (v0.8.0, owner): release and deploy left the generated project (task 2). The `release-deploy` skill keeps the rules and points at tag `v0.7.0` (the owner creates it; until then the code is on `main` at `0ff2d66`). Phase 2 turns it into an opt-in Copier question; the real-GitHub checks listed under P7 below apply to that rebuilt flow, not to the template today
+- [ ] Slim-down (v0.8.0, owner): release and deploy left the generated project (task 2), and so did Grype and the k6 load tests (task 3; the `load-test` skill and the `release-deploy` Grype section keep the rules). The `release-deploy` skill keeps the rules and points at tag `v0.7.0` (the owner creates it; until then the code is on `main` at `0ff2d66`). Phase 2 turns it into an opt-in Copier question; the real-GitHub checks listed under P7 below apply to that rebuilt flow, not to the template today
 - [ ] Auth plan (`v0.7.0`): all 12 tasks done, PR #16 open; merge and the `v0.7.0` tag wait for the owner, plus the manual checks in the PR (real Google sign-in, real SMTP in staging)
 - [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`), including the real-GitHub checks plan 6 deferred (roadmap, "Notes carried forward from plan 6"): `gh workflow run` dispatch and run id lookup, App-token ref moves under the rulesets, the annotated tag and `gh release create`, the GHCR retag keeping the digest, the cross-run download of `staging-digests-<sha>` and its expiry, and the real check-run name `verify / verify`
   - [ ] P7 Guards: `bash_guard` allows `gh api -X POST/PUT/DELETE` and `gh api --method PATCH` without asking (pre-existing, found in plan 6); this bypasses the deploy ask, for example `gh api --method PATCH repos/<o>/<r>/git/refs/heads/main` moves `main` and a POST to a workflow's dispatches starts a release
@@ -71,7 +71,7 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 - [ ] Renovate: the Renovate action's image is pinned by tag, not digest; `actions/create-github-app-token` v3 deprecates `app-id` (rename the secret to the client id); GHCR images may lack release timestamps under `minimumReleaseAge` (watch the first real run)
 - [ ] osv-scanner: the dbmate license overrides apply to every version (registry-dependent); SPDX `WITH` expressions fail closed and need an override; `make audit` needs network (deps.dev); `compareVersions` treats a non-semver version (`v` prefix) as 0 and fails open (npm only, low risk); the `judgeOsv` doc comment is incomplete
 - [ ] gitleaks: the checksum comes from the same release as the binary, so it proves integrity, not authenticity (plan 5 decision 10)
-- [ ] Guards: `readonly_bash` `TARGETS` lacks `check-grype-ignores` and `audit`
+- [ ] Guards: `readonly_bash` `TARGETS` lacks `audit`
 - [ ] Guards: push routing can still be changed without a prompt through `git config include.path` or `--edit`, `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n` env vars or a direct `.git/config` edit; settings also over-ask on every `git -c` and on reads of `remote.*` config
 - [ ] TRUST_PROXY: no route test proves a valid value reaches `handleClientError`; `trustProxyHops` is untested for 2 or more hops; `app.int.test.ts` is near the 300-line lint cap, so the next api integration test must split it
 
@@ -89,7 +89,6 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 - [ ] Auth: prune `auth."rateLimit"` rows with a periodic job (database rate-limit storage keeps one row per IP and path)
 - [ ] Auth: audit rate-limited sign-ins (429) and stop counting malformed bodies as `sign_in_failed` (DATA-8 brute-force visibility)
 - [ ] Auth tests: share the `post` wrapper and `AuthRows` type
-- [ ] Grype: bump the Node base digest once an image with `apt` 3.0.4 ships and drop the CVE-2026-109518 ignore from `template/.grype.yaml` before it expires on 2026-11-12 (integration tests fail after that date)
 - [ ] Flaky test: web `client-errors/route.test.ts` times out at 5 s under coverage on a slow host, and the late log line spills into the next test (seen once in `test_web_only_upgrades_to_full`, passed on rerun)
 - [ ] Soft delete: a retention job under the migrator role that purges rows deleted long ago (the app role cannot hard-delete)
 - [ ] P8 Server deploy (phase 2, `v0.10.0` proposed): `deploy/`, compose policy, `infra` pinned tag, throwaway-server test, rollback, scan-deployed, restore-drill, 🚀 DEPLOY Discord notify, `make logs`, runbooks

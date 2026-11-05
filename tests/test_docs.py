@@ -225,7 +225,6 @@ def test_docs_map_covers_supply_chain_files(render):
         "pnpm-workspace.yaml",
         ".github/workflows/**",
         "renovate.json",
-        ".grype.yaml",
         "osv-scanner.toml",
     ):
         row = re.search(
@@ -240,6 +239,8 @@ def test_readme_points_release_and_deploy_to_the_skill(render):
     section = text.split("## Release", 1)[1].split("\n## ", 1)[0]
     assert "`release-deploy`" in section and "v0.7.0" in section
     assert "make template-update" in text
+    # The raw commit hash stays in the skill, never in the generated README.
+    assert "0ff2d66" not in text
     for gone in (
         "make deploy-staging",
         "make deploy-production",

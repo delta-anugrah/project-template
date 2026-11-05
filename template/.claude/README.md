@@ -43,9 +43,10 @@ This folder sets up Claude Code for this repo. It is a guard rail, not a securit
 - `write-adr`: writes an architecture decision record.
 - `new-module`: scaffolds a new module.
 - `write-skill`: turns a repeated procedure into a skill.
-- `release-deploy`: a guide, not a script, for adding release and deploy to the project (rules, questions to ask, setup steps, Grype); the reference code is the template tag v0.7.0. Run it on request.
+- `release-deploy`: a guide, not a script, for adding release and deploy to the project (rules, questions to ask, setup steps, the image scan); the reference code is the template tag v0.7.0. Run it on request.
 - `new-migration`: adds a database migration the safe way (only with Postgres).
 - `remove-example`: removes the orders example module (only with the api; run it on request).
+- `load-test`: a guide, not a script, for adding k6 load tests for the api back (rules and setup steps; only with the api; the reference code is the template tag v0.7.0). Run it on request.
 
 ## How the permission rules and the hooks combine
 

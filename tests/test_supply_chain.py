@@ -13,8 +13,6 @@ IMAGE_PIN = re.compile(
 OSV_PIN = re.compile(
     r"^OSV_SCANNER = ghcr\.io/google/osv-scanner:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$"
 )
-GRYPE_PIN = re.compile(r"^GRYPE = anchore/grype:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
-OLD_ALPINE = "alpine:3.12.0@sha256:185518070891758909c9f839cf4ca393ee977ac378609f700f60a771a2dfe321"
 GITLEAKS_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 PINNED_ACTION = re.compile(r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
 
@@ -143,7 +141,7 @@ def test_renovate_reads_every_image_pin_in_the_make_files(render, answers_set):
         ]
         assert js_match_all(pattern, text) == expected, path.name
     pins = "".join(p.read_text() for p in make_files(project))
-    assert len(PINNED_IMAGE.findall(pins)) >= 5
+    assert len(PINNED_IMAGE.findall(pins)) >= 4
     assert not js_match_all(pattern, "IMAGE_PREFIX = demo-shop\n")
 
 
@@ -333,106 +331,40 @@ def test_audit_files_render_in_every_set(render, answers_set):
     assert (project / ".github/actions/setup-gitleaks/action.yml").is_file()
 
 
-def test_scan_image_runs_the_pinned_grype_with_the_gate_flags(render):
-    project = render(answers_set="full")
-    assert any(GRYPE_PIN.match(line) for line in make_lines(project))
-    recipe = make(project, "-n", "scan-image", "IMAGE=demo:1").stdout
-    assert "docker run --rm" in recipe
-    assert "/var/run/docker.sock" in recipe
-    assert ".grype.yaml" in recipe
-    assert "--config .grype.yaml --only-fixed --fail-on high" in recipe
-    assert recipe.strip().endswith(" demo:1")
-    # One named volume keeps the vulnerability database between scans.
-    assert "grype-db" in recipe and "GRYPE_DB_CACHE_DIR" in recipe
+SKILL_WITH_GRYPE_GUIDE = ".claude/skills/release-deploy/SKILL.md"
+ALL_SETS = ["full", "free", "web-only", "api-only", "worker-only"]
 
 
-def test_scan_image_needs_the_grype_config(render):
-    project = render(answers_set="full")
-    (project / ".grype.yaml").unlink()
-    refused = make(project, "scan-image", "IMAGE=demo:1")
-    assert refused.returncode != 0
-    assert ".grype.yaml" in refused.stderr
-    assert "docker" not in refused.stdout
-
-
-@pytest.mark.parametrize("image", [None, ""])
-def test_scan_image_needs_an_image(render, image):
-    project = render(answers_set="full")
-    args = [] if image is None else [f"IMAGE={image}"]
-    refused = make(project, "scan-image", *args)
-    assert refused.returncode != 0
-    assert "IMAGE" in refused.stderr
-
-
-@pytest.mark.parametrize(
-    ("answers_set", "targets"),
-    [
-        ("full", ("api", "web", "worker", "migrator")),
-        ("web-only", ("web",)),
-    ],
-)
-def test_scan_checks_every_image_make_build_tags(render, answers_set, targets):
-    dry = make(render(answers_set=answers_set), "-n", "scan").stdout
-    scanned = re.findall(r"IMAGE=demo-shop-(\w+):local", dry)
-    assert scanned == list(targets)
-
-
-def test_scan_needs_docker_so_check_and_ci_leave_it_out(render):
-    project = render(answers_set="full")
-    for goal in ("check", "ci"):
-        dry = make(project, "-n", goal).stdout
-        assert "anchore/grype" not in dry and "scan-image" not in dry
-    assert "check-grype-ignores.mjs" in make(project, "-n", "check").stdout
-    assert "check-grype-ignores.mjs" in make(project, "-n", "ci").stdout
-
-
-def test_grype_config_is_project_data(render):
-    copier = yaml.safe_load((ROOT / "copier.yml").read_text())
-    assert ".grype.yaml" in copier["_skip_if_exists"]
-    project = render(answers_set="full")
-    assert ".grype.yaml" not in (project / ".template-owned").read_text().split()
-    text = (project / ".grype.yaml").read_text()
-    assert HEADER not in text
-    assert "project owns" in text.splitlines()[0]
-    for entry in yaml.safe_load(text)["ignore"]:
-        assert entry["reason"].startswith("expires="), entry
-    assert (project / "scripts/check-grype-ignores.mjs").is_file()
-
-
-@pytest.mark.parametrize("answers_set", ["full", "free", "web-only"])
-def test_grype_files_render_in_every_set(render, answers_set):
+@pytest.mark.parametrize("answers_set", ALL_SETS)
+def test_no_grype_in_any_set(render, answers_set):
     project = render(answers_set=answers_set)
-    assert (project / ".grype.yaml").is_file()
-    assert "scan-image" in make(project, "help").stdout
+    assert not (project / ".grype.yaml").exists()
+    assert not (project / "scripts/check-grype-ignores.mjs").exists()
+    assert not (project / "scripts/check-grype-ignores.test.ts").exists()
+    for goal in ("scan", "scan-image", "check-grype-ignores"):
+        assert make(project, "-n", goal).returncode != 0, goal
+    for goal in ("check", "ci"):
+        # The project path holds the test name, so cut it out before looking for the word.
+        dry = make(project, "-n", goal).stdout.replace(str(project), "")
+        assert "grype" not in dry.lower() and "scan-image" not in dry
+    listed = [line.split("\t")[0] for line in make(project, "help").stdout.splitlines()]
+    assert "scan" not in listed and "scan-image" not in listed
+    assert "check-grype-ignores" not in listed
+    mentions = [
+        str(path.relative_to(project))
+        for path in sorted(project.rglob("*"))
+        if path.is_file()
+        and not path.is_symlink()
+        and ".git" not in path.relative_to(project).parts
+        and "grype" in path.read_text(errors="ignore").lower()
+    ]
+    # Grype guidance lives only in the release-deploy skill.
+    assert mentions == [SKILL_WITH_GRYPE_GUIDE]
 
 
-@pytest.mark.integration
-def test_scan_image_fails_on_a_known_vulnerable_image(render):
-    project = render(answers_set="free")
-    scan = make(project, "scan-image", f"IMAGE={OLD_ALPINE}")
-    # make reports a failed recipe as 2, which is also grype's fail-on code; the stderr line shows grype caused it.
-    assert scan.returncode == 2, scan.stdout + scan.stderr
-    assert (
-        "discovered vulnerabilities at or above the severity threshold" in scan.stderr
-    )
-    assert "CVE-" in scan.stdout, scan.stdout + scan.stderr
-
-
-def test_scan_image_forwards_registry_auth_by_name_only(render):
-    project = render(answers_set="full")
-    plain = make(project, "-n", "scan-image", "IMAGE=demo:1").stdout
-    assert "GRYPE_REGISTRY_AUTH" not in plain
-    secret = "ghs_notarealtoken"
-    env = {
-        "GRYPE_REGISTRY_AUTH_AUTHORITY": "ghcr.io",
-        "GRYPE_REGISTRY_AUTH_USERNAME": "octocat",
-        "GRYPE_REGISTRY_AUTH_PASSWORD": secret,
-    }
-    auth = make(project, "-n", "scan-image", "IMAGE=demo:1", extra_env=env).stdout
-    for name in env:
-        assert f" -e {name} " in auth
-    # docker run -e NAME reads the value from the environment, so it stays off the command line.
-    assert secret not in auth and "octocat" not in auth
+def test_grype_ignore_file_is_no_longer_project_data():
+    copier = yaml.safe_load((ROOT / "copier.yml").read_text())
+    assert ".grype.yaml" not in copier["_skip_if_exists"]
 
 
 def doc_section(text, name):
@@ -453,7 +385,6 @@ def test_security_doc_has_spec_sections(render):
         "Intervals",
         "SLA",
         "Handling a scan finding",
-        "Adding an expiring ignore",
         "License allowlist",
         "Adding an osv-scanner exception",
         "Login (Better Auth)",
@@ -488,10 +419,8 @@ def test_security_doc_has_spec_sections(render):
         "ghcr-cleanup.yml",
     ):
         assert gone not in text, gone
-    assert "expires=YYYY-MM-DD; owner=@handle; why=" in section(
-        "Adding an expiring ignore"
-    )
-    assert "make check-grype-ignores" in section("Adding an expiring ignore")
+    assert "make scan" not in text
+    assert "osv-scanner.toml" in section("Handling a scan finding")
     assert "osv-scanner.toml" in section("Adding an osv-scanner exception")
     assert "[[PackageOverrides]]" in section("Adding an osv-scanner exception")
 

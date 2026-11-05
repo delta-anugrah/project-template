@@ -1,16 +1,11 @@
 # managed by project-template: change it upstream
 
-.PHONY: api-dev api-docs check-api-docs load
+.PHONY: api-dev api-docs check-api-docs
 
 API_DOCS = packages/contracts/openapi.json packages/contracts/src/api-types.gen.ts postman/collections
 API_TYPES_FILE = packages/contracts/src/api-types.gen.ts
 # tsx runs the TypeScript api sources; workspace-source resolves workspace packages to their source.
 GEN_OPENAPI = pnpm --dir apps/api exec tsx --conditions=workspace-source ../../scripts/gen-openapi.mjs
-
-# k6 runs on demand only, never in CI (spec 8).
-K6 = grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8
-LOAD_DIR = tests/load
-LOAD_SCRIPTS = $(filter-out shared,$(basename $(notdir $(wildcard $(LOAD_DIR)/*.js))))
 
 DEV_TARGETS += api-dev
 
@@ -29,11 +24,3 @@ check-api-docs: api-docs ## Fail if the committed OpenAPI, Postman or type files
 	@test -z "$$(git ls-files --others --exclude-standard -- $(API_DOCS))" || { echo "API docs are not committed: run make api-docs and commit the result" >&2; exit 1; }
 
 check: check-api-docs
-
-# BASE_URL counts only from the command line, so an exported shell value never picks the target silently.
-load: export BASE_URL := $(if $(filter command line,$(origin BASE_URL)),$(BASE_URL))
-# host.docker.internal reaches a server on this machine from inside the container.
-load: ## Run a k6 script against BASE_URL, for example make load SCRIPT=orders BASE_URL=https://staging.example.com (needs Docker)
-	@test -n "$$BASE_URL" || { echo "make load: give BASE_URL on the command line, for example make load SCRIPT=health BASE_URL=https://staging.example.com (there is no default host, and an exported BASE_URL is ignored)" >&2; exit 1; }
-	@test -f "$(LOAD_DIR)/$(SCRIPT).js" || { echo "make load: no script $(LOAD_DIR)/$(SCRIPT).js; set SCRIPT to one of: $(LOAD_SCRIPTS)" >&2; exit 1; }
-	docker run --rm --add-host=host.docker.internal:host-gateway -v "$(CURDIR)/$(LOAD_DIR)":/scripts:ro -e BASE_URL -e RATE -e DURATION $(K6) run /scripts/$(SCRIPT).js

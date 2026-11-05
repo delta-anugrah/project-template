@@ -17,7 +17,6 @@
 - `make ci`: what CI runs (needs Docker and network; the first run pulls several tool images).
 - `make check-workflows`: workflow policy, then actionlint and zizmor in Docker; without Docker the linters are skipped with a notice, and in CI (`CI=true`) that fails (`make lint-workflows` is the old name, kept for one version).
 - `make audit`: osv-scanner on the pnpm lockfile; fails on a high or critical vulnerability that has a fix and on a license off the allowlist (needs Docker and network). Exceptions go in `osv-scanner.toml` with a reason.
-- `make check-grype-ignores`: check every `.grype.yaml` ignore has `reason: "expires=YYYY-MM-DD; owner=@handle; why=<text>"` and has not expired (UTC); part of `make check`. Fix the image first; an ignore needs the owner's approval.
 - `make secrets-scan RANGE=<a>..<b>`: gitleaks over the commits in the range; CI runs it on every PR and push.
 - `make format`, `make check-format`: write the Prettier formatting, or only check it (`make check` runs the check; `make fmt` and `make fmt-check` still work for one version and print a rename notice).
 - `make test`: unit tests{% if database != 'postgres' %}, with the coverage gate (80% lines, 75% branches for `packages/core/src`){% endif %}.
@@ -37,7 +36,6 @@
 {%- if 'api' in components %}
 - `make api-dev`: the local Postgres plus the api in watch mode (see `docs/api.md`).
 - `make api-docs`: regenerate `packages/contracts/openapi.json`, the Postman collection and `packages/contracts/src/api-types.gen.ts` after a route or schema change; `make check-api-docs` (part of `make check`) fails when they are stale.
-- `make load SCRIPT=<name> BASE_URL=<url>`: a k6 script from `tests/load/` (Docker); on demand only, never in CI, and there is no default host (see `tests/load/README.md`).
 {%- endif %}
 {%- if 'web' in components %}
 - `make web-dev`, `make web-build`: the web app in watch mode, and a production build (`make check` runs it).
@@ -45,7 +43,6 @@
 {%- endif %}
 - `make build`: build every app image as `{{ project_slug }}-<target>:local` from the `Dockerfile` (needs Docker); `APP_VERSION` and `GIT_SHA` label it{% if 'web' in components and 'api' in components %}; the web image reads `PUBLIC_API_URL` at runtime, so set it where the container runs, not at build time{% endif %}{% if 'api' in components or 'web' in components %}; behind a reverse proxy set `TRUST_PROXY` to the number of proxies, only when the app is reachable only through them{% endif %}.
 - `make up`, `make down`, `make smoke`: run the whole stack from the images in Docker (compose profile `full`), stop it, and smoke-test every built image (non-root, no package manager, healthy, right release).
-- `make scan`: Grype over every image `make build` tagged; fails on a high or critical finding that has a fix (`make scan-image IMAGE=<ref>` scans one image; needs Docker and network, not part of `make check` or `make ci`; for a registry image pass `IMAGE=registry:<name>@<digest>` with `GRYPE_REGISTRY_AUTH_*` in the environment).
 - `make template-update`: pull the newest template version in (`copier update --trust --defaults --conflict rej`, then `pnpm install --no-frozen-lockfile`); run it on a clean branch off dev and resolve the reject files (.rej) by hand.
 - Release and deploy are not part of this repo yet: ask for the `release-deploy` skill when the owner wants them.
 - `make help`: list every target.
@@ -89,13 +86,14 @@
 - `handoff`: when the session is long, to write the PROGRESS entry and the next-session prompt.
 - `write-adr`: a decision with lasting impact.
 - `new-module`: scaffold a new module.
-- `release-deploy`: add release and deploy to this project when the owner asks (a guide: rules, questions, setup steps, Grype).
+- `release-deploy`: add release and deploy to this project when the owner asks (a guide: rules, questions, setup steps, the image scan).
 - `write-skill`: capture a repeated procedure as a skill.
 {%- if database == 'postgres' %}
 - `new-migration`: add a database migration (expand-only, then types and the drift check).
 {%- endif %}
 {%- if 'api' in components %}
 - `remove-example`: remove the orders example module once you have your own.
+- `load-test`: add k6 load tests for the api back when the owner asks (a guide: rules and setup steps).
 {%- endif %}
 - `rule-reviewer`: review a diff against the coding standard.
 - `security-reviewer`: review a diff or audit the repo for security problems.

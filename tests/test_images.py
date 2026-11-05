@@ -134,13 +134,6 @@ def test_images_pass_smoke(stack):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("answers_set", ["full"], scope="module")
-def test_scan_passes_on_the_built_images(stack):
-    scan = stack.make("scan")
-    assert scan.returncode == 0, scan.stdout + scan.stderr
-
-
-@pytest.mark.integration
 @pytest.mark.parametrize("answers_set", sorted(IMAGE_TARGETS), scope="module")
 def test_images_hold_no_env_git_claude_or_docs(stack):
     for target in stack.targets:

@@ -23,6 +23,7 @@ template/.github/workflows/backmerge.yml
 template/.github/workflows/_image.yml.jinja
 template/.github/workflows/ghcr-cleanup.yml.jinja
 template/.github/workflows/eol.yml
+template/.github/workflows/template-update.yml
 template/scripts/
 template/make/release.mk.jinja
 template/cliff.toml.jinja
@@ -30,7 +31,9 @@ template/.claude/agents/release-gate.md
 template/.claude/skills/release/SKILL.md
 ```
 
-In the scripts folder of that checkout the release scripts are deploy-staging, deploy-production, retag-images, staging-digests, collect-image-digests, github-release, release-notes, release-plan, next-version, move-branch, workflow-run, ci-status, approvals-check, template-version, ghcr-cleanup, check-eol, cli-tools, backmerge-needed.sh, flow-guard.sh and the Grype ignore check. Their tests sit next to them.
+The template-update workflow was removed too: it ran weekly and opened a pull request with the newest template, using the optional secret TEMPLATE_READ_TOKEN to read the template repo. The `make template-update` target stays and does the same by hand.
+
+In the scripts folder of that checkout the release scripts are deploy-staging, deploy-production, retag-images, staging-digests, collect-image-digests, github-release, release-notes, release-plan, next-version, move-branch, workflow-run, ci-status, approvals-check, template-version, ghcr-cleanup, check-eol, cli-tools, backmerge-needed.sh, flow-guard.sh and check-grype-ignores. Their tests sit next to them.
 
 ## Rules
 
@@ -44,7 +47,7 @@ In the scripts folder of that checkout the release scripts are deploy-staging, d
 8. A hotfix is cut from main as a hotfix branch with a pull request into main. A workflow then opens a back-merge pull request from main into dev, the only pull request allowed to merge with a merge commit. The next normal release refuses to run until main is part of staging.
 9. A scheduled workflow checks end of life for Node.js, PostgreSQL and the base OS every month and opens one issue per product that is past end of life or within 90 days of it.
 10. A scheduled workflow prunes old registry images: it keeps every version tag and the newest 20 commit-tagged images per target, and only prints its plan until the owner turns deletion on.
-11. Branch moves, tags and releases use a GitHub App token, not the default workflow token (which cannot move a branch onto commits that change workflows and starts no workflows). The same App serves Renovate, with the repository secrets RENOVATE_APP_ID and RENOVATE_APP_PRIVATE_KEY. Deploy workflows fail without them; the optional ones skip with a notice.
+11. Branch moves, tags and releases use a GitHub App token, not the default workflow token (which cannot move a branch onto commits that change workflows and starts no workflows). Its repository secrets are RENOVATE_APP_ID and RENOVATE_APP_PRIVATE_KEY, and they are for the branch-move and tag workflows only: Renovate itself runs as the hosted GitHub App and needs no secret from this repo. Deploy workflows fail without the secrets; the optional ones skip with a notice.
 12. Workflow policy still holds: top-level `permissions: {}`, a timeout on every job, `persist-credentials: false`, no `pull_request_target`, actions pinned to a commit SHA.
 
 ## Questions to ask
@@ -61,17 +64,30 @@ Ask the owner, in plain words, and write the answers into docs/TODO.md if any is
 
 1. Create a branch off dev and read the reference code at v0.7.0 for the part you need. Copy only what the answers above call for.
 2. Copy the workflows, the release scripts with their tests, the make file for release, the git-cliff config and, if wanted, the release skill and the release-gate agent. Put the make file in the make folder so it is included automatically.
-3. Bring the Grype pieces back too (see Grype below), because the image workflow calls the ignore check and the scan.
-4. Adapt versions. The pinned versions (actions, container images, tools) are old by now: let Renovate bump them, and check anything unsure with Context7 instead of guessing. Keep every pin exact, with the digest.
-5. Add each copied file to .template-owned only if the project wants `copier update` to keep updating it. A file the project edits itself stays out of that list.
-6. Add render or unit tests for what you copied, next to the existing ones (every template-style change ships with a test).
-7. Create the GitHub App, install it on the repository and set its secrets. Set the required-approvals value and the branch rules from the answers above.
-8. Update the docs the change touches in the same pull request: README, CONTRIBUTING, docs/security.md, docs/DOCS-MAP.md, CLAUDE.md, .claude/README.md and the settings and guard rules for the new commands.
-9. Run `make check` and `make ci`, open the pull request with the `pre-pr` skill, and ask the owner before pushing. Try staging first; the first production release is the owner's call.
+3. Restore the edits the slim-down made to files that stayed (a new file is not enough). Diff each one against v0.7.0: the `workflow_call` trigger and the optional `sha` input in the e2e.yml workflow; the `flow-guard` job in the pr-lint.yml workflow; the deploy rule in `.claude/hooks/bash_guard.py` (and its tests); the deploy asks in `.claude/settings.json`; the customManager in `renovate.json` for the self-hosted workflow; and the make/release.mk include in the `Makefile`.
+4. Bring the Grype pieces back too (see Grype below), because the image workflow calls the ignore check and the scan.
+5. Adapt versions. The pinned versions (actions, container images, tools) are old by now: let Renovate bump them, and check anything unsure with Context7 instead of guessing. Keep every pin exact, with the digest.
+6. Add each copied file to .template-owned only if the project wants `copier update` to keep updating it. A file the project edits itself stays out of that list.
+7. Add render or unit tests for what you copied, next to the existing ones (every template-style change ships with a test).
+8. Create the GitHub App, install it on the repository and set its secrets. Set the required-approvals value and the branch rules from the answers above.
+9. Update the docs the change touches in the same pull request: README, CONTRIBUTING, docs/security.md, docs/DOCS-MAP.md, CLAUDE.md, .claude/README.md and the settings and guard rules for the new commands.
+10. Run `make check` and `make ci`, open the pull request with the `pre-pr` skill, and ask the owner before pushing. Try staging first; the first production release is the owner's call.
 
 ## Grype
 
-Grype is the image vulnerability scanner. The template removed it together with the registry workflows, because without a registry nothing is promoted. Bring it back with the release flow:
+Grype is the image vulnerability scanner. The template removed it together with the registry workflows, because without a registry nothing is promoted. Bring it back with the release flow.
+
+The slim-down deleted these files, so read them at v0.7.0 (same checkout as the reference code above):
+
+```text
+template/.grype.yaml
+template/scripts/check-grype-ignores.mjs
+template/scripts/check-grype-ignores.test.ts
+template/make/supply-chain.mk   (the GRYPE pin and the scan-image target)
+template/make/docker.mk.jinja   (the scan target, which runs scan-image over every built image)
+```
+
+The project owned .grype.yaml (copier.yml listed it under skip-if-exists), so do the same when you bring it back. The scan-image and scan targets, the ignore check in `make check` and the docs/security.md section on expiring ignores went with them.
 
 1. Pin the Grype image in a make file, with its digest. Add a scan target for one image and one that scans every image the build target tagged.
 2. The gate fails on a high or critical finding that has a fix (only-fixed, fail-on high). A finding without a fix does not fail it.

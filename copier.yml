@@ -7,7 +7,6 @@ _skip_if_exists:
   - docs/PROGRESS.md
   - project.mk
   - osv-scanner.toml
-  - .grype.yaml
   - .claude/hooks/guard_local.py
   - packages/core/src/db/schema.gen.ts
   - packages/core/src/config/project-schema.ts
