@@ -4,7 +4,7 @@ import tomllib
 
 import pytest
 import yaml
-from conftest import render_project
+from conftest import render_project, run
 from test_core import AUTH_KEYS, WEB_AUTH_KEYS, env_example_keys
 from test_questions import QUICK
 
@@ -18,17 +18,6 @@ TODAYS_AUTH_FILES = {
     "auth.test.ts",
 }
 BETTER_AUTH_PACKAGES = ("better-auth", "@better-auth/kysely-adapter", "auth")
-
-
-@pytest.fixture
-def render(tmp_path):
-    """Shadows conftest's render: every call gets its own folder, so a test can compare answer sets."""
-    folders = iter(range(100))
-
-    def _render(answers=None, answers_set=None):
-        return render_project(tmp_path / f"p{next(folders)}", answers, answers_set)
-
-    return _render
 
 
 def answers(project):
@@ -114,11 +103,27 @@ def test_nodemailer_ships_its_own_types(render):
     assert "@types/nodemailer" not in core["devDependencies"]
 
 
-def test_audit_accepts_nodemailers_mit_0_license(render):
-    text = (render(answers_set="full") / "osv-scanner.toml").read_text()
-    overrides = {o["name"]: o for o in tomllib.loads(text)["PackageOverrides"]}
-    assert overrides["nodemailer"]["license"]["override"] == ["MIT"]
-    assert "MIT-0" in overrides["nodemailer"]["reason"]
+def test_audit_accepts_nodemailers_mit_0_license_through_the_allowlist(render):
+    project = render(answers_set="full")
+    text = (project / "osv-scanner.toml").read_text()
+    names = {o["name"] for o in tomllib.loads(text)["PackageOverrides"]}
+    assert "nodemailer" not in names
+    script = "import('./scripts/check-osv.mjs').then((m) => console.log(JSON.stringify(m.LICENSE_ALLOWLIST)))"
+    allowed = json.loads(run(["node", "-e", script], cwd=project).stdout)
+    assert "MIT-0" in allowed
+    assert "- MIT-0\n" in (project / "docs/security.md").read_text()
+
+
+def test_google_placeholder_key_is_named_once(render):
+    load = (render(answers_set="full") / "packages/core/src/config/load.ts").read_text()
+    assert (
+        "[...new Set([...unsafeKeys(result.data), ...halfSetGoogleKeys(result.data)])]"
+        in load
+    )
+    test = (
+        render(answers_set="full") / "packages/core/src/config/config.test.ts"
+    ).read_text()
+    assert "a placeholder google key in prod is named once" in test
 
 
 def test_env_example_lists_auth_keys(render):

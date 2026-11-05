@@ -188,6 +188,17 @@ describe("loadConfig", () => {
       ]);
     }
   });
+  it("a placeholder google key in prod is named once", () => {
+    const prod = {
+      ...MINIMAL_ENV,
+      APP_ENV: "prod",
+      AUTH_SECRET: REAL_AUTH_SECRET,
+      AUTH_GOOGLE_CLIENT_ID: "change-me",
+    };
+    const { keys } = configError(prod);
+    expect(keys.filter((key) => key === "AUTH_GOOGLE_CLIENT_ID")).toHaveLength(1);
+    expect(keys).toContain("AUTH_GOOGLE_CLIENT_SECRET");
+  });
   it("auth secret shorter than 32 is refused", () => {
     const short = REAL_AUTH_SECRET.slice(1);
     expect(REAL_AUTH_SECRET).toHaveLength(32);

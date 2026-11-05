@@ -6,7 +6,7 @@ VALID_PLANS="free pro team enterprise"
 DEFAULT_COMPONENTS="web,api"
 SLUG_PATTERN='^[a-z][a-z0-9-]{1,38}[a-z0-9]$'
 SLUG_HINT="3 to 40 characters: lowercase letters, digits and -, starting with a letter"
-AUTO_KEYS="project_slug database maintainers required_approvals deploy_target domain_staging domain_production default_locale notifications_discord"
+AUTO_KEYS="project_slug database auth maintainers required_approvals deploy_target domain_staging domain_production default_locale notifications_discord"
 
 if [ $# -ne 1 ]; then
   echo "usage: $0 <dest-dir>" >&2

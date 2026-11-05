@@ -68,7 +68,11 @@ function badKeys(error: z.ZodError): string[] {
 export function loadConfig(env: Env): AppConfig {
   const result = envSchema.safeParse(env);
   if (!result.success) throw new ConfigError(badKeys(result.error));
-  const unsafe = unsafeKeys(result.data){% if auth == 'better-auth' %}.concat(halfSetGoogleKeys(result.data)){% endif %};
+{%- if auth == 'better-auth' %}
+  const unsafe = [...new Set([...unsafeKeys(result.data), ...halfSetGoogleKeys(result.data)])];
+{%- else %}
+  const unsafe = unsafeKeys(result.data);
+{%- endif %}
   if (unsafe.length > 0) throw new ConfigError(unsafe);
   return { ...result.data, project: PROJECT, release: releaseOf(result.data) };
 }

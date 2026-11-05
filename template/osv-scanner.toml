@@ -44,10 +44,3 @@ name = "@dbmate/win32-x64"
 ecosystem = "npm"
 license.override = ["MIT"]
 reason = "dbmate platform binary, MIT per the dbmate repository; the registry data has no license"
-
-# The mailer's SMTP client (only with the auth answer better-auth) is MIT-0: MIT without the duty to keep a notice, so it is no stricter than the allowlisted MIT.
-[[PackageOverrides]]
-name = "nodemailer"
-ecosystem = "npm"
-license.override = ["MIT"]
-reason = "MIT-0 per the nodemailer repository, which is MIT without the attribution duty; the allowlist has MIT but not MIT-0"
