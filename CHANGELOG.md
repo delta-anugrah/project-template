@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `bash_guard` lets a grep or rg name filter through without a question when it is `*.<ext>` with a common code or text extension or a plain non-secret name (`--include=*.ts`, `-g '*.md'`, `--exclude-dir=node_modules`); any other filter asks, now also when it is quoted (`--include='*.env'`, `[!x]*`, `{a,b}`, `?`, `$X`), and `readonly_bash` refuses the same filters.
+
 ## v0.6.0 (unreleased)
 
 - The web app reads the api's address at runtime as `PUBLIC_API_URL` (with web and api), through `loadPublicApiUrl` in `packages/core`, so one web image serves staging and production and promotion by retag keeps the digest. The `Dockerfile` and `make build` no longer take an api URL build arg.
