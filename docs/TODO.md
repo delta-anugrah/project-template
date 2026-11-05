@@ -4,7 +4,6 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] Auth plan (`v0.7.0`, before P7): execute `docs/superpowers/plans/2026-11-04-plan-auth.md` (Better Auth login and soft delete) after the owner reviews its 26 decisions
 - [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`), including the real-GitHub checks plan 6 deferred (roadmap, "Notes carried forward from plan 6"): `gh workflow run` dispatch and run id lookup, App-token ref moves under the rulesets, the annotated tag and `gh release create`, the GHCR retag keeping the digest, the cross-run download of `staging-digests-<sha>` and its expiry, and the real check-run name `verify / verify`
   - [ ] P7 Guards: `bash_guard` allows `gh api -X POST/PUT/DELETE` and `gh api --method PATCH` without asking (pre-existing, found in plan 6); this bypasses the deploy ask, for example `gh api --method PATCH repos/<o>/<r>/git/refs/heads/main` moves `main` and a POST to a workflow's dispatches starts a release
   - [ ] P7 requirement (owner): GitHub setup is optional at `new-project` (it can be skipped) and runs later as one command (for example `make github-setup`); local development through `make build` and `make start` needs no GitHub; `make doctor` lists what is not set up yet
@@ -78,6 +77,15 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 
 ## Later
 
+- [ ] Auth: SSO as a Better Auth plugin (owner, 2026-11-04); passkeys and 2FA after it
+- [ ] Auth: send auth mail through the outbox and the worker, so a failed send retries (today it is sent in the background and a failure is only logged as `MAIL_FAILED`)
+- [ ] Auth: web server-side page gating (it needs `AUTH_COOKIE_DOMAIN` so the web server sees the session cookie); today the account page checks in the browser
+- [ ] Auth: an explicit "link Google" action for a signed-in user (implicit linking is off on purpose)
+- [ ] Auth: audit a member leaving an organization and an organization being deleted (outside decision 16 of the auth plan)
+- [ ] Auth: split the config so the worker does not need `AUTH_SECRET` (every process that loads the config needs it today)
+- [ ] Auth: CSRF hardening for unsafe methods on cookie sessions, refusing a foreign `Origin` on the app's own routes (not exploitable today: JSON bodies and the `Idempotency-Key` header force a preflight)
+- [ ] Auth: move `AuthProvider` and the session refresh into the root layout without making a TSX file `.jinja` (a conditional file pair), so the cookie is renewed on every page (Ruling 14)
+- [ ] Soft delete: a retention job under the migrator role that purges rows deleted long ago (the app role cannot hard-delete)
 - [ ] P8 Server deploy (phase 2, `v0.10.0` proposed): `deploy/`, compose policy, `infra` pinned tag, throwaway-server test, rollback, scan-deployed, restore-drill, 🚀 DEPLOY Discord notify, `make logs`, runbooks
 - [ ] P9 DigitalOcean final check (phase 2, `v1.0.0`)
 - [ ] Future plans in the roadmap's "Later" section: edge mode and multi-language
