@@ -42,6 +42,7 @@ docs/adr/0000-template.md
 CONTRIBUTING.md
 .github/pull_request_template.md
 .claude/settings.json
+.mcp.json
 .claude/README.md
 .claude/hooks/hooklib.py
 .claude/hooks/bash_guard.py

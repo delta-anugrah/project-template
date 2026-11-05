@@ -107,6 +107,28 @@ def test_settings_deny_keeps_env_example_readable(render):
     assert "Read(./.env.example)" in s["permissions"]["allow"]
 
 
+def test_context7_is_the_only_mcp_server(render):
+    project = render(answers_set="full")
+    mcp = json.loads((project / ".mcp.json").read_text())
+    assert mcp == {
+        "mcpServers": {
+            "context7": {"type": "http", "url": "https://mcp.context7.com/mcp"}
+        }
+    }
+    s = json.loads((project / ".claude/settings.json").read_text())
+    assert s["enabledMcpjsonServers"] == ["context7"]
+    assert "enableAllProjectMcpServers" not in s
+    allow = s["permissions"]["allow"]
+    assert "mcp__context7__resolve-library-id" in allow
+    assert "mcp__context7__query-docs" in allow
+    assert not any(r.startswith("mcp__") and "context7" not in r for r in allow)
+    assert {"Edit(./.mcp.json)", "Write(./.mcp.json)"} <= set(s["permissions"]["ask"])
+    assert "checkMcp(" in (project / "scripts/ai-lint.mjs").read_text()
+    claude_md = (project / "CLAUDE.md").read_text()
+    assert "look it up with Context7" in claude_md
+    assert ".mcp.json" in (project / ".template-owned").read_text().splitlines()
+
+
 def test_settings_asks_before_the_release_commands(render):
     s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
     ask = s["permissions"]["ask"]

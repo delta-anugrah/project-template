@@ -49,6 +49,7 @@ def test_coding_standard_names_db_timeouts_and_dev_session_envs(render):
 def test_codeowners_lists_maintainers(render):
     path = render(answers_set="full") / ".github/CODEOWNERS"
     assert path.read_text().splitlines()[0] == "* @alice @bob"
+    assert "/.mcp.json @alice @bob" in path.read_text().splitlines()
 
 
 def test_pr_template_has_verification_table(render):

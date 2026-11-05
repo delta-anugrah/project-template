@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.7.0 (unreleased)
+
+- Context7: the new template-owned `.mcp.json` adds one remote MCP server, Context7 (`https://mcp.context7.com/mcp`, no key), and `.claude/settings.json` enables only it (`enabledMcpjsonServers`) and allows its two read-only tools. `CLAUDE.md` tells Claude to look a library up there for the pinned version when unsure, then in the package's types, and never to guess. Any other MCP server is still not allowed: `make ai-lint` fails when `.mcp.json` is not exactly the Context7 server or `enabledMcpjsonServers` names anything else, and `.claude/settings.json` asks before an edit to `.mcp.json`. `CODEOWNERS` and `docs/DOCS-MAP.md` cover `.mcp.json`.
+
+Upgrade notes:
+
+- `copier update` adds `.mcp.json` and changes `.claude/settings.json`, `CLAUDE.md` and `CODEOWNERS`; Claude Code may ask once to approve the project server. `.mcp.json` is now template-owned: a project with its own `.mcp.json` merges it by hand, and `make ai-lint` (part of `make check`) now fails while it holds any other server: keep other servers in local scope.
+
 ## v0.6.0 (unreleased)
 
 - The web app reads the api's address at runtime as `PUBLIC_API_URL` (with web and api), through `loadPublicApiUrl` in `packages/core`, so one web image serves staging and production and promotion by retag keeps the digest. The `Dockerfile` and `make build` no longer take an api URL build arg.
