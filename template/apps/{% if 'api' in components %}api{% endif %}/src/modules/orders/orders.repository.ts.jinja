@@ -1,4 +1,4 @@
-import { notDeleted, toMinor, type DB, type Minor } from "@{{ project_slug }}/core";
+import { notDeleted, toMinor, type DB, type Minor, type SoftDeleteValues } from "@{{ project_slug }}/core";
 import type { Kysely, Selectable, Transaction } from "kysely";
 import type { TenantScoped } from "../../auth/tenant.js";
 import type { Cursor } from "../../pagination.js";
@@ -14,7 +14,7 @@ export type OrderRecord = TenantScoped<{
 
 export type OrderPageQuery = { tenantId: string; after: Cursor | null; limit: number };
 
-export type SoftDeleteInput = { tenantId: string; id: string; actorId: string; at: Date };
+export type SoftDeleteInput = { tenantId: string; id: string; values: SoftDeleteValues };
 
 export type OrdersRepository = {
   insert(trx: Transaction<DB>, order: OrderRecord): Promise<void>;
@@ -56,14 +56,10 @@ const NO_ROWS = 0n;
 // One atomic UPDATE: of two parallel deletes only one still sees deleted_at null (DATA-2).
 async function softDelete(
   trx: Transaction<DB>,
-  { tenantId, id, actorId, at }: SoftDeleteInput,
+  { tenantId, id, values }: SoftDeleteInput,
 ): Promise<boolean> {
   const result = await notDeleted(
-    trx
-      .updateTable("orders")
-      .set({ deleted_at: at, deleted_by: actorId })
-      .where("tenant_id", "=", tenantId)
-      .where("id", "=", id),
+    trx.updateTable("orders").set(values).where("tenant_id", "=", tenantId).where("id", "=", id),
   ).executeTakeFirst();
   return result.numUpdatedRows > NO_ROWS;
 }

@@ -5,6 +5,7 @@ import {
   createIdempotencyStore,
   enqueueOutbox,
   newId,
+  softDeleteValues,
   toMinor,
   withTransaction,
   writeAudit,
@@ -181,8 +182,7 @@ async function deleteOrder(deps: OrdersServiceDeps, actor: Actor, id: string): P
     const done = await deps.repository.softDelete(trx, {
       tenantId,
       id,
-      actorId: userId,
-      at: deps.clock.now(),
+      values: softDeleteValues(deps.clock, userId),
     });
     // Event and audit entry only when this call changed the row, so a repeat leaves no trace.
     if (!done) return false;

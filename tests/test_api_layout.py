@@ -392,7 +392,8 @@ def test_delete_route_declares_orders_delete(render):
     assert 'new AppError("NOT_FOUND"' in deletion
     repository = (project / ORDERS / "orders.repository.ts").read_text()
     assert repository.count("notDeleted(") == 3
-    assert "deleted_by" in repository
+    assert ".set(values)" in repository and "deleted_by" not in repository
+    assert "softDeleteValues(deps.clock, userId)" in service
 
 
 def test_orders_delete_permission_reaches_roles_and_dev_headers(tmp_path):

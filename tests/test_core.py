@@ -118,9 +118,10 @@ def test_core_exports_the_soft_delete_helper_with_postgres(tmp_path):
     )
     assert "export function notDeleted<QB extends Filterable>(qb: QB): QB" in source
     assert (
-        "export function softDeleteValues(\n  clock: Clock,\n  actorId: string,\n)"
+        "export function softDeleteValues(clock: Clock, actorId: string): SoftDeleteValues"
         in source
     )
+    assert "eslint-disable-next-line" in source and "/* eslint-disable" not in source
     index = (full / "packages/core/src/index.ts").read_text()
     for name in ("notDeleted", "softDeleteValues", "SOFT_DELETE_COLUMNS"):
         assert name in index, name

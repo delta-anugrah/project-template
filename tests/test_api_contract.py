@@ -127,7 +127,7 @@ def test_postman_collection_is_v3_yaml_with_base_url_and_fresh_idempotency_keys(
         "variables"
     ]
     requests = sorted(collection.rglob("*.request.yaml"))
-    assert len(requests) == 5
+    assert len(requests) == 6
     for path in requests:
         request = load(path)
         assert request["$kind"] == "http-request", path

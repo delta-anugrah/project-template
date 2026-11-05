@@ -236,7 +236,11 @@ describe("orders service", () => {
     const { service, events, audits } = serviceWith({ repository: repo.repository });
     await service.deleteOrder(actor, id);
     expect(repo.deleted).toEqual([
-      { tenantId: "tenant-1", id, actorId: "user-1", at: new Date(NOW) },
+      {
+        tenantId: "tenant-1",
+        id,
+        values: { deleted_at: new Date(NOW), deleted_by: "user-1" },
+      },
     ]);
     expect(events).toEqual([
       { type: "order.deleted", payload: { orderId: id, tenantId: "tenant-1" } },
