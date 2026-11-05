@@ -15,9 +15,9 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - `make lint`, `make ai-lint` in full and api-only: pass. Not run: `make test-integration` (several sets, 12 minutes each), template CI e2e.
 
 **3. Needed from dev**
-- [ ] Review the 26 plan decisions and the 15 rulings in the spec (marked "(call, auth plan)"); overrule any.
+- [ ] Review the 26 plan decisions and rulings 1 to 14 in the spec (marked "(call, auth plan)"); overrule any.
 - [ ] Approve pushing the branch, the PR (assignee `marcoabelz`, reviewer `supportusahaai`), the squash merge and the `v0.7.0` tag.
-- [ ] Decide the saved hook-guard patch (`hooks-glob-filter.patch`, taken out of this branch): it has two review findings to fix first.
+- [ ] Decide the saved hook-guard patch (`~/Desktop/project-template-hooks-glob-filter.patch` on the owner's machine, taken out of this branch; ruling 15): it has two review findings to fix first.
 
 **4. Next**
 - Final review of the branch, then push and PR (Task 12).
