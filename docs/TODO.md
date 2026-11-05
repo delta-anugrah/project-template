@@ -16,6 +16,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Next
 
+- [ ] Tidy plan (owner, 2026-11-05, after the auth PR merges): fewer files in the generated root, with self-explanatory folder names (scanner configs `.gitleaks.toml`, `.grype.yaml`, `osv-scanner.toml`, `.jscpd.json` into one folder; small JS configs such as prettier, lint-staged and commitlint into `package.json` where the tool supports it; `postman/` under `docs/`); grype runs only on PRs into `main` and on release, never on every push or locally; run the template's pytest suite in parallel so `make test` stops taking over an hour
 - [ ] P3/P5: the web's `POST /client-errors` global cap (120 well-formed reports a minute across all clients) is per process, so N web processes allow N times that; `TRUST_PROXY` (plan 5) now picks the per-client key
 - [ ] P3/P5: `bash_guard` cannot see files a command reaches without naming them: `grep -r x .` (also reads `.env`) and `find . | xargs cat`; decide whether recursive grep without `--exclude=.env*` should ask
 - [ ] P3/P5: more `bash_guard` reader gaps (`readonly_bash` denies them): a redirect before the command (`< .env cat`), `diff`, `cut`, `wc`, `paste`, `tr a b < .env`, `dd if=.env`, `git grep x -- .env`, `find -exec cat`, `mv .env n && cat n`; and `cat ".e"*` only asks (quoting hides the prefix) where `cat .e*` denies
