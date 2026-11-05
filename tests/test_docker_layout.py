@@ -443,31 +443,15 @@ def test_make_up_builds_then_starts_the_full_profile(render, answers_set):
     assert down.endswith("docker compose --profile full down")
 
 
-MAILPIT_IMAGE = re.compile(r"^axllent/mailpit:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
-
-
-def test_compose_runs_mailpit_on_loopback_with_better_auth(render):
-    found = compose(render(answers_set="full"))
-    mailpit = found["services"]["mailpit"]
-    assert MAILPIT_IMAGE.match(mailpit["image"]), mailpit["image"]
-    assert mailpit["ports"] == [
-        "127.0.0.1:${MAIL_PORT:-1025}:1025",
-        "127.0.0.1:${MAIL_UI_PORT:-8025}:8025",
-    ]
-    assert "profiles" not in mailpit
-    assert "readyz" in " ".join(mailpit["healthcheck"]["test"])
-    api = app_services(found)["api"]["environment"]
-    assert api["SMTP_URL"] == "smtp://mailpit:1025"
-
-
-def test_compose_has_no_mailpit_without_better_auth(render):
-    text = (render(answers_set="api-only") / "compose.yml").read_text()
+@pytest.mark.parametrize("answers_set", ["full", "api-only"])
+def test_compose_has_no_mail_server(render, answers_set):
+    text = (render(answers_set=answers_set) / "compose.yml").read_text()
     assert "mailpit" not in text.lower() and "SMTP_URL" not in text
 
 
-def test_make_db_up_starts_postgres_and_mailpit_with_better_auth(render):
+def test_make_db_up_starts_only_postgres(render):
     out = make(render(answers_set="full"), "-n", "db-up").stdout.strip()
-    assert out == "docker compose up --detach --wait postgres mailpit"
+    assert out == "docker compose up --detach --wait postgres"
 
 
 def test_make_db_up_starts_only_postgres_without_better_auth(render):

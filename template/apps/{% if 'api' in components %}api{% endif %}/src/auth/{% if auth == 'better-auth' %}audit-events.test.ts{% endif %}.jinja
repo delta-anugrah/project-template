@@ -4,7 +4,6 @@ import {
   auditEventOf,
   createAuthAudit,
   memberEvent,
-  passwordResetEvent,
   signUpEvent,
   type AuthAction,
   type AuthAuditEvent,
@@ -20,9 +19,6 @@ const DECISION_16_ACTIONS: readonly AuthAction[] = [
   "auth.sign_in",
   "auth.sign_in_failed",
   "auth.sign_out",
-  "auth.email_verified",
-  "auth.password_reset_requested",
-  "auth.password_reset",
   "auth.member_role_changed",
   "auth.member_removed",
   "auth.member_added",
@@ -31,17 +27,12 @@ const DECISION_16_ACTIONS: readonly AuthAction[] = [
 /** Every event the module can build, with hostile inputs where a caller controls the input. */
 function everyEvent(): AuthAuditEvent[] {
   const events: (AuthAuditEvent | null)[] = [
-    signUpEvent(USER, { path: "/sign-up/email" }),
-    signUpEvent(USER, { provider: "google" }),
+    signUpEvent(USER, "/sign-up/email"),
+    signUpEvent(USER, undefined),
     auditEventOf("/sign-in/email", OK),
     auditEventOf("/sign-in/email", { status: 401, code: "INVALID_EMAIL_OR_PASSWORD" }),
     auditEventOf("/sign-in/email", { status: 403, code: "owner@sentinel.test" }),
-    auditEventOf("/callback/:id", { ...OK, status: 302, provider: "google" }),
-    auditEventOf("/sign-in/social", { ...OK, provider: "google" }),
     auditEventOf("/sign-out", OK),
-    auditEventOf("/verify-email", { ...OK, status: 302 }),
-    auditEventOf("/request-password-reset", OK),
-    passwordResetEvent(USER),
     memberEvent("auth.member_added", { id: MEMBER, organizationId: ORG }),
     memberEvent("auth.member_removed", { id: MEMBER, organizationId: ORG }),
     memberEvent(
@@ -76,37 +67,16 @@ describe("auditEventOf", () => {
       tenantId: null,
       data: { reason: "INVALID_EMAIL_OR_PASSWORD" },
     });
-    expect(auditEventOf("/callback/:id", { ...OK, status: 302, provider: "google" })).toMatchObject(
-      {
-        action: "auth.sign_in",
-        data: { provider: "google" },
-      },
-    );
     expect(auditEventOf("/sign-out", OK)).toMatchObject({ action: "auth.sign_out", actorId: USER });
-    expect(auditEventOf("/verify-email", { ...OK, status: 302 })).toMatchObject({
-      action: "auth.email_verified",
-      targetId: USER,
-    });
-    expect(signUpEvent(USER, { path: "/sign-up/email" })).toMatchObject({
+    expect(signUpEvent(USER, "/sign-up/email")).toMatchObject({
       action: "auth.sign_up",
       data: { method: "password" },
     });
-    expect(passwordResetEvent(USER)).toMatchObject({
-      action: "auth.password_reset",
-      targetId: USER,
-    });
+    expect(signUpEvent(USER, undefined)).not.toHaveProperty("data");
   });
 
-  it("a reset request names the user as target and nobody as actor", () => {
-    expect(auditEventOf("/request-password-reset", OK)).toMatchObject({
-      action: "auth.password_reset_requested",
-      actorId: "anonymous",
-      targetId: USER,
-    });
-    expect(auditEventOf("/request-password-reset", { status: 200 })).toMatchObject({
-      actorId: "anonymous",
-      targetId: "anonymous",
-    });
+  it("sign-up writes no sign-in event of its own", () => {
+    expect(auditEventOf("/sign-up/email", OK)).toBeNull();
   });
 
   it("member events carry the tenant, and a role change both roles", () => {
@@ -127,7 +97,13 @@ describe("auditEventOf", () => {
   });
 
   it("an unknown path records nothing", () => {
-    for (const path of ["/get-session", "/organization/create", "/sign-in/unknown", ""]) {
+    for (const path of [
+      "/get-session",
+      "/organization/create",
+      "/sign-in/social",
+      "/request-password-reset",
+      "",
+    ]) {
       expect(auditEventOf(path, OK), path).toBeNull();
     }
   });
@@ -137,16 +113,13 @@ describe("auditEventOf", () => {
     expect(auditEventOf("/sign-in/email", { status: 500 })).toBeNull();
     expect(auditEventOf("/sign-out", { status: 200 })).toBeNull();
     expect(auditEventOf("/sign-out", { ...OK, status: 401 })).toBeNull();
-    expect(auditEventOf("/verify-email", { status: 302 })).toBeNull();
-    expect(auditEventOf("/request-password-reset", { status: 400 })).toBeNull();
-    expect(auditEventOf("/callback/:id", { ...OK, status: 302 })).toBeNull();
   });
 
   it("a failure reason is a Better Auth code or UNKNOWN, never free text", () => {
     const reasonOf = (code: string | undefined) =>
       auditEventOf("/sign-in/email", { status: 401, ...(code === undefined ? {} : { code }) })
         ?.data;
-    expect(reasonOf("EMAIL_NOT_VERIFIED")).toEqual({ reason: "EMAIL_NOT_VERIFIED" });
+    expect(reasonOf("INVALID_EMAIL_OR_PASSWORD")).toEqual({ reason: "INVALID_EMAIL_OR_PASSWORD" });
     expect(reasonOf("owner@sentinel.test")).toEqual({ reason: "UNKNOWN" });
     expect(reasonOf("lower case")).toEqual({ reason: "UNKNOWN" });
     expect(reasonOf(undefined)).toEqual({ reason: "UNKNOWN" });
@@ -158,7 +131,7 @@ describe("auditEventOf", () => {
     const email = /\S+@\S+/;
     const ip = /\b\d{1,3}(\.\d{1,3}){3}\b|[0-9a-f]{1,4}(:[0-9a-f]{0,4}){3,}/i;
     const token = /[A-Za-z0-9_-]{32,}/;
-    const allowedKeys = ["method", "provider", "reason", "previousRole", "role"];
+    const allowedKeys = ["method", "reason", "previousRole", "role"];
     for (const event of events) {
       for (const [key, value] of Object.entries(event.data ?? {})) {
         expect(allowedKeys, `${event.action} key ${key}`).toContain(key);

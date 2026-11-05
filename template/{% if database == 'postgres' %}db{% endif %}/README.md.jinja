@@ -49,7 +49,7 @@ The queue is [pg-boss](https://github.com/timgit/pg-boss). Its tables live in th
 
 | Target                         | What it does                                                                                            |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `make db-up`                   | {% if auth == 'better-auth' %}Starts the compose Postgres and Mailpit, waits until healthy                                            {% else %}Starts the compose Postgres and waits until it is healthy                                               {% endif %}|
+| `make db-up`                   | Starts the compose Postgres and waits until it is healthy                                               |
 | `make db-migrate`              | Applies new migrations with `MIGRATOR_DATABASE_URL`, then dumps the schema                              |
 | `make db-new-migration NAME=x` | Creates an empty migration; the name must match `^[a-z0-9_]+$`                                          |
 | `make db-reset`                | Drops and rebuilds the local database from the migrations                                               |

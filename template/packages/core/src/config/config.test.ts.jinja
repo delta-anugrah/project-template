@@ -2,9 +2,6 @@
 import { describe, expect, it } from "vitest";
 import {
   ConfigError,
-{%- if 'web' in components and 'api' in components and auth == 'better-auth' %}
-  loadAuthGoogleEnabled,
-{%- endif %}
   loadConfig,
   loadLoggerConfig,
   loadLoggerConfigOrDefaults,
@@ -68,11 +65,7 @@ describe("loadConfig", () => {
 {%- if auth == 'better-auth' %}
     expect(config).toMatchObject({
       AUTH_BASE_URL: "http://localhost:3000",
-      AUTH_GOOGLE_CLIENT_ID: "",
-      AUTH_GOOGLE_CLIENT_SECRET: "",
       AUTH_COOKIE_DOMAIN: "",
-      SMTP_URL: "smtp://127.0.0.1:1025",
-      MAIL_FROM: "no-reply@{{ project_slug }}.local",
     });
 {%- endif %}
   });
@@ -133,17 +126,6 @@ describe("loadConfig", () => {
       "PUBLIC_API_URL",
     ]);
   });
-{%- if auth == 'better-auth' %}
-  it("the web app's google button is off unless AUTH_GOOGLE_ENABLED is true", () => {
-    expect(loadConfig(MINIMAL_ENV).AUTH_GOOGLE_ENABLED).toBe(false);
-    expect(loadConfig({ ...MINIMAL_ENV, AUTH_GOOGLE_ENABLED: "true" }).AUTH_GOOGLE_ENABLED).toBe(
-      true,
-    );
-    expect(configError({ ...MINIMAL_ENV, AUTH_GOOGLE_ENABLED: "yes" }).keys).toEqual([
-      "AUTH_GOOGLE_ENABLED",
-    ]);
-  });
-{%- endif %}
 {%- endif %}
 {%- if 'api' in components or 'web' in components %}
   it("TRUST_PROXY defaults to 0 and rejects 6 and -1", () => {
@@ -175,30 +157,6 @@ describe("loadConfig", () => {
   });
 {%- endif %}
 {%- if auth == 'better-auth' %}
-  it("google keys come in pairs", () => {
-    const both = { AUTH_GOOGLE_CLIENT_ID: "id", AUTH_GOOGLE_CLIENT_SECRET: "client-secret" };
-    expect(loadConfig({ ...MINIMAL_ENV, ...both })).toMatchObject(both);
-    for (const one of [
-      { AUTH_GOOGLE_CLIENT_ID: "id" },
-      { AUTH_GOOGLE_CLIENT_SECRET: "client-secret" },
-    ]) {
-      expect(configError({ ...MINIMAL_ENV, ...one }).keys).toEqual([
-        "AUTH_GOOGLE_CLIENT_ID",
-        "AUTH_GOOGLE_CLIENT_SECRET",
-      ]);
-    }
-  });
-  it("a placeholder google key in prod is named once", () => {
-    const prod = {
-      ...MINIMAL_ENV,
-      APP_ENV: "prod",
-      AUTH_SECRET: REAL_AUTH_SECRET,
-      AUTH_GOOGLE_CLIENT_ID: "change-me",
-    };
-    const { keys } = configError(prod);
-    expect(keys.filter((key) => key === "AUTH_GOOGLE_CLIENT_ID")).toHaveLength(1);
-    expect(keys).toContain("AUTH_GOOGLE_CLIENT_SECRET");
-  });
   it("auth secret shorter than 32 is refused", () => {
     const short = REAL_AUTH_SECRET.slice(1);
     expect(REAL_AUTH_SECRET).toHaveLength(32);
@@ -232,17 +190,6 @@ describe("loadConfig", () => {
       const error = configError({ ...MINIMAL_ENV, AUTH_BASE_URL });
       expect(error.keys).toEqual(["AUTH_BASE_URL"]);
       expect(error.message).not.toContain("pw@");
-    }
-  });
-  it("smtp url must be smtp or smtps", () => {
-    for (const SMTP_URL of [
-      "smtp://mail.example.test:25",
-      "smtps://user:pw@mail.example.test:465",
-    ]) {
-      expect(loadConfig({ ...MINIMAL_ENV, SMTP_URL }).SMTP_URL).toBe(SMTP_URL);
-    }
-    for (const SMTP_URL of ["http://mail.example.test", "mail.example.test:25", "ftp://x.test"]) {
-      expect(configError({ ...MINIMAL_ENV, SMTP_URL }).keys).toEqual(["SMTP_URL"]);
     }
   });
 {%- endif %}
@@ -328,18 +275,6 @@ describe("loadPublicApiUrl", () => {
     }
   });
 });
-{%- if auth == 'better-auth' %}
-
-describe("loadAuthGoogleEnabled", () => {
-  it("loadAuthGoogleEnabled is false unless the flag is true", () => {
-    expect(loadAuthGoogleEnabled({})).toBe(false);
-    expect(loadAuthGoogleEnabled({ AUTH_GOOGLE_ENABLED: "true", APP_ENV: "nonsense" })).toBe(true);
-  });
-  it("loadAuthGoogleEnabled rejects a value that is not true or false", () => {
-    expect(() => loadAuthGoogleEnabled({ AUTH_GOOGLE_ENABLED: "yes" })).toThrow(ConfigError);
-  });
-});
-{%- endif %}
 {% endif %}
 describe("project env keys", () => {
   it("never redefine a core key", () => {

@@ -70,7 +70,7 @@ auth:
   help: >-
     Login. Enter = {{ 'better-auth, because you chose api' if 'api' in components else 'none, because you did not choose api' }}
   choices:
-    "better-auth: email and password, Google (users in your Postgres)": better-auth
+    "better-auth: email and password (users in your Postgres)": better-auth
     "none: no login yet, add your own later": none
   default: "{{ 'better-auth' if 'api' in components else 'none' }}"
   validator: >-

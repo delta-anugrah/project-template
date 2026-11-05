@@ -12,7 +12,6 @@ import {
 
 const HTTP_OK = 200;
 const SIGN_OUT_PATH = "/sign-out";
-const RESET_REQUEST_PATH = "/request-password-reset";
 
 export type AuditDeps = {
   audit: AuthAudit;
@@ -85,14 +84,9 @@ export function memberAuditHooks(scope: AuditScope) {
 
 type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
 
-/** The user an event is about: whoever the reset mail is for, whoever signed out, else whoever just got a session. */
-async function subjectOf(ctx: HookContext): Promise<string | undefined> {
+/** The user an event is about: whoever signed out, else whoever just got a session. */
+function subjectOf(ctx: HookContext): string | undefined {
   if (ctx.path === SIGN_OUT_PATH) return ctx.context.session?.user.id;
-  if (ctx.path === RESET_REQUEST_PATH) {
-    const email = stringField(ctx.body, "email");
-    if (email === undefined) return undefined;
-    return (await ctx.context.internalAdapter.findUserByEmail(email))?.user.id;
-  }
   return ctx.context.newSession?.user.id;
 }
 
@@ -103,14 +97,13 @@ async function callerOf(ctx: HookContext, actorNeeded: boolean): Promise<string 
   return actorNeeded ? (await getSessionFromCtx(ctx))?.user.id : undefined;
 }
 
-async function outcomeOf(ctx: HookContext): Promise<AuthOutcome> {
+function outcomeOf(ctx: HookContext): AuthOutcome {
   const returned: unknown = ctx.context.returned;
   const failed = isAPIError(returned);
   return {
     status: failed ? returned.statusCode : HTTP_OK,
-    userId: await subjectOf(ctx),
+    userId: subjectOf(ctx),
     code: failed ? stringField(returned.body, "code") : undefined,
-    provider: stringField(ctx.params, "id") ?? stringField(ctx.body, "provider"),
   };
 }
 
@@ -132,7 +125,7 @@ export function auditHooks({ audit, scope, logger }: AuditDeps & { scope: AuditS
     after: guarded(async (ctx) => {
       const caller = await callerOf(ctx, scope.hasQueued());
       if (caller !== undefined) scope.setActor(caller);
-      const event = auditEventOf(ctx.path, await outcomeOf(ctx));
+      const event = auditEventOf(ctx.path, outcomeOf(ctx));
       if (event !== null) await audit.record(event);
     }),
   };

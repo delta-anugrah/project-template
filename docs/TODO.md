@@ -90,7 +90,7 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 - [ ] Auth: quote the organization and inviter names in the invitation mail, since both are user-chosen text placed next to a link
 - [ ] Auth: prune `auth."rateLimit"` rows with a periodic job (database rate-limit storage keeps one row per IP and path)
 - [ ] Auth: audit rate-limited sign-ins (429) and stop counting malformed bodies as `sign_in_failed` (DATA-8 brute-force visibility)
-- [ ] Auth tests: drop the sleeps in `settle()`, share the `post` wrapper and `AuthRows` type, and read the Mailpit ports from env in e2e
+- [ ] Auth tests: share the `post` wrapper and `AuthRows` type
 - [ ] Grype: bump the Node base digest once an image with `apt` 3.0.4 ships and drop the CVE-2026-109518 ignore from `template/.grype.yaml` before it expires on 2026-11-12 (integration tests fail after that date)
 - [ ] Flaky test: web `client-errors/route.test.ts` times out at 5 s under coverage on a slow host, and the late log line spills into the next test (seen once in `test_web_only_upgrades_to_full`, passed on rerun)
 - [ ] Soft delete: a retention job under the migrator role that purges rows deleted long ago (the app role cannot hard-delete)

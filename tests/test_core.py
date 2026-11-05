@@ -19,16 +19,7 @@ API_KEYS = {
 WEB_API_KEYS = {"PUBLIC_API_URL"}
 PROXY_KEYS = {"TRUST_PROXY"}
 BASE_KEYS = {"APP_ENV", "APP_VERSION", "GIT_SHA", "LOG_LEVEL"}
-AUTH_KEYS = {
-    "AUTH_SECRET",
-    "AUTH_BASE_URL",
-    "AUTH_GOOGLE_CLIENT_ID",
-    "AUTH_GOOGLE_CLIENT_SECRET",
-    "AUTH_COOKIE_DOMAIN",
-    "SMTP_URL",
-    "MAIL_FROM",
-}
-WEB_AUTH_KEYS = {"AUTH_GOOGLE_ENABLED"}
+AUTH_KEYS = {"AUTH_SECRET", "AUTH_BASE_URL", "AUTH_COOKIE_DOMAIN"}
 
 
 def env_example_keys(project):
@@ -162,13 +153,7 @@ def test_integration_project_is_separate_from_unit_tests(render):
     [
         (
             "full",
-            BASE_KEYS
-            | DB_KEYS
-            | API_KEYS
-            | WEB_API_KEYS
-            | PROXY_KEYS
-            | AUTH_KEYS
-            | WEB_AUTH_KEYS,
+            BASE_KEYS | DB_KEYS | API_KEYS | WEB_API_KEYS | PROXY_KEYS | AUTH_KEYS,
         ),
         ("api-only", BASE_KEYS | DB_KEYS | API_KEYS | PROXY_KEYS),
         ("web-only", BASE_KEYS | PROXY_KEYS),

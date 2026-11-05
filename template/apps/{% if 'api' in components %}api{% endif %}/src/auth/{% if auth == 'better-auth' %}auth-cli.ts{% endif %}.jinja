@@ -1,5 +1,5 @@
 // managed by project-template: change it upstream
-import { createDatabase, createLogger, createMailer, loadProcessConfig } from "@{{ project_slug }}/core";
+import { createDatabase, createLogger, loadProcessConfig } from "@{{ project_slug }}/core";
 import { createAuth } from "./better-auth.js";
 
 // Read only by the Better Auth CLI: pnpm --filter api exec auth generate --config src/auth/auth-cli.ts
@@ -11,7 +11,6 @@ export const auth = createAuth({
   db: createDatabase(config.MIGRATOR_DATABASE_URL, {
     onPoolError: (err) => logger.error({ err }, "idle database connection failed"),
   }),
-  mailer: createMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM }),
   logger,
   audit: { record: () => Promise.resolve() },
 });

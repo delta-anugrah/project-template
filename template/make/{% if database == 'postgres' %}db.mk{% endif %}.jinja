@@ -18,8 +18,8 @@ DB_TYPES_FILE = packages/core/src/db/schema.gen.ts
 KYSELY_CODEGEN = pnpm exec kysely-codegen --dialect postgres --url "env(MIGRATOR_DATABASE_URL)" --include-pattern "public.*" --exclude-pattern schema_migrations --out-file $(DB_TYPES_FILE)
 MIGRATION_NAME_CHARS = abcdefghijklmnopqrstuvwxyz0123456789_
 
-db-up: ## Start the local Postgres{% if auth == 'better-auth' %} and Mailpit{% endif %} and wait until {% if auth == 'better-auth' %}they are{% else %}it is{% endif %} healthy (needs Docker)
-	docker compose up --detach --wait postgres{% if auth == 'better-auth' %} mailpit{% endif %}
+db-up: ## Start the local Postgres and wait until it is healthy (needs Docker)
+	docker compose up --detach --wait postgres
 
 db-migrate: db-up ## Apply new migrations to the local DB, then dump db/schema.sql
 	@$(DB_ENV) bash -c '$(DB_SAFETY) && $(MIGRATE_UP) && $(DB_DUMP) db/schema.sql'

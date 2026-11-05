@@ -11,7 +11,6 @@ import { pathToFileURL } from "node:url";
 
 export const LICENSE_ALLOWLIST = Object.freeze([
   "MIT",
-  "MIT-0",
   "ISC",
   "Apache-2.0",
   "BSD-2-Clause",

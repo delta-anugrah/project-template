@@ -89,7 +89,9 @@ def test_api_docs_describe_better_auth_only_when_chosen(render):
         "## Login with Better Auth",
         "### Roles and permissions",
         "`ROLE_PERMISSIONS`",
-        "`<AUTH_BASE_URL>/auth/callback/google`",
+        "422 `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`",
+        "shares its id by hand",
+        "`RESET_PASSWORD_DISABLED`",
         "https://www.better-auth.com/docs",
         "SSO, passkeys and 2FA",
         "plain-text body",
@@ -119,20 +121,21 @@ def test_other_docs_describe_better_auth_only_when_chosen(render):
         "## Login (Better Auth)",
         "`AUTH_SECRET`",
         "the worker too",
-        "MIT-0",
+        "`USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`",
     ):
         assert needle in security, needle
+    assert "MIT-0" not in security and "AUTH_GOOGLE" not in security
     assert "## Login (Better Auth)" not in (none / "docs/security.md").read_text()
     readme = (full / "README.md").read_text()
-    assert (
-        "http://localhost:8025" in readme and "http://localhost:3001/sign-up" in readme
-    )
+    assert "http://localhost:3001/sign-up" in readme
+    assert "8025" not in readme and "Mailpit" not in readme
     assert "### Login" not in (none / "README.md").read_text()
     claude = "permissions come from `apps/api/src/auth/roles.ts`, never from the client"
     assert claude in (full / "CLAUDE.md").read_text()
     assert "roles.ts" not in (none / "CLAUDE.md").read_text()
     docs_map = (full / "docs/DOCS-MAP.md").read_text()
-    for area in ("apps/api/src/auth/**", "packages/core/src/mail/**"):
+    assert "packages/core/src/mail" not in docs_map
+    for area in ("apps/api/src/auth/**",):
         row = re.search(
             rf"^\| `{re.escape(area)}`\s+\|(?P<docs>.*)\|$", docs_map, re.MULTILINE
         )

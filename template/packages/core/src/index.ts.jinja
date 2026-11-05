@@ -5,9 +5,6 @@ export type { AppConfig } from "./config/load.js";
 export {
   ConfigError,
   envSchema,
-{%- if 'web' in components and 'api' in components and auth == 'better-auth' %}
-  loadAuthGoogleEnabled,
-{%- endif %}
   loadConfig,
   loadLoggerConfig,
   loadLoggerConfigOrDefaults,
@@ -53,10 +50,6 @@ export { createHttpClient } from "./http/client.js";
 export type { Resolve } from "./http/ssrf.js";
 export { assertPublicUrl } from "./http/ssrf.js";
 export { isUuid, newId } from "./ids.js";
-{%- if auth == 'better-auth' %}
-export type { Mailer, MailerOptions, MailMessage } from "./mail/mailer.js";
-export { createMailer } from "./mail/mailer.js";
-{%- endif %}
 export type { SerializedError } from "./logger/err-serializer.js";
 export { serializeError } from "./logger/err-serializer.js";
 export type { Logger, LoggerConfig, LoggerOptions, LogSource } from "./logger/logger.js";

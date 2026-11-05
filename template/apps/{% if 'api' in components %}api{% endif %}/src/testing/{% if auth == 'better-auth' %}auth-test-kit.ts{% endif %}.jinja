@@ -1,9 +1,9 @@
 // managed by project-template: change it upstream
-import { newId, type DB, type MailMessage } from "@{{ project_slug }}/core";
+import { newId, type DB } from "@{{ project_slug }}/core";
 import type { FastifyInstance } from "fastify";
 import { sql, type Kysely } from "kysely";
 import { randomInt } from "node:crypto";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { AUTH_SCHEMA } from "../auth/better-auth.js";
 
 export const TEST_PASSWORD = "correct-horse-battery";
@@ -11,7 +11,6 @@ export const TEST_PASSWORD = "correct-horse-battery";
 export const TEST_WEB_ORIGIN = "https://web.sentinel.test";
 const OCTET_END = 255;
 const HTTP_OK = 200;
-const HTTP_FOUND = 302;
 
 /** Better Auth's tables in its default column names; only these tests read them. */
 export type AuthRows = {
@@ -19,7 +18,6 @@ export type AuthRows = {
   member: { id: string; organizationId: string; userId: string; role: string; createdAt: Date };
   organization: { id: string; slug: string };
   session: { id: string; token: string; userId: string; activeOrganizationId: string | null };
-  verification: { id: string; identifier: string; value: string; expiresAt: Date; createdAt: Date };
 };
 
 /** A fresh socket address per call, so Better Auth's database-backed buckets never carry over between runs. */
@@ -38,47 +36,21 @@ export function postJson(
   return app.inject({ method: "POST", url, payload, headers, remoteAddress: freshAddress() });
 }
 
-/** The first link in a mail, as the path and query the api serves. */
-export function linkPath(message: MailMessage): string {
-  const link = /https?:\/\/\S+/.exec(message.text)?.[0];
-  if (link === undefined) throw new Error("the mail holds no link");
-  const { pathname, search } = new URL(link);
-  return `${pathname}${search}`;
-}
-
 /** The `name=value` pairs of a response's cookies, ready for a request's cookie header. */
 export function cookieHeader(setCookie: string | string[] | number | undefined): string {
   const lines = Array.isArray(setCookie) ? setCookie : [String(setCookie ?? "")];
   return lines.map((line) => line.split(";")[0]).join("; ");
 }
 
-/** Waits for the one mail with this subject to this address; Better Auth sends in the background. */
-export async function mailTo(sentMail: readonly MailMessage[], email: string, subject: string) {
-  const matching = () =>
-    sentMail.filter((message) => message.to === email && message.subject === subject);
-  await vi.waitFor(() => expect(matching()).toHaveLength(1));
-  const [message] = matching();
-  if (message === undefined) throw new Error("unreachable: waitFor saw the mail");
-  return message;
-}
-
-/** Signs up, follows the verify link and returns the session cookie it sets. */
-export async function verifiedCookie(
-  app: FastifyInstance,
-  sentMail: readonly MailMessage[],
-  email: string,
-): Promise<string> {
+/** Signs up through the api and returns the session cookie sign-up sets; pass a kit email so deleteUsers removes the user. */
+export async function signedUpCookie(app: FastifyInstance, email: string): Promise<string> {
   const signUp = await postJson(app, "/auth/sign-up/email", {
     name: "Test User",
     email,
     password: TEST_PASSWORD,
-    callbackURL: `${TEST_WEB_ORIGIN}/`,
   });
   expect(signUp.statusCode).toBe(HTTP_OK);
-  const link = linkPath(await mailTo(sentMail, email, "Verify your email"));
-  const verified = await app.inject({ method: "GET", url: link });
-  expect(verified.statusCode).toBe(HTTP_FOUND);
-  return cookieHeader(verified.headers["set-cookie"]);
+  return cookieHeader(signUp.headers["set-cookie"]);
 }
 
 /** Emails under one per-run domain, and the cleanup of every row they created. */
@@ -88,7 +60,7 @@ export function authTestKit(label: string, db: Kysely<DB>) {
   return {
     rows,
     emailOf: (name: string) => `${name}-${newId()}@${domain}`,
-    /** Removes the users signed up under this kit's domain, their organizations and their tokens. */
+    /** Removes the users signed up under this kit's domain and their organizations. */
     async deleteUsers(): Promise<void> {
       const users = rows.selectFrom("user").select("id").where("email", "like", `%@${domain}`);
       const memberOrgs = rows
@@ -101,8 +73,6 @@ export function authTestKit(label: string, db: Kysely<DB>) {
         .where("email", "like", `%@${domain}`);
       await rows.deleteFrom("organization").where("id", "in", memberOrgs).execute();
       await rows.deleteFrom("organization").where("slug", "in", personalSlugs).execute();
-      await rows.deleteFrom("verification").where("value", "in", users).execute();
-      await rows.deleteFrom("verification").where("identifier", "like", `%@${domain}`).execute();
       await rows.deleteFrom("user").where("email", "like", `%@${domain}`).execute();
     },
   };

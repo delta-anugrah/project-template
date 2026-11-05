@@ -4,7 +4,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { createWebAuthClient, type WebAuthClient } from "./auth-client";
 
-type AuthContextValue = { client: WebAuthClient; googleEnabled: boolean };
+type AuthContextValue = { client: WebAuthClient };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -14,19 +14,8 @@ function SessionRefresh({ client }: { client: WebAuthClient }): null {
   return null;
 }
 
-export function AuthProvider({
-  apiUrl,
-  googleEnabled,
-  children,
-}: {
-  apiUrl: string;
-  googleEnabled: boolean;
-  children: ReactNode;
-}) {
-  const value = useMemo(
-    () => ({ client: createWebAuthClient(apiUrl), googleEnabled }),
-    [apiUrl, googleEnabled],
-  );
+export function AuthProvider({ apiUrl, children }: { apiUrl: string; children: ReactNode }) {
+  const value = useMemo(() => ({ client: createWebAuthClient(apiUrl) }), [apiUrl]);
   return (
     <AuthContext value={value}>
       <SessionRefresh client={value.client} />
@@ -43,8 +32,4 @@ function useAuthContext(): AuthContextValue {
 
 export function useAuthClient(): WebAuthClient {
   return useAuthContext().client;
-}
-
-export function useGoogleEnabled(): boolean {
-  return useAuthContext().googleEnabled;
 }

@@ -76,10 +76,8 @@ export default defineConfig<E2EOptions>({
         AUTH_DEV_SESSIONS: "true",
         API_CORS_ORIGINS: baseURL,
 {%- if auth == 'better-auth' %}
-        // The verify and reset links point at the api; Mailpit (make db-up) catches the mail.
         AUTH_SECRET: "e2e-secret-e2e-secret-e2e-secret-32",
         AUTH_BASE_URL: apiURL,
-        SMTP_URL: "smtp://127.0.0.1:1025",
 {%- endif %}
       },
       reuseExistingServer: false,

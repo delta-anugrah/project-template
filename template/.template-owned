@@ -22,7 +22,6 @@ apps/api/src/auth/auth.routes.ts
 apps/api/src/auth/better-auth-session.ts
 apps/api/src/auth/audit-events.ts
 apps/api/src/auth/audit-hooks.ts
-apps/api/src/auth/auth-mail.ts
 apps/api/src/auth/auth-cli.ts
 apps/api/src/route-coverage.int.test.ts
 apps/worker/src/runtime/**

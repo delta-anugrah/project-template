@@ -40,7 +40,7 @@ Non-goals for v1:
 - Migrating existing repos onto the template.
 - Presets other than Node/TS. Python/FastAPI, Go and Frappe come later.
 - Managed runtimes (App Platform, Cloud Run, ECS, Kubernetes).
-- SSO, passkeys and 2FA (later, as Better Auth plugins). Email and password and Google login ship with the `auth` answer `better-auth` (6.6) **(user, 2026-11-04)**.
+- SSO, passkeys and 2FA (later, as Better Auth plugins). Email and password login ships with the `auth` answer `better-auth` (6.6) **(user, 2026-11-04)**; Google, mail, verification and reset are cut **(owner, slim-down)**.
 - Multi-region or high availability beyond two app containers plus a managed database.
 
 Anti-goals (a failure even if everything technically works):
@@ -97,7 +97,7 @@ Copier questions. `new-project` first asks the setup mode **(user)**: **quick** 
 1. `project_name`, `project_slug`, `description`.
 2. `components` ("What are you building?"): any of `web`, `api`, `worker` (at least one; default `web` and `api`). `contracts` is included whenever `api` is.
 3. `database`: `postgres` or `none`; default `postgres` when `api` or `worker` is chosen, else `none`. `worker` requires `postgres`.
-4. `auth` (asked right after `database`): `better-auth` (email and password, Google, users in your Postgres) or `none`; default `better-auth` when `api` is chosen, else `none`; `better-auth` needs `api` and `postgres`. Quick mode takes the default **(call, auth plan)**. With `none` the render is today's, with one accepted deviation: `firstOf` (the helper that tries dev sessions, then cookies) is rendered for `none` too, so `session.ts`, `auth.test.ts` and `docs/api.md` are not byte-for-byte what they were.
+4. `auth` (asked right after `database`): `better-auth` (email and password, users in your Postgres **(owner, slim-down)**) or `none`; default `better-auth` when `api` is chosen, else `none`; `better-auth` needs `api` and `postgres`. Quick mode takes the default **(call, auth plan)**. With `none` the render is today's, with one accepted deviation: `firstOf` (the helper that tries dev sessions, then cookies) is rendered for `none` too, so `session.ts`, `auth.test.ts` and `docs/api.md` are not byte-for-byte what they were.
 5. `github_owner`, `github_repo`, `visibility` (private or public). `new-project` defaults the owner to the gh login and the repo to the folder name, and checks both before Copier runs.
 6. `github_plan`: `free`, `pro`, `team` or `enterprise`. **This is asked first (user).** The default comes from auto-detection: `gh api orgs/<owner> --jq .plan.name` for an org, or `gh api user --jq .plan.name` for a personal account. The owner must confirm the value. A public repo on Free is treated like paid.
 7. `maintainers`: GitHub handles, used for CODEOWNERS and ruleset bypass lists; default the owner (quick mode: the gh login). `required_approvals` defaults to 0 on Free and 1 on paid plans.
@@ -118,7 +118,7 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 ├─ Makefile                  # the single entry point for local work and CI
 ├─ make/                     # one make file per component, plus docker.mk and supply-chain.mk
 ├─ Dockerfile                # one multi-target file: api, web, worker, migrator (plan 5 decision 1)
-├─ compose.yml               # local: postgres, mailpit (with auth better-auth), full-stack profile
+├─ compose.yml               # local: postgres, full-stack profile
 ├─ .env.example              # every env var; CI checks it against the schema
 ├─ .nvmrc .editorconfig .gitattributes .gitignore .dockerignore
 ├─ package.json pnpm-workspace.yaml pnpm-lock.yaml
@@ -149,7 +149,7 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 └─ SECURITY.md CONTRIBUTING.md
 ```
 
-With `auth: better-auth`, compose adds Mailpit (SMTP on 1025, inbox on 8025, both bound to 127.0.0.1, image pinned by digest), and `make db-up` starts it with Postgres **(call, auth plan)**.
+Compose has no mail server: the app sends no mail **(owner, slim-down)**.
 
 ## 6. Stack preset: Node/TS monorepo
 
@@ -205,7 +205,6 @@ The worker runs the outbox relay. Every job:
 - **clock:** UTC and injectable, so tests can control time.
 - **db:** Kysely, plus a transaction helper and row-lock helpers.
   - **Soft delete (DATA-9)** **(call, auth plan)**: a table opts in with `deleted_at timestamptz NULL` and `deleted_by text NULL`. `notDeleted(query)` keeps only live rows and `softDeleteValues(clock, actorId)` builds the two values from the injected clock and the actor, never from the request. A unique constraint on such a table is a partial index `WHERE deleted_at IS NULL`, so a deleted row never blocks a new one.
-- **mail** (with `auth: better-auth`) **(call, auth plan)**: a `Mailer` port over nodemailer SMTP (`SMTP_URL`, `MAIL_FROM`) with 10 s connection, greeting and socket timeouts (PROD-3). A failed send throws `MAIL_FAILED` and logs no address.
 - **idempotency:** a middleware plus a table holding the key, the request hash, the stored response and an expiry (24h).
   - Same key with a different body → 422.
   - Same key while the first request is still running → 409.
@@ -239,15 +238,13 @@ With the `auth` answer `better-auth` (default when `api` is chosen) the template
 - **Resolver:** `betterAuthSessionResolver` reads the session (no cookie cache, so a revoked session ends at once), then the member row of the active organization. No session, no active organization or no member row is anonymous (401), never a guessed tenant. With `AUTH_DEV_SESSIONS=true` (local and test only) `firstOf(devSessionResolver(), betterAuthSessionResolver(...))` lets the dev headers win. `firstOf` renders for `auth: none` too (accepted deviation from "the none render is today's").
 - **Mount:** `/auth/*` (GET and POST), policy `public` with 60 requests a minute per client, no session lookup, hidden from OpenAPI. The client address is Fastify's `request.ip`: the bridge overwrites `x-forwarded-for`, and Better Auth reads only that header. `AUTH_BASE_URL` must be an origin (no path, query or hash), because the bridge and Better Auth's base path both assume `/auth` at the root.
 - **Better Auth's database option** is `{ db, type: "postgres", schemaName: "auth", transaction: true }`, not the Kysely adapter form, which `auth generate` cannot read.
-- **Rate limits:** on in every `APP_ENV`, stored in the database (SCALE-1), 100 a minute overall and 5 for sign-in, sign-up and reset, 3 for a reset request and a new verify mail.
-- **Email and password:** a verified email is required, passwords are 12 to 128 characters, links last 1 hour, a reset revokes every session. Sign-up with a taken email and a reset for an unknown email answer like success.
+- **Rate limits:** on in every `APP_ENV`, stored in the database (SCALE-1), 100 a minute overall and 5 for sign-in and for sign-up **(owner, slim-down)**.
+- **Email and password only** **(owner, slim-down)**: passwords are 12 to 128 characters; no mail, so no email verification and no password reset. Sign-up signs the user in at once (`autoSignIn: true`, `requireEmailVerification: false`) and writes only `auth.sign_up`. A taken email gets 422 `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, so sign-up reveals that an account exists: accepted for local-first; verification brings the answer that looks like success back. Organization invitations stay but send no mail (`sendInvitationEmail` is not set): the inviter shares the invitation id by hand until mail is added, and accepting needs no verified email (`requireEmailVerificationOnInvitation: false`; Better Auth would otherwise demand one because ids come from our `generateId`).
 - **Origin and CSRF checks** are forced on (`advanced.disableOriginCheck: false`, `disableCSRFCheck: false`): Better Auth 1.7.15 turns them off under `NODE_ENV=test`, which the tests proved.
-- **Google** is on only when both keys are set (one without the other is a config error). Accounts are never linked implicitly, so a pre-registered password account cannot be attached to the real owner's Google login; linking is an explicit action later.
 - **Cookies:** Better Auth's defaults (`httpOnly`, `SameSite=Lax`), `Secure` in staging and prod, host-only unless `AUTH_COOKIE_DOMAIN`. Sessions last 7 days and renew after 1 day. `trustedOrigins` is `API_CORS_ORIGINS` and CORS sends credentials.
-- **Mail:** core's `Mailer`; auth mails are not awaited, a failure logs `MAIL_FAILED` and never fails the request. Compose adds Mailpit. Sending through the outbox and worker is later work.
 - **Errors (PROD-1 exception):** Better Auth's 4xx bodies (`{ code, message }`, read by `better-auth/react`) pass through; any 5xx or thrown error becomes the generic 500 envelope.
-- **Audit (DATA-8):** `audit_log.tenant_id` is nullable (auth events happen before any tenant). Events: `auth.sign_up`, `sign_in`, `sign_in_failed`, `sign_out`, `email_verified`, `password_reset_requested`, `password_reset`, `member_role_changed`, `member_removed`, `member_added`. `data` never holds an email, password, token or IP.
-- **Web** (with `web`, `api` and `better-auth`): pages `/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password` and `/account`. The client gets its base URL from the server, so the image stays promotable by retag. `AuthProvider` and the session refresh live in the `(auth)` route group, not the root layout: TSX is never `.jinja`, so the root layout cannot be conditional **(call, auth plan)**. The refresh therefore runs only on auth pages. Server-side page gating is later work.
+- **Audit (DATA-8):** `audit_log.tenant_id` is nullable (auth events happen before any tenant). Events: `auth.sign_up`, `sign_in`, `sign_in_failed`, `sign_out`, `member_role_changed`, `member_removed`, `member_added` (the verify and reset events left with mail **(owner, slim-down)**). `data` never holds an email, password, token or IP.
+- **Web** (with `web`, `api` and `better-auth`): pages `/sign-in`, `/sign-up` (which goes to `/account` on success) and `/account` **(owner, slim-down)**. The client gets its base URL from the server, so the image stays promotable by retag. `AuthProvider` and the session refresh live in the `(auth)` route group, not the root layout: TSX is never `.jinja`, so the root layout cannot be conditional **(call, auth plan)**. The refresh therefore runs only on auth pages. Server-side page gating is later work.
 - **Release:** `v0.7.0`; plan 7 keeps `v0.9.0`.
 
 ### 6.7 example module
@@ -381,7 +378,6 @@ Dockerfile (one per app, or one multi-target file):
 `compose.yml` for local work:
 
 - Postgres pinned by digest, with a healthcheck and the `cluster_name` marker.
-- Mailpit, when the app sends mail.
 - A `full` profile that runs the real app images.
 - Ports bound to 127.0.0.1.
 
@@ -535,7 +531,7 @@ pnpm (`pnpm-workspace.yaml`):
 
 CI checks:
 
-- **osv-scanner** on the lockfile: fails on high/critical findings that have a fix. It also enforces a license allowlist that blocks GPL/AGPL **(call)**. The allowlist gained `MIT-0` (the mailer's nodemailer uses it; MIT without the notice duty is no stricter than MIT) **(call, auth plan)**, instead of an `osv-scanner.toml` override that renames the license: `osv-scanner.toml` is created once and never updated, so an override would not reach projects that add Better Auth later.
+- **osv-scanner** on the lockfile: fails on high/critical findings that have a fix. It also enforces a license allowlist that blocks GPL/AGPL **(call)**. `MIT-0` left the allowlist with nodemailer, its only user; `make audit` passes without it **(owner, slim-down)**.
 - **gitleaks:** a pinned binary checked by checksum, scanning the PR's commit range.
 - **actionlint, zizmor and renovate-config-validator.**
 - **`check-env-example`.**
