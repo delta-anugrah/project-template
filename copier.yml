@@ -65,6 +65,19 @@ database:
     The api needs postgres, choose database postgres
     {% endif %}
 
+auth:
+  type: str
+  help: >-
+    Login. Enter = {{ 'better-auth, because you chose api' if 'api' in components else 'none, because you did not choose api' }}
+  choices:
+    "better-auth: email and password, Google (users in your Postgres)": better-auth
+    "none: no login yet, add your own later": none
+  default: "{{ 'better-auth' if 'api' in components else 'none' }}"
+  validator: >-
+    {% if auth == 'better-auth' and ('api' not in components or database != 'postgres') %}
+    Better Auth needs the api and postgres
+    {% endif %}
+
 github_owner:
   type: str
   help: GitHub user or organization that will own the repo

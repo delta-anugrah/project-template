@@ -1,0 +1,203 @@
+import { createDatabase, createLogger } from "@{{ project_slug }}/core";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  auditEventOf,
+  createAuthAudit,
+  memberEvent,
+  passwordResetEvent,
+  signUpEvent,
+  type AuthAction,
+  type AuthAuditEvent,
+} from "./audit-events.js";
+
+const USER = "0198f2a0-0000-7000-8000-000000000001";
+const MEMBER = "0198f2a0-0000-7000-8000-000000000002";
+const ORG = "0198f2a0-0000-7000-8000-000000000003";
+const OK = { status: 200, userId: USER } as const;
+
+const DECISION_16_ACTIONS: readonly AuthAction[] = [
+  "auth.sign_up",
+  "auth.sign_in",
+  "auth.sign_in_failed",
+  "auth.sign_out",
+  "auth.email_verified",
+  "auth.password_reset_requested",
+  "auth.password_reset",
+  "auth.member_role_changed",
+  "auth.member_removed",
+  "auth.member_added",
+];
+
+/** Every event the module can build, with hostile inputs where a caller controls the input. */
+function everyEvent(): AuthAuditEvent[] {
+  const events: (AuthAuditEvent | null)[] = [
+    signUpEvent(USER, { path: "/sign-up/email" }),
+    signUpEvent(USER, { provider: "google" }),
+    auditEventOf("/sign-in/email", OK),
+    auditEventOf("/sign-in/email", { status: 401, code: "INVALID_EMAIL_OR_PASSWORD" }),
+    auditEventOf("/sign-in/email", { status: 403, code: "owner@sentinel.test" }),
+    auditEventOf("/callback/:id", { ...OK, status: 302, provider: "google" }),
+    auditEventOf("/sign-in/social", { ...OK, provider: "google" }),
+    auditEventOf("/sign-out", OK),
+    auditEventOf("/verify-email", { ...OK, status: 302 }),
+    auditEventOf("/request-password-reset", OK),
+    passwordResetEvent(USER),
+    memberEvent("auth.member_added", { id: MEMBER, organizationId: ORG }),
+    memberEvent("auth.member_removed", { id: MEMBER, organizationId: ORG }),
+    memberEvent(
+      "auth.member_role_changed",
+      { id: MEMBER, organizationId: ORG },
+      { previousRole: "member", role: "admin" },
+    ),
+  ];
+  return events.filter((event): event is AuthAuditEvent => event !== null);
+}
+
+describe("auditEventOf", () => {
+  it("paths map to the decision 16 events", () => {
+    expect(everyEvent().map((event) => event.action)).toEqual(
+      expect.arrayContaining([...DECISION_16_ACTIONS]),
+    );
+    expect(auditEventOf("/sign-in/email", OK)).toEqual({
+      action: "auth.sign_in",
+      actorId: USER,
+      targetType: "user",
+      targetId: USER,
+      tenantId: null,
+      data: { method: "password" },
+    });
+    expect(
+      auditEventOf("/sign-in/email", { status: 401, code: "INVALID_EMAIL_OR_PASSWORD" }),
+    ).toEqual({
+      action: "auth.sign_in_failed",
+      actorId: "anonymous",
+      targetType: "user",
+      targetId: "anonymous",
+      tenantId: null,
+      data: { reason: "INVALID_EMAIL_OR_PASSWORD" },
+    });
+    expect(auditEventOf("/callback/:id", { ...OK, status: 302, provider: "google" })).toMatchObject(
+      {
+        action: "auth.sign_in",
+        data: { provider: "google" },
+      },
+    );
+    expect(auditEventOf("/sign-out", OK)).toMatchObject({ action: "auth.sign_out", actorId: USER });
+    expect(auditEventOf("/verify-email", { ...OK, status: 302 })).toMatchObject({
+      action: "auth.email_verified",
+      targetId: USER,
+    });
+    expect(signUpEvent(USER, { path: "/sign-up/email" })).toMatchObject({
+      action: "auth.sign_up",
+      data: { method: "password" },
+    });
+    expect(passwordResetEvent(USER)).toMatchObject({
+      action: "auth.password_reset",
+      targetId: USER,
+    });
+  });
+
+  it("a reset request names the user as target and nobody as actor", () => {
+    expect(auditEventOf("/request-password-reset", OK)).toMatchObject({
+      action: "auth.password_reset_requested",
+      actorId: "anonymous",
+      targetId: USER,
+    });
+    expect(auditEventOf("/request-password-reset", { status: 200 })).toMatchObject({
+      actorId: "anonymous",
+      targetId: "anonymous",
+    });
+  });
+
+  it("member events carry the tenant, and a role change both roles", () => {
+    expect(
+      memberEvent(
+        "auth.member_role_changed",
+        { id: MEMBER, organizationId: ORG },
+        { previousRole: "member", role: "admin" },
+      ),
+    ).toEqual({
+      action: "auth.member_role_changed",
+      actorId: "anonymous",
+      targetType: "member",
+      targetId: MEMBER,
+      tenantId: ORG,
+      data: { previousRole: "member", role: "admin" },
+    });
+  });
+
+  it("an unknown path records nothing", () => {
+    for (const path of ["/get-session", "/organization/create", "/sign-in/unknown", ""]) {
+      expect(auditEventOf(path, OK), path).toBeNull();
+    }
+  });
+
+  it("a failed or unsigned outcome records nothing it should not", () => {
+    expect(auditEventOf("/sign-in/email", { status: 200 })).toBeNull();
+    expect(auditEventOf("/sign-in/email", { status: 500 })).toBeNull();
+    expect(auditEventOf("/sign-out", { status: 200 })).toBeNull();
+    expect(auditEventOf("/sign-out", { ...OK, status: 401 })).toBeNull();
+    expect(auditEventOf("/verify-email", { status: 302 })).toBeNull();
+    expect(auditEventOf("/request-password-reset", { status: 400 })).toBeNull();
+    expect(auditEventOf("/callback/:id", { ...OK, status: 302 })).toBeNull();
+  });
+
+  it("a failure reason is a Better Auth code or UNKNOWN, never free text", () => {
+    const reasonOf = (code: string | undefined) =>
+      auditEventOf("/sign-in/email", { status: 401, ...(code === undefined ? {} : { code }) })
+        ?.data;
+    expect(reasonOf("EMAIL_NOT_VERIFIED")).toEqual({ reason: "EMAIL_NOT_VERIFIED" });
+    expect(reasonOf("owner@sentinel.test")).toEqual({ reason: "UNKNOWN" });
+    expect(reasonOf("lower case")).toEqual({ reason: "UNKNOWN" });
+    expect(reasonOf(undefined)).toEqual({ reason: "UNKNOWN" });
+  });
+
+  it("event data never holds an email, token or ip", () => {
+    const events = everyEvent();
+    expect(events.length).toBeGreaterThanOrEqual(DECISION_16_ACTIONS.length);
+    const email = /\S+@\S+/;
+    const ip = /\b\d{1,3}(\.\d{1,3}){3}\b|[0-9a-f]{1,4}(:[0-9a-f]{0,4}){3,}/i;
+    const token = /[A-Za-z0-9_-]{32,}/;
+    const allowedKeys = ["method", "provider", "reason", "previousRole", "role"];
+    for (const event of events) {
+      for (const [key, value] of Object.entries(event.data ?? {})) {
+        expect(allowedKeys, `${event.action} key ${key}`).toContain(key);
+        for (const pattern of [email, ip, token]) {
+          expect(value, `${event.action} ${key}`).not.toMatch(pattern);
+        }
+      }
+    }
+  });
+});
+
+describe("createAuthAudit", () => {
+  const config = {
+    project: "test",
+    APP_ENV: "test",
+    release: "0.0.0+test",
+    LOG_LEVEL: "debug",
+  } as const;
+  const db = createDatabase("postgres://app:app@127.0.0.1:1/sentinel", {
+    onPoolError: () => undefined,
+  });
+
+  afterAll(async () => {
+    await db.destroy();
+  });
+
+  it("a failed write logs level error and resolves", async () => {
+    const written: string[] = [];
+    const logger = createLogger({
+      config,
+      source: "api",
+      destination: { write: (line: string) => written.push(line) },
+    });
+    const audit = createAuthAudit(db, logger);
+    const [event] = everyEvent();
+    if (event === undefined) throw new Error("no event");
+    await expect(audit.record(event)).resolves.toBeUndefined();
+    const lines = written.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ level: "error", msg: "auth audit write failed" });
+  });
+});

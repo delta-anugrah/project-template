@@ -4,7 +4,7 @@ import re
 
 import pytest
 import yaml
-from conftest import ROOT, run
+from conftest import ROOT, render_project, run
 
 OUTER_MAKE_VARS = ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")
 HEADER = "// managed by project-template: change it upstream"
@@ -29,6 +29,8 @@ BROWSER_MODULES = (
     "report-limits.ts",
     "test-switches.ts",
     "error-digest.ts",
+    "auth-client.ts",
+    "auth-errors.ts",
 )
 ERROR_UI = (
     *ERROR_PAGES,
@@ -834,3 +836,171 @@ def test_platform_never_imports_project_owned_lib(render):
     for page in ERROR_PAGES:
         text = (project / page).read_text()
         assert 'import { errorDigest } from "@/platform/error-digest";' in text, page
+
+
+AUTH_PAGES = ("sign-in", "sign-up", "forgot-password", "reset-password", "account")
+AUTH_PLATFORM = f"{PLATFORM}/auth"
+AUTH_ROUTES = f"{WEB}/src/app/(auth)"
+AUTH_WEB_FILES = (
+    f"{AUTH_PLATFORM}/auth-client.ts",
+    f"{AUTH_PLATFORM}/auth-errors.ts",
+    f"{AUTH_PLATFORM}/auth-errors.test.ts",
+    f"{AUTH_PLATFORM}/auth-provider.tsx",
+    f"{AUTH_ROUTES}/layout.tsx",
+    *(f"{AUTH_ROUTES}/{page}/page.tsx" for page in AUTH_PAGES),
+    "e2e/auth.spec.ts",
+    "e2e/mailpit.ts",
+)
+BETTER_AUTH_CODES = (
+    "INVALID_EMAIL_OR_PASSWORD",
+    "EMAIL_NOT_VERIFIED",
+    "PASSWORD_TOO_SHORT",
+    "PASSWORD_TOO_LONG",
+    "INVALID_EMAIL",
+    "INVALID_TOKEN",
+    "TOKEN_EXPIRED",
+)
+
+
+def auth_web_sources(project):
+    roots = (project / AUTH_PLATFORM, project / AUTH_ROUTES)
+    return [p for root in roots for p in root.rglob("*") if p.is_file()]
+
+
+def test_auth_pages_only_with_better_auth(render):
+    full = render(answers_set="full")
+    for path in AUTH_WEB_FILES:
+        assert (full / path).is_file(), path
+    for path in (f"{AUTH_PLATFORM}/auth-client.ts", f"{AUTH_PLATFORM}/auth-errors.ts"):
+        assert (full / path).read_text().startswith(HEADER), path
+    assert (full / AUTH_PLATFORM / "auth-provider.tsx").read_text().startswith(HEADER)
+    assert (full / AUTH_PLATFORM / "auth-provider.tsx").read_text().count(
+        '"use client";'
+    ) == 1
+    owned = (full / ".template-owned").read_text().splitlines()
+    assert "apps/web/src/platform/**" in owned
+    assert not (full / AUTH_ROUTES / "sign-in/page.tsx").read_text().startswith(HEADER)
+
+
+@pytest.mark.parametrize(
+    ("answers", "answers_set"), [(None, "web-only"), ({"auth": "none"}, "full")]
+)
+def test_no_auth_pages_without_better_auth(render, answers, answers_set):
+    project = render(answers, answers_set)
+    assert not (project / AUTH_PLATFORM).exists()
+    assert not (project / AUTH_ROUTES).exists()
+    assert not (project / "e2e/auth.spec.ts").exists()
+    assert not (project / "e2e/mailpit.ts").exists()
+    assert "better-auth" not in (project / WEB / "package.json").read_text()
+    layout = (project / WEB / "src/app/layout.tsx").read_text()
+    assert "AuthProvider" not in layout
+    env = project / WEB / "src/lib/public-env.ts"
+    assert not env.exists() or "authGoogleEnabled" not in env.read_text()
+
+
+def test_web_never_inlines_the_auth_url(render):
+    project = render(answers_set="full")
+    for path in auth_web_sources(project):
+        text = path.read_text()
+        assert "NEXT_PUBLIC_" not in text, path
+        assert "process.env" not in text, path
+    client = (project / AUTH_PLATFORM / "auth-client.ts").read_text()
+    assert "baseURL: `${apiUrl}/auth`" in client
+    assert "plugins: [organizationClient()]" in client
+    assert 'credentials: "include"' in client
+    layout = (project / AUTH_ROUTES / "layout.tsx").read_text()
+    assert "apiUrl={publicApiUrl()}" in layout
+    assert "googleEnabled={authGoogleEnabled()}" in layout
+    env = (project / WEB / "src/lib/public-env.ts").read_text()
+    assert "loadAuthGoogleEnabled" in env
+
+
+def test_auth_provider_refreshes_the_session_cookie(render):
+    provider = (
+        render(answers_set="full") / AUTH_PLATFORM / "auth-provider.tsx"
+    ).read_text()
+    assert "export function AuthProvider(" in provider
+    assert "export function useAuthClient(" in provider
+    assert "export function useGoogleEnabled(" in provider
+    assert "useSession()" in provider
+
+
+def test_account_page_restores_the_active_organization(render):
+    routes = render(answers_set="full") / AUTH_ROUTES
+    page = (routes / "account/page.tsx").read_text()
+    assert "useActiveOrganizationName(" in page
+    assert "signOut(" in page and "useActiveOrganization()" not in page
+    hook = (routes / "_components/use-active-organization.ts").read_text()
+    assert "organization.setActive(" in hook and "organization.list(" in hook
+
+
+def test_core_loads_the_google_flag_for_the_web_only_with_better_auth(tmp_path):
+    full = render_project(tmp_path / "a", answers_set="full")
+    load = (full / "packages/core/src/config/load.ts").read_text()
+    assert "export function loadAuthGoogleEnabled(" in load
+    assert "loadAuthGoogleEnabled" in (full / "packages/core/src/index.ts").read_text()
+    none = render_project(tmp_path / "b", {"auth": "none"}, answers_set="full")
+    assert (
+        "loadAuthGoogleEnabled"
+        not in (none / "packages/core/src/config/load.ts").read_text()
+    )
+
+
+def test_auth_messages_cover_the_pages_and_every_error_code(render):
+    messages = render(answers_set="full") / WEB / "messages"
+    loaded = {n: json.loads((messages / f"{n}.json").read_text()) for n in ("en", "id")}
+    for name, found in loaded.items():
+        auth = found["auth"]
+        assert {"signIn", "signUp", "forgot", "reset", "account", "errors"} <= set(auth)
+        assert set(BETTER_AUTH_CODES) | {"RATE_LIMITED", "generic"} <= set(
+            auth["errors"]
+        )
+        assert all(auth["errors"].values()), name
+
+
+def test_auth_pages_use_translations_and_the_error_map(render):
+    project = render(answers_set="full")
+    for page in AUTH_PAGES:
+        text = (project / AUTH_ROUTES / page / "page.tsx").read_text()
+        assert 'useTranslations("auth")' in text, page
+        assert not re.search(r">\s*[A-Z][a-z]+(\s+\w+)+[.!]?\s*<", text), page
+    hook = (project / AUTH_ROUTES / "_components/use-auth-action.ts").read_text()
+    assert "authErrorKey(" in hook
+    errors = (project / AUTH_PLATFORM / "auth-errors.ts").read_text()
+    for code in BETTER_AUTH_CODES:
+        assert code in errors, code
+    for text in (hook, errors):
+        assert not READS_MESSAGE.search(text)
+
+
+def test_auth_e2e_covers_the_flows_through_mailpit(render):
+    project = render(answers_set="full")
+    spec = (project / "e2e/auth.spec.ts").read_text()
+    for title in (
+        "sign up, verify through mailpit, sign in, see the account, sign out",
+        "reset password through mailpit",
+        "wrong password shows the translated error",
+        "auth pages pass axe",
+    ):
+        assert f'test("{title}"' in spec, title
+    assert 'from "./fixtures.ts"' in spec and 'from "./mailpit.ts"' in spec
+    mailpit = (project / "e2e/mailpit.ts").read_text()
+    assert "/api/v1/search" in mailpit and "/api/v1/message/" in mailpit
+    assert "page." not in mailpit
+    config = (project / "playwright.config.ts").read_text()
+    for text in (
+        "AUTH_SECRET:",
+        "AUTH_BASE_URL: apiURL",
+        "API_CORS_ORIGINS: baseURL",
+        "SMTP_URL:",
+        'testIgnore: "auth.spec.ts"',
+    ):
+        assert text in config, text
+    for path in e2e_sources(project):
+        assert not SKIP_OR_SLEEP.search(path.read_text()), path
+
+
+def test_auth_e2e_config_is_absent_without_better_auth(render):
+    config = (render({"auth": "none"}, "full") / "playwright.config.ts").read_text()
+    for text in ("AUTH_SECRET", "AUTH_BASE_URL", "SMTP_URL", "testIgnore"):
+        assert text not in config, text

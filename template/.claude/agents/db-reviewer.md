@@ -27,6 +27,7 @@ Check, citing the rule ID and `file:line`:
 6. **Queries (SEC-3, EFF-1, SCALE-3):** parameters only, no N+1, an index for each frequent filter, cursor pagination with a maximum page size. A new heavy query needs an EXPLAIN in the PR.
 7. **Audit (DATA-8):** sensitive actions write an audit row.
 8. **Tenant scope (SEC-2):** every query on tenant data is scoped by the session's tenant.
+9. **Soft delete (DATA-9):** a business table has `deleted_at` and `deleted_by`, every read and update uses `notDeleted`, a unique constraint is a partial index `WHERE deleted_at IS NULL`, and the `app` role has no `DELETE` on it.
 
 Output:
 

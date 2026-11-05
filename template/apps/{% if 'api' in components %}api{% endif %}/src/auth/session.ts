@@ -17,6 +17,19 @@ function headerOf(request: FastifyRequest, name: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** Asks each resolver in order; the first session found wins. */
+export function firstOf(...resolvers: readonly SessionResolver[]): SessionResolver {
+  return {
+    resolve: async (request) => {
+      for (const resolver of resolvers) {
+        const session = await resolver.resolve(request);
+        if (session !== null) return session;
+      }
+      return null;
+    },
+  };
+}
+
 /** Trusts x-dev-user, x-dev-tenant and x-dev-permissions; main.ts builds it only when AUTH_DEV_SESSIONS is true. */
 export function devSessionResolver(): SessionResolver {
   return {

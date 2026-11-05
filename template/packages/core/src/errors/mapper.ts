@@ -15,6 +15,7 @@ export const SAFE_MESSAGES: Record<ErrorCode, string> = {
   PAYLOAD_TOO_LARGE: "The request body is too large.",
   RATE_LIMITED: "Too many requests.",
   INTERNAL: "Something went wrong.",
+  MAIL_FAILED: "The email could not be sent.",
   UNAVAILABLE: "The service is temporarily unavailable.",
 };
 

@@ -1,0 +1,9 @@
+$kind: http-request
+name: DELETE /orders/{id}
+method: DELETE
+url: "{{baseUrl}}/orders/:id"
+order: 4000
+pathVariables:
+  - key: id
+    value: <uuid>
+examples: ./.resources/DELETE orders id.resources/examples

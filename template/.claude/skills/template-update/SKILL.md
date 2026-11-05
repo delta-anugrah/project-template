@@ -9,7 +9,7 @@ disable-model-invocation: true
 # Template update
 
 1. Start from a clean branch off `dev`: `git status --short` must be empty. Create a branch named chore/template-update.
-2. Run `make template-update`. It runs `copier update --trust --defaults --conflict rej`, then `pnpm install --no-frozen-lockfile` (the template may have changed dependencies, and `make setup` refuses a stale pnpm lockfile). Note the old and new template versions from copier's output.
+2. Run `make template-update`. It runs `copier update --trust --defaults --conflict rej`, then `pnpm install --no-frozen-lockfile` (the template may have changed dependencies, and `make setup` refuses a stale pnpm lockfile). Note the old and new template versions from copier's output. Before you run it, read the template changelog for new questions: `--defaults` gives an unanswered question the template's default, so answer it first with `make configure`, or pass it, for example `make template-update COPIER_ARGS="--data auth=none"`.
 3. Find conflicts with the commands below (the first finds reject files, the second inline markers). Resolve every one by hand: keep the template change in files listed in `.template-owned`, keep the project change everywhere else (a `!` line there excludes a path from that list, such as the generated Kysely types), then delete the reject file. Both commands must print nothing at the end.
 
 ```bash

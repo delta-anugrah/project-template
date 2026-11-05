@@ -13,7 +13,7 @@ The backend lives in `apps/api` (Fastify). Shared request and response schemas l
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `apps/api/src/main.ts`                      | The only file that reads config (through `loadProcessConfig` in core), opens the pool and calls `listen`        |
 | `apps/api/src/app.ts`                       | `buildApp(deps)`: the composition root. Takes config, logger, db, clock and the session resolver; never listens |
-| `apps/api/src/auth/session.ts`              | `Session`, `SessionResolver` (the seam for authentication) and `devSessionResolver`                             |
+| `apps/api/src/auth/session.ts`              | `Session`, `SessionResolver` (the seam for authentication), `devSessionResolver`, `firstOf`                     |
 | `apps/api/src/auth/policy.ts`               | `Permission`, `RoutePolicy` and the startup check that every route has a policy                                 |
 | `apps/api/src/auth/permit.ts`               | `permit(session, permission)`: 401 without a session, 403 without the permission; `sessionOf(request)`          |
 | `apps/api/src/auth/tenant.ts`               | `TenantScoped<T>`, a type for rows and inputs that belong to one tenant                                         |
@@ -78,7 +78,65 @@ Data that belongs to one tenant has the type `TenantScoped<T>` (`T & { tenantId:
 
 `buildApp` takes a `SessionResolver`. After the rate limit (in a `preHandler`), it resolves the caller's session (`userId`, `tenantId`, `permissions`) for every matched route except those with `skipSession`, stores it on the request (`session`), and adds `userId` and `tenantId` to the request context so log lines carry them. 404s and rate-limited requests never reach the resolver. Route code reads the request's `session`; it never resolves again.
 
+{%- if auth == 'better-auth' %}
+
+`apps/api/src/main.ts` picks the resolver. By default it is `betterAuthSessionResolver` (`apps/api/src/auth/better-auth-session.ts`): on every request it reads the Better Auth session cookie (no cookie cache), then the member row of the session's active organization. The tenant is that organization and the permissions are the union of the member's roles in `apps/api/src/auth/roles.ts`. No session, no active organization or no member row means anonymous (401), so a signed-out session or a removed member loses access at once; a refused switch to a foreign organization also clears the active one. With `AUTH_DEV_SESSIONS=true` it uses `firstOf(devSessionResolver(), betterAuthSessionResolver(...))`: the dev headers `x-dev-user`, `x-dev-tenant` and `x-dev-permissions` (comma-separated, for example `orders:read,orders:create`) win when user and tenant are both set, otherwise the cookie counts. The api logs a warning at startup when the flag is on, and core's config refuses the flag unless `APP_ENV` is `local` or `test`, so staging and prod never trust these headers.
+
+Auth events go to the `audit_log` table (DATA-8), written by `createAuthAudit` in `apps/api/src/auth/audit-events.ts`: `auth.sign_up`, `auth.sign_in`, `auth.sign_in_failed`, `auth.sign_out`, `auth.email_verified`, `auth.password_reset_requested`, `auth.password_reset`, `auth.member_added`, `auth.member_removed` and `auth.member_role_changed`. The actor is the user id, or `anonymous` when unknown; member events use the organization id as `tenant_id`. `data` holds only a method, a provider, a Better Auth failure code or the previous and new role, never an email, password, token or IP. A failed audit write is logged at `error` and never fails the request. Member events are written when the request ends, so a call made straight into Better Auth's server API (outside the auth routes) records them with the actor `anonymous`.
+{%- else %}
+
 `apps/api/src/main.ts` picks the resolver. By default every request is anonymous. With `AUTH_DEV_SESSIONS=true` it builds `devSessionResolver`, which trusts three headers: `x-dev-user`, `x-dev-tenant` and `x-dev-permissions` (comma-separated, for example `orders:read,orders:create`). A missing or blank user or tenant means no session. The api logs a warning at startup when the flag is on, and core's config refuses the flag unless `APP_ENV` is `local` or `test`, so staging and prod never trust these headers. Without the flag the headers mean nothing. Replace the anonymous resolver with your real one (cookies or tokens) in `apps/api/src/main.ts`.
+{%- endif %}
+{%- if auth == 'better-auth' %}
+
+## Login with Better Auth
+
+[Better Auth](https://www.better-auth.com/docs) runs inside the api, with its tables in the Postgres schema `auth` (see `db/README.md`). `apps/api/src/auth/better-auth.ts` builds the instance from the parsed config only, never from the process environment. In `apps/api/src/auth/`, the Better Auth instance, the route bridge, the session resolver, the audit and mail files and the CLI config are template-owned (so are core's mailer and `apps/web/src/platform/auth/`); `apps/api/src/auth/roles.ts`, the web pages and the migrations are yours.
+
+Endpoints, all under the path /auth (GET and POST, one public route in `apps/api/src/auth/auth.routes.ts`, hidden from the OpenAPI document and Postman because Better Auth's own [documentation](https://www.better-auth.com/docs) is the endpoint reference):
+
+| Endpoint                                                         | What it does                                                               |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `POST /auth/sign-up/email`                                       | Creates the user and a personal organization, then mails a verify link     |
+| `GET /auth/verify-email`                                         | Verifies the address and signs the user in                                 |
+| `POST /auth/sign-in/email`, `POST /auth/sign-out`                | Sign in (a verified address is required) and out                           |
+| `GET /auth/get-session`                                          | The current session, or `null`                                             |
+| `POST /auth/request-password-reset`, `POST /auth/reset-password` | Mails a reset link, then sets the new password and ends every session      |
+| `POST /auth/send-verification-email`                             | Mails the verify link again                                                |
+| `POST /auth/sign-in/social`, `GET /auth/callback/google`         | Google sign-in, only when both Google keys are set                         |
+| `GET /auth/organization/*`, `POST /auth/organization/*`          | Organizations, members and invitations (Better Auth's organization plugin) |
+
+How it behaves:
+
+- The route is `public` with 60 requests a minute per client, and it skips the session lookup. Better Auth's own limiter runs in every `APP_ENV`, stores its counters in the database (so every api process shares them) and allows 100 requests a minute overall, 5 for sign-in, sign-up and reset, and 3 for a reset request or a new verify mail. The client address is the address Fastify resolved from the socket and `TRUST_PROXY`: the bridge overwrites `x-forwarded-for`, so a client cannot pick its own bucket.
+- Passwords are 12 to 128 characters. Verify and reset links last one hour. A reset ends every session of the user. Sign-up with a taken address and a reset for an unknown address answer exactly like success, so the endpoints do not reveal who has an account.
+- The bridge re-sends every body to Better Auth as JSON, so a plain-text body arrives as a JSON string and is refused. A JSON request with an empty body (how the web client signs out) works. Better Auth's 4xx bodies (`{ code, message }`) pass through unchanged, a PROD-1 exception; a 5xx or a thrown error becomes the generic 500 envelope.
+- Cookies are Better Auth's defaults: `httpOnly`, `SameSite=Lax`, host-only unless `AUTH_COOKIE_DOMAIN` is set, and `Secure` in staging and prod. A session lasts 7 days and is renewed after 1 day. The origin and CSRF checks are on in every environment (Better Auth turns them off under `NODE_ENV=test`, so `apps/api/src/auth/better-auth.ts` sets them explicitly), `trustedOrigins` is `API_CORS_ORIGINS`, and a callback URL on another origin is refused with 403. CORS sends credentials.
+- The resolver does not pass Better Auth's renewed cookie back to the browser, so the web app calls `get-session` when the pages in its `(auth)` route group load. Pages outside that group do not renew the session; move `AuthProvider` into the root layout if you need that.
+- Google needs a client in the Google Cloud console (APIs and Services, Credentials, OAuth client ID, type Web application) with the redirect URI `<AUTH_BASE_URL>/auth/callback/google` (locally `http://localhost:3000/auth/callback/google`). Put the client id and secret in `AUTH_GOOGLE_CLIENT_ID` and `AUTH_GOOGLE_CLIENT_SECRET` (both or neither, kept out of git), then set the web app's `AUTH_GOOGLE_ENABLED=true` to show the button. Accounts are never linked implicitly: a Google sign-in for an address that already has a password account is refused. An explicit "link Google" action for a signed-in user is later work.
+- SSO, passkeys and 2FA are meant to arrive as Better Auth plugins. A plugin changes `apps/api/src/auth/better-auth.ts` (template-owned, so change it upstream) and the schema: regenerate it as `db/README.md` describes and add a migration.
+- Mail goes through core's `Mailer` and is not awaited, so a slow SMTP server does not slow sign-up; a failure logs `MAIL_FAILED` without the address and never fails the request. The subjects are fixed: `Verify your email`, `Reset your password` and `You are invited to <organization>`.
+- The audit log (DATA-8) records sign-in failures for any 4xx answer of a sign-in call, including a malformed body. A 429 from Better Auth's limiter is probably not recorded. Leaving an organization and deleting one are not audited yet.
+- Every process that loads the config, the worker included, needs `AUTH_SECRET`: staging and prod refuse the placeholder from `.env.example`.
+
+### Roles and permissions
+
+Permissions never come from the client. `apps/api/src/auth/roles.ts` holds `ROLE_PERMISSIONS`, a map from an organization role to its permissions: `owner` and `admin` may create, read and delete orders, `member` may read them. A member row may hold several roles in Better Auth's comma format (`"admin,member"`): the permissions are the union, and a role the map does not know adds nothing. Better Auth's own organization endpoints keep its default access control.
+
+To add a role, add a key to `ROLE_PERMISSIONS` with its permissions and give it to members through Better Auth's organization endpoints. To add a permission, declare it in the module's constants, name it in the route's `policy`, and add it to the roles that may use it.
+{%- endif %}
+
+## Soft delete (DATA-9)
+
+Business rows are marked deleted, not removed, so the evidence stays and nothing is lost for good. A table opts in with a migration:
+
+1. Add `deleted_at timestamptz` and `deleted_by text`, both null, plus a check that they are set together (see `db/migrations/20261105000002_orders_soft_delete.sql`).
+2. Keep the `app` role away from hard deletes: the base migration grants `DELETE` and `UPDATE` on every new table, so `REVOKE DELETE, UPDATE ON <table> FROM app`, then `GRANT UPDATE (deleted_at, deleted_by) ON <table> TO app` and any other column the module really updates. The integration test `packages/core/src/db/soft-delete.int.test.ts` reads `information_schema` and fails for any `public` table with `deleted_at` where `app` holds `DELETE` or a table-wide `UPDATE`, so a new table is covered without a new test.
+3. Put core's `notDeleted(query)` on every read and every update of the table, next to the `tenant_id` filter.
+4. Delete with one atomic `UPDATE <table> SET deleted_at, deleted_by WHERE id AND tenant_id AND deleted_at IS NULL`, using `softDeleteValues(clock, userId)` for the values (the injected clock, and the session's user id, never anything from the request). Write the audit entry and the outbox event in the same transaction, only when a row changed. An unknown, deleted or other tenant's row is a 404.
+5. A unique constraint on such a table is a partial unique index, `CREATE UNIQUE INDEX ... WHERE deleted_at IS NULL`, so a deleted row never blocks a new one.
+
+Purging old deleted rows is not built in: the app role cannot do it, so write a retention job that runs under the migrator role. {% if auth == 'better-auth' %}Better Auth's tables keep their own hard deletes (expired sessions, used tokens and removed members must really go), and {% endif %}`idempotency_keys`, `outbox` and `dead_letter_jobs` are system tables.
 
 ## Health
 
@@ -106,7 +164,7 @@ On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight req
 
 A collection-level pre-request script sends `x-dev-user`, `x-dev-tenant` and `x-dev-permissions` from the `devUser`, `devTenant` and `devPermissions` variables when they are set, so the orders requests work against `make dev` with `AUTH_DEV_SESSIONS=true`.
 
-`postman/environments/` holds `local`, `staging` and `prod` with `baseUrl` (staging and prod come from the domain answers, or example hosts) and the three dev session variables: `local` has sample values with both orders permissions, staging and prod leave them empty (deployed apps refuse dev sessions). They are yours: `make api-docs` never touches them, and secrets never go in them.
+`postman/environments/` holds `local`, `staging` and `prod` with `baseUrl` (staging and prod come from the domain answers, or example hosts) and the three dev session variables: `local` has sample values with all three orders permissions, staging and prod leave them empty (deployed apps refuse dev sessions). They are yours: `make api-docs` never touches them, and secrets never go in them.
 
 - `make api-docs` regenerates all three (the OpenAPI keys sorted, every file Prettier-formatted, the collection folder rebuilt from scratch so removed routes disappear, and `packages/contracts/src/api-types.gen.ts` rebuilt from the OpenAPI document by `openapi-typescript`). Run it after you change a route or a schema in `packages/contracts`, and commit the result.
 - `make check-api-docs` regenerates them and fails if they differ from git or are not committed; `make check` runs it, so CI fails on a stale document.
@@ -120,21 +178,22 @@ Feature code lives in `apps/api/src/modules/<name>/` (the lint covers `apps/*/sr
 
 ## Example module: orders
 
-`apps/api/src/modules/orders/` is the reference module: copy its shape for a new one. Once your own modules cover the same ground, the `remove-example` Claude skill removes it. It shows validation, authz, tenant scoping, idempotency, the outbox, the audit log and cursor pagination on one table (`orders`, migration `db/migrations/20261028000000_orders.sql`).
+`apps/api/src/modules/orders/` is the reference module: copy its shape for a new one. Once your own modules cover the same ground, the `remove-example` Claude skill removes it. It shows validation, authz, tenant scoping, idempotency, the outbox, the audit log, cursor pagination and soft delete on one table (`orders`, migrations `db/migrations/20261028000000_orders.sql` and `db/migrations/20261105000002_orders_soft_delete.sql`).
 
 | File                 | Layer                                                                                 |
 | -------------------- | ------------------------------------------------------------------------------------- |
 | orders.routes.ts     | Routes with their policy and zod schemas from `packages/contracts/src/orders.ts`      |
 | orders.controller.ts | The HTTP view: takes the tenant from the session, decodes and encodes the cursor      |
 | orders.service.ts    | The business flow: idempotency, the transaction, the outbox event and the audit entry |
-| orders.repository.ts | Kysely queries; every read filters by `tenant_id` in SQL                              |
+| orders.repository.ts | Kysely queries; every query filters by `tenant_id` and `notDeleted` in SQL            |
 | orders.constants.ts  | Permissions, the event type, the audit action and the other fixed values              |
 
 Routes (all `auth`):
 
 - `POST /orders` (`orders:create`): body `{ customerRef, amountMinor, currency }`. `amountMinor` is a positive integer in minor units (DATA-4), `currency` is three capital letters. The `Idempotency-Key` header (at most 255 characters, not blank, used exactly as sent) is required; without it the answer is 400 `VALIDATION`. A new key gives 201 with the order. The same key and body again give the stored 201 response with the header `idempotent-replayed: true`; while the first request still runs, 409 `IDEMPOTENCY_IN_PROGRESS`; another body, 422 `IDEMPOTENCY_MISMATCH`. Keys are scoped by route and tenant (scope `POST /orders <tenantId>`), so two tenants never collide on a key. The scope is tenant-wide, not per user: a second user in the same tenant who reuses a key gets the first user's stored response. Add the user id to the scope if your module needs per-user keys.
 - `GET /orders?cursor&limit` (`orders:read`): the tenant's orders, newest first (`createdAt` then `id`, both descending). `limit` defaults to 20, at most 100. The response is `{ items, nextCursor }`; pass `nextCursor` back as `cursor` for the next page, and `null` means the last page.
-- `GET /orders/:id` (`orders:read`): one order. An unknown id and another tenant's order both give 404 `NOT_FOUND`, never 403.
+- `GET /orders/:id` (`orders:read`): one order. An unknown id and another tenant's order both give 404 `NOT_FOUND`, never 403, and so does an order that was deleted.
+- `DELETE /orders/:id` (`orders:delete`): soft-deletes the order and answers 204 with no body. An unknown, already deleted or other tenant's order is 404 `NOT_FOUND`. There is no `Idempotency-Key`: a repeat is a harmless 404. One transaction runs `UPDATE orders SET deleted_at, deleted_by WHERE id AND tenant_id AND deleted_at IS NULL` (so of two parallel deletes only one changes the row), then writes the audit entry (`action: "order.deleted"`) and the outbox event (`type: "order.deleted"`), only when a row changed. `deleted_at` comes from the injected clock and `deleted_by` is the session's user id; neither comes from the request.
 
 The create flow runs `begin` on the idempotency store first, on its own. Then one transaction inserts the order, enqueues the outbox event (`type: "order.created"`), writes the audit entry (`action: "order.create"`) and stores the response with `complete`. When anything in it fails, the transaction rolls back and the service calls `release`, so a retry with the same key can run instead of waiting 24 hours. If `release` fails too, the service logs it at `error` and still throws the original error; that key stays locked until it expires.
 
@@ -142,13 +201,13 @@ A replay parses the stored body with the current `orderSchema`. A contract chang
 
 The cursor is base64url JSON of `{ createdAt, id }`, the last row of the page. `decodeCursor` checks it strictly (base64url characters, at most 200 of them, JSON with exactly an ISO timestamp and a UUID) and throws `VALIDATION` otherwise. A cursor from another tenant is harmless: the query always filters by the session's tenant.
 
-The `app` role may only insert and read `orders` (the migration revokes `UPDATE` and `DELETE`); grant more in a new migration when the module needs it.
+The `app` role may insert and read `orders`, and update only the two delete columns: the first migration revokes `UPDATE` and `DELETE`, the soft-delete migration grants `UPDATE (deleted_at, deleted_by)` back. A hard `DELETE` is refused by Postgres, and every read uses core's `notDeleted` helper. Grant more in a new migration when the module needs it.
 
 ## Tests
 
 - `apps/api/src/auth/auth.test.ts` (unit) wires the plugins on a bare Fastify and checks the startup failures (including a non-object policy), that `permit` runs before a route's own preHandlers, 401 and 403 with the exact error envelope, `sessionOf`, the dev resolver and a public route's own limit.
 - `apps/api/src/app.int.test.ts`, `apps/api/src/error-leak.int.test.ts` and `apps/api/src/route-coverage.int.test.ts` build the app with `buildApp` and call it through Fastify's inject, no open port. They run in `make test-integration` against the local test database, and in `make coverage` (part of `make ci`) together with the unit tests.
 - The error-leak test throws a canary and runs failing SQL through the test-only routes, then checks the response has only the safe envelope and the log line with the same `requestId` has the canary and the source line in `at`.
-- The orders module has a service unit test with a fake repository and a fixed clock (orders.service.test.ts), and three integration test files: orders.int.test.ts (contract, validation, paging, the release after a failed create), orders.concurrency.int.test.ts (10 parallel posts with one key make one order and one outbox row; another body is 422) and orders.idor.int.test.ts (another tenant's order is 404, another tenant's cursor shows only your rows). They build the app with `buildTestApp` from `apps/api/src/testing/test-app.ts` (the real app on the test database, a silent logger, dev sessions). Integration tests parse every response with the zod schemas from `packages/contracts`: that is the contract check.
+- The orders module has a service unit test with a fake repository and a fixed clock (orders.service.test.ts), and three integration test files: orders.int.test.ts (contract, validation, paging, the release after a failed create), orders.concurrency.int.test.ts (10 parallel posts with one key make one order and one outbox row; another body is 422; 10 parallel deletes change the row once) and orders.idor.int.test.ts (another tenant's order is 404 to read or delete, another tenant's cursor shows only your rows). They build the app with `buildTestApp` from `apps/api/src/testing/test-app.ts` (the real app on the test database, a silent logger, dev sessions). Integration tests parse every response with the zod schemas from `packages/contracts`: that is the contract check.
 - Load tests are k6 scripts run on demand with `make load`, never in CI; `tests/load/README.md` covers them.
 - Workspace packages export their `src` under the `workspace-source` condition, which vitest and `make dev` use, so tests and dev never run a stale `dist`.

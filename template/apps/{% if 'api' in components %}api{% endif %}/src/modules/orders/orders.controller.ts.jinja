@@ -14,6 +14,7 @@ export type OrdersController = {
   create(session: Session, idempotencyKey: string, input: CreateOrder): Promise<CreateOrderResult>;
   get(session: Session, id: string): Promise<Order>;
   list(session: Session, query: ListOrdersQuery): Promise<OrderPage>;
+  deleteOrder(session: Session, id: string): Promise<void>;
 };
 
 /** Turns the HTTP view (session, header, cursor) into service calls; the tenant always comes from the session. */
@@ -31,6 +32,8 @@ export function createOrdersController(service: OrdersService): OrdersController
       const page = await service.list({ tenantId: session.tenantId, after, limit });
       return { items: page.items, nextCursor: page.next === null ? null : encodeCursor(page.next) };
     },
+    deleteOrder: (session, id) =>
+      service.deleteOrder({ userId: session.userId, tenantId: session.tenantId }, id),
   };
 }
 

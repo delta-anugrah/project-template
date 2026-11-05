@@ -66,6 +66,7 @@ Rollback arrives with deploy (phase 2). The plan is to deploy the previous relea
 `make audit` fails on a dependency whose license is not one of these, which blocks GPL and AGPL:
 
 - MIT
+- MIT-0
 - ISC
 - Apache-2.0
 - BSD-2-Clause
@@ -79,7 +80,7 @@ Rollback arrives with deploy (phase 2). The plan is to deploy the previous relea
 - MPL-2.0
 - LGPL-3.0-or-later
 
-LGPL-3.0-or-later is there because Next's optional `sharp` ships libvips under it. The list lives in `scripts/check-osv.mjs`.
+LGPL-3.0-or-later is there because Next's optional `sharp` ships libvips under it. MIT-0 is MIT without the duty to keep a notice, so it is no stricter than MIT; nodemailer, the mailer's SMTP client, uses it. The list lives in `scripts/check-osv.mjs`.
 
 ## Adding an osv-scanner exception
 
@@ -96,6 +97,22 @@ reason = "MIT per the project repository; the registry data has no license"
 ```
 
 For a vulnerability that has no fix yet, use `[[IgnoredVulns]]` with an `id` and a `reason`; add `ignoreUntil` with a date so it does not stay forever. A finding that has a fix is not ignored: take the fix.
+
+{%- if auth == 'better-auth' %}
+
+## Login (Better Auth)
+
+What to keep safe when the project has login (`docs/api.md` describes how it works).
+
+- `AUTH_SECRET` signs sessions and tokens. It needs at least 32 characters, and staging and prod refuse the placeholder from `.env.example`. Anyone who holds it can forge a session, so generate a fresh one per environment (`openssl rand -base64 32`), keep it in the secret store and never in git. Every process that loads the config needs it, the worker too, so give it to each of them. Rotating it signs everyone out.
+- `AUTH_GOOGLE_CLIENT_SECRET` is a secret like any other. Set both Google keys or neither: one alone stops the app at startup.
+- Cookies are `httpOnly` and `SameSite=Lax`, and `Secure` in staging and prod. They are host-only unless you set `AUTH_COOKIE_DOMAIN`, which shares them with every subdomain of that domain: set it only when the web app and the api live on sibling subdomains and you trust all of them.
+- A Google sign-in is never linked to an existing password account on its own. Otherwise someone could register a password account with a victim's address first and take over the victim's later Google login. Linking is an explicit action by a signed-in user.
+- Rate limits protect the login: 5 sign-ins, 5 sign-ups and 5 resets a minute per client, 3 reset requests and 3 verify mails. They are shared through the database and use the client address Fastify resolves, so set `TRUST_PROXY` to the number of proxies in front of the api, or every client shares one bucket.
+- Callback and redirect URLs must be on an origin in `API_CORS_ORIGINS`; anything else is refused with 403, so a link in a mail cannot send a user off-site.
+- The audit log records sign-ups, sign-ins (and failures), sign-outs, verifications, resets and member changes. It never holds an email, a password, a token or an IP.
+- Better Auth's user-deletion endpoint stays off. Deleting a user is a decision for your own flow (see soft delete in `docs/api.md`).
+{%- endif %}
 
 ## Sharing output safely
 

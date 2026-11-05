@@ -395,8 +395,11 @@ def test_skills_are_template_owned_with_header(render):
 @pytest.mark.parametrize(
     "answers,expected",
     [
-        ({"components": ["worker"], "database": "postgres"}, {"new-migration"}),
-        ({"components": ["web"], "database": "none"}, set()),
+        (
+            {"components": ["worker"], "database": "postgres", "auth": "none"},
+            {"new-migration"},
+        ),
+        ({"components": ["web"], "database": "none", "auth": "none"}, set()),
     ],
 )
 def test_db_skills_follow_answers(render, answers, expected):
@@ -418,9 +421,17 @@ def test_new_migration_skill_steps(render):
         "make db-types",
         "make db-check",
         "DATA-7",
+        "DATA-9",
+        "REVOKE DELETE, UPDATE ON <table> FROM app;",
     ):
         assert step in text
     assert text.index("make db-migrate") < text.index("make db-check")
+
+
+def test_db_and_api_rules_name_soft_delete(render):
+    rules = render(answers_set="full") / ".claude/rules"
+    assert "- DATA-9:" in (rules / "db.md").read_text()
+    assert "soft delete" in (rules / "api.md").read_text()
 
 
 def test_release_skill_runs_docs_sync_before_release_gate(render):
@@ -516,6 +527,43 @@ def test_remove_example_skill_lists_the_orders_files(render):
         assert path in text
         if "/" in path and not path.startswith("make"):
             assert (project / path).exists(), path
+
+
+def test_remove_example_mentions_roles(render):
+    full = render(answers_set="full")
+    text = (full / ".claude/skills/remove-example/SKILL.md").read_text()
+    assert "`apps/api/src/auth/roles.ts`: drop the `ORDER_PERMISSIONS` import" in text
+    for path in (
+        "apps/api/src/auth/roles.ts",
+        "apps/api/src/auth/better-auth.test.ts",
+        "apps/api/src/auth/better-auth-session.int.test.ts",
+        "apps/api/src/auth/auth.routes.int.test.ts",
+    ):
+        assert f"`{path}`" in text, path
+        assert (full / path).exists(), path
+    none = (
+        render(answers_set="api-only") / ".claude/skills/remove-example/SKILL.md"
+    ).read_text()
+    assert "roles.ts" not in none and "better-auth" not in none
+
+
+def test_remove_example_drops_the_soft_delete_migration(render):
+    for answers_set in ("full", "api-only"):
+        project = render(answers_set=answers_set)
+        text = (project / ".claude/skills/remove-example/SKILL.md").read_text()
+        migration = "db/migrations/20261105000002_orders_soft_delete.sql"
+        assert (project / migration).exists(), answers_set
+        step = text[
+            text.index("4. Drop the table") : text.index("5. Run `make api-docs`")
+        ]
+        assert f"`{migration}`" in step and "DATA-7" in step
+        assert "DROP TABLE orders;" in step and "soft-delete columns" in step
+        soft_delete_test = "`packages/core/src/db/soft-delete.int.test.ts`"
+        assert soft_delete_test in text
+        bullet = text[text.index(soft_delete_test) : text.index("4. Drop the table")]
+        assert "`docs/TODO.md`" in bullet
+        assert (project / "packages/core/src/db/soft-delete.int.test.ts").exists()
+        assert "the three migrations" in text
 
 
 def test_remove_example_skill_names_the_matches_that_stay(render):

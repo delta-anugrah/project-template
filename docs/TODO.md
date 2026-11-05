@@ -4,6 +4,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
+- [ ] Auth plan (`v0.7.0`): all 12 tasks done, PR #16 open; merge and the `v0.7.0` tag wait for the owner, plus the manual checks in the PR (real Google sign-in, real SMTP in staging)
 - [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`), including the real-GitHub checks plan 6 deferred (roadmap, "Notes carried forward from plan 6"): `gh workflow run` dispatch and run id lookup, App-token ref moves under the rulesets, the annotated tag and `gh release create`, the GHCR retag keeping the digest, the cross-run download of `staging-digests-<sha>` and its expiry, and the real check-run name `verify / verify`
   - [ ] P7 Guards: `bash_guard` allows `gh api -X POST/PUT/DELETE` and `gh api --method PATCH` without asking (pre-existing, found in plan 6); this bypasses the deploy ask, for example `gh api --method PATCH repos/<o>/<r>/git/refs/heads/main` moves `main` and a POST to a workflow's dispatches starts a release
   - [ ] P7 requirement (owner): GitHub setup is optional at `new-project` (it can be skipped) and runs later as one command (for example `make github-setup`); local development through `make build` and `make start` needs no GitHub; `make doctor` lists what is not set up yet
@@ -16,6 +17,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Next
 
+- [ ] Tidy plan (owner, 2026-11-05, after the auth PR merges): fewer files in the generated root, with self-explanatory folder names (scanner configs `.gitleaks.toml`, `.grype.yaml`, `osv-scanner.toml`, `.jscpd.json` into one folder; small JS configs such as prettier, lint-staged and commitlint into `package.json` where the tool supports it; `postman/` under `docs/`); grype runs only on PRs into `main` and on release, never on every push or locally; run the template's pytest suite in parallel so `make test` stops taking over an hour
 - [ ] P3/P5: the web's `POST /client-errors` global cap (120 well-formed reports a minute across all clients) is per process, so N web processes allow N times that; `TRUST_PROXY` (plan 5) now picks the per-client key
 - [ ] P3/P5: `bash_guard` cannot see files a command reaches without naming them: `grep -r x .` (also reads `.env`) and `find . | xargs cat`; decide whether recursive grep without `--exclude=.env*` should ask
 - [ ] P3/P5: more `bash_guard` reader gaps (`readonly_bash` denies them): a redirect before the command (`< .env cat`), `diff`, `cut`, `wc`, `paste`, `tr a b < .env`, `dd if=.env`, `git grep x -- .env`, `find -exec cat`, `mv .env n && cat n`; and `cat ".e"*` only asks (quoting hides the prefix) where `cat .e*` denies
@@ -77,6 +79,21 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 
 ## Later
 
+- [ ] Auth: SSO as a Better Auth plugin (owner, 2026-11-04); passkeys and 2FA after it
+- [ ] Auth: send auth mail through the outbox and the worker, so a failed send retries (today it is sent in the background and a failure is only logged as `MAIL_FAILED`)
+- [ ] Auth: web server-side page gating (it needs `AUTH_COOKIE_DOMAIN` so the web server sees the session cookie); today the account page checks in the browser
+- [ ] Auth: an explicit "link Google" action for a signed-in user (implicit linking is off on purpose)
+- [ ] Auth: audit a member leaving an organization and an organization being deleted (outside decision 16 of the auth plan)
+- [ ] Auth: split the config so the worker does not need `AUTH_SECRET` (every process that loads the config needs it today)
+- [ ] Auth: CSRF hardening for unsafe methods on cookie sessions, refusing a foreign `Origin` on the app's own routes (not exploitable today: JSON bodies and the `Idempotency-Key` header force a preflight)
+- [ ] Auth: move `AuthProvider` and the session refresh into the root layout without making a TSX file `.jinja` (a conditional file pair), so the cookie is renewed on every page (Ruling 14)
+- [ ] Auth: quote the organization and inviter names in the invitation mail, since both are user-chosen text placed next to a link
+- [ ] Auth: prune `auth."rateLimit"` rows with a periodic job (database rate-limit storage keeps one row per IP and path)
+- [ ] Auth: audit rate-limited sign-ins (429) and stop counting malformed bodies as `sign_in_failed` (DATA-8 brute-force visibility)
+- [ ] Auth tests: drop the sleeps in `settle()`, share the `post` wrapper and `AuthRows` type, and read the Mailpit ports from env in e2e
+- [ ] Grype: bump the Node base digest once an image with `apt` 3.0.4 ships and drop the CVE-2026-109518 ignore from `template/.grype.yaml` before it expires on 2026-11-12 (integration tests fail after that date)
+- [ ] Flaky test: web `client-errors/route.test.ts` times out at 5 s under coverage on a slow host, and the late log line spills into the next test (seen once in `test_web_only_upgrades_to_full`, passed on rerun)
+- [ ] Soft delete: a retention job under the migrator role that purges rows deleted long ago (the app role cannot hard-delete)
 - [ ] P8 Server deploy (phase 2, `v0.10.0` proposed): `deploy/`, compose policy, `infra` pinned tag, throwaway-server test, rollback, scan-deployed, restore-drill, 🚀 DEPLOY Discord notify, `make logs`, runbooks
 - [ ] P9 DigitalOcean final check (phase 2, `v1.0.0`)
 - [ ] Future plans in the roadmap's "Later" section: edge mode and multi-language

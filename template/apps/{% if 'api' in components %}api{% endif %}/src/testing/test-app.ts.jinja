@@ -7,43 +7,108 @@ import {
   type AppConfig,
   type DB,
   type Logger,
+{%- if auth == 'better-auth' %}
+  type Mailer,
+  type MailMessage,
+{%- endif %}
 } from "@{{ project_slug }}/core";
 import type { FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
 import { buildApp } from "../app.js";
+{%- if auth == 'better-auth' %}
+import { createAuthAudit, type AuthAudit } from "../auth/audit-events.js";
+import { betterAuthSessionResolver } from "../auth/better-auth-session.js";
+import { createAuth, type Auth } from "../auth/better-auth.js";
+import { devSessionResolver, firstOf, type SessionResolver } from "../auth/session.js";
+{%- else %}
 import { devSessionResolver } from "../auth/session.js";
+{%- endif %}
 
 export type TestApp = {
   app: FastifyInstance;
   db: Kysely<DB>;
   config: AppConfig;
   logger: Logger;
+{%- if auth == 'better-auth' %}
+  /** The real Better Auth instance the app serves under /auth. */
+  auth: Auth;
+  /** Every message Better Auth sent, in order; nothing leaves the process. */
+  sentMail: MailMessage[];
+{%- endif %}
   /** Closes the app, then the pool; call it in afterAll. */
   close: () => Promise<void>;
 };
+{%- if auth == 'better-auth' %}
+
+export type TestAppOptions = {
+  poolMax?: number;
+  config?: Partial<AppConfig>;
+  sessions?: SessionResolver;
+  /** Replaces the recording mailer, for example with one that fails. */
+  mailer?: Mailer;
+  /** Replaces the auth audit writer, for example with one on a dead database. */
+  audit?: AuthAudit;
+  /** Receives the api's log lines instead of dropping them. */
+  logDestination?: { write(line: string): void };
+};
+
+/** The real app on the test database, with a silent logger; sessions come from x-dev-* headers, then the Better Auth cookie. */
+{%- else %}
 
 /** The real app on the test database, with a silent logger and dev sessions from x-dev-* headers. */
+{%- endif %}
+{%- if auth == 'better-auth' %}
+export async function buildTestApp(options: TestAppOptions = {}): Promise<TestApp> {
+  const config = { ...loadProcessConfig(), ...options.config };
+{%- else %}
 export async function buildTestApp(options: { poolMax?: number } = {}): Promise<TestApp> {
   const config = loadProcessConfig();
+{%- endif %}
+{%- if auth == 'better-auth' %}
+  const destination = options.logDestination ?? { write: () => undefined };
+  const logger = createLogger({ config, source: "api", destination });
+{%- else %}
   const logger = createLogger({ config, source: "api", destination: { write: () => undefined } });
+{%- endif %}
   const db = createDatabase(config.DATABASE_URL, {
     ...(options.poolMax === undefined ? {} : { max: options.poolMax }),
     onPoolError: (error) => {
       throw error;
     },
   });
+{%- if auth == 'better-auth' %}
+  const sentMail: MailMessage[] = [];
+  const mailer: Mailer = options.mailer ?? {
+    send: (message: MailMessage) => {
+      sentMail.push(message);
+      return Promise.resolve();
+    },
+  };
+  const audit = options.audit ?? createAuthAudit(db, logger);
+  const auth = createAuth({ config, db, mailer, logger, audit });
+{%- endif %}
   const app = await buildApp({
     config,
     logger,
     db,
     clock: systemClock,
+{%- if auth == 'better-auth' %}
+    sessions:
+      options.sessions ?? firstOf(devSessionResolver(), betterAuthSessionResolver({ auth, db })),
+    auth,
+{%- else %}
     sessions: devSessionResolver(),
+{%- endif %}
   });
   return {
     app,
     db,
     config,
     logger,
+{%- if auth == 'better-auth' %}
+    auth,
+    sentMail,
+{%- endif %}
     close: async () => {
       await app.close();
       await db.destroy();

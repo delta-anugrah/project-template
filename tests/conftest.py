@@ -148,8 +148,13 @@ def render_project(dst, answers=None, answers_set=None):
 
 @pytest.fixture
 def render(tmp_path):
+    renders = []
+
     def _render(answers=None, answers_set=None):
-        return render_project(tmp_path / "project", answers, answers_set)
+        # Each call gets its own folder, so one test can compare answer sets.
+        name = "project" if not renders else f"project-{len(renders)}"
+        renders.append(name)
+        return render_project(tmp_path / name, answers, answers_set)
 
     return _render
 

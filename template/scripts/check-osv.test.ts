@@ -166,6 +166,7 @@ describe("judgeOsv licenses", () => {
   it("holds the allowlist from the decision, with no copyleft family but LGPL-3.0-or-later and MPL-2.0", () => {
     expect([...LICENSE_ALLOWLIST]).toEqual([
       "MIT",
+      "MIT-0",
       "ISC",
       "Apache-2.0",
       "BSD-2-Clause",

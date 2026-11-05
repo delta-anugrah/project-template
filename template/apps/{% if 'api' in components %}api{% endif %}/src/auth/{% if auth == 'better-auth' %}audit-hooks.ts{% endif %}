@@ -1,0 +1,139 @@
+// managed by project-template: change it upstream
+import { createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
+import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  auditEventOf,
+  memberEvent,
+  stringField,
+  type AuthAudit,
+  type AuthAuditEvent,
+  type AuthOutcome,
+} from "./audit-events.js";
+
+const HTTP_OK = 200;
+const SIGN_OUT_PATH = "/sign-out";
+const RESET_REQUEST_PATH = "/request-password-reset";
+
+export type AuditDeps = {
+  audit: AuthAudit;
+  logger: { error(context: { err: unknown }, message: string): void };
+};
+
+export type AuditScope = ReturnType<typeof createAuditScope>;
+
+type Request = { events: AuthAuditEvent[]; actorId?: string };
+
+/** Member hooks run inside an endpoint and cannot see who called it, so their events wait here until the request ends. */
+export function createAuditScope({ audit, logger }: AuditDeps) {
+  const storage = new AsyncLocalStorage<Request>();
+  const write = async (event: AuthAuditEvent) => {
+    try {
+      await audit.record(event);
+    } catch (err) {
+      logger.error({ err }, "auth audit write failed");
+    }
+  };
+  return {
+    /** Runs one Better Auth request, then writes the events its hooks queued with the signed-in caller as actor. */
+    async run<T>(request: () => Promise<T>): Promise<T> {
+      const scope: Request = { events: [] };
+      try {
+        return await storage.run(scope, request);
+      } finally {
+        for (const event of scope.events) {
+          await write({ ...event, actorId: scope.actorId ?? event.actorId });
+        }
+      }
+    },
+    hasQueued(): boolean {
+      return (storage.getStore()?.events.length ?? 0) > 0;
+    },
+    setActor(actorId: string): void {
+      const scope = storage.getStore();
+      if (scope !== undefined) scope.actorId = actorId;
+    },
+    /** Outside a request (a direct auth.api call) there is no caller to name, so it writes at once. */
+    queue(event: AuthAuditEvent): Promise<void> {
+      const scope = storage.getStore();
+      if (scope === undefined) return write(event);
+      scope.events.push(event);
+      return Promise.resolve();
+    },
+  };
+}
+
+type OrganizationEvent = { member: { id: string; organizationId: string; role: string } };
+
+/** The member events of the organization plugin; the tenant is the organization. */
+export function memberAuditHooks(scope: AuditScope) {
+  const added = (data: OrganizationEvent) =>
+    scope.queue(memberEvent("auth.member_added", data.member));
+  return {
+    afterAddMember: added,
+    afterAcceptInvitation: added,
+    afterRemoveMember: (data: OrganizationEvent) =>
+      scope.queue(memberEvent("auth.member_removed", data.member)),
+    afterUpdateMemberRole: (data: OrganizationEvent & { previousRole: string }) =>
+      scope.queue(
+        memberEvent("auth.member_role_changed", data.member, {
+          previousRole: data.previousRole,
+          role: data.member.role,
+        }),
+      ),
+  };
+}
+
+type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
+
+/** The user an event is about: whoever the reset mail is for, whoever signed out, else whoever just got a session. */
+async function subjectOf(ctx: HookContext): Promise<string | undefined> {
+  if (ctx.path === SIGN_OUT_PATH) return ctx.context.session?.user.id;
+  if (ctx.path === RESET_REQUEST_PATH) {
+    const email = stringField(ctx.body, "email");
+    if (email === undefined) return undefined;
+    return (await ctx.context.internalAdapter.findUserByEmail(email))?.user.id;
+  }
+  return ctx.context.newSession?.user.id;
+}
+
+/** The signed-in user behind the request. A route loads its session in a copy of the context the hook never sees, so it is read again, but only when member events wait for an actor. */
+async function callerOf(ctx: HookContext, actorNeeded: boolean): Promise<string | undefined> {
+  const known = ctx.context.session ?? ctx.context.newSession;
+  if (known) return known.user.id;
+  return actorNeeded ? (await getSessionFromCtx(ctx))?.user.id : undefined;
+}
+
+async function outcomeOf(ctx: HookContext): Promise<AuthOutcome> {
+  const returned: unknown = ctx.context.returned;
+  const failed = isAPIError(returned);
+  return {
+    status: failed ? returned.statusCode : HTTP_OK,
+    userId: await subjectOf(ctx),
+    code: failed ? stringField(returned.body, "code") : undefined,
+    provider: stringField(ctx.params, "id") ?? stringField(ctx.body, "provider"),
+  };
+}
+
+/** Writes the audit event of each finished auth route. Neither hook throws, so a broken audit cannot fail a sign-in. */
+export function auditHooks({ audit, scope, logger }: AuditDeps & { scope: AuditScope }) {
+  const guarded = (step: (ctx: HookContext) => Promise<void>) =>
+    createAuthMiddleware(async (ctx) => {
+      try {
+        await step(ctx);
+      } catch (err) {
+        logger.error({ err }, "auth audit hook failed");
+      }
+    });
+  return {
+    // A sign-out deletes the session before the after hook runs, so it is read first.
+    before: guarded(async (ctx) => {
+      if (ctx.path === SIGN_OUT_PATH) await getSessionFromCtx(ctx);
+    }),
+    after: guarded(async (ctx) => {
+      const caller = await callerOf(ctx, scope.hasQueued());
+      if (caller !== undefined) scope.setActor(caller);
+      const event = auditEventOf(ctx.path, await outcomeOf(ctx));
+      if (event !== null) await audit.record(event);
+    }),
+  };
+}

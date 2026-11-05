@@ -17,4 +17,5 @@ Full rules: `docs/CODING-STANDARD.md`. Cite the ID in reviews.
 - DATA-5: UTC timestamptz, injected clock.
 - DATA-6: UUIDv7 public IDs.
 - DATA-7: forward-only migrations, never edit an applied one.
+- DATA-9: soft-delete business rows (`deleted_at`, `deleted_by`, `notDeleted` on every read and update), no `DELETE` for the `app` role.
 - EFF-1: no N+1, index frequent queries.

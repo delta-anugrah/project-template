@@ -14,11 +14,131 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
-SET default_tablespace = '';
+{% if auth == 'better-auth' %}--
+-- Name: auth; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA auth;
+
+{% endif %}SET default_tablespace = '';
 
 SET default_table_access_method = heap;
 
+{% if auth == 'better-auth' %}--
+-- Name: account; Type: TABLE; Schema: auth; Owner: -
 --
+
+CREATE TABLE auth.account (
+    id text NOT NULL,
+    "accountId" text NOT NULL,
+    "providerId" text NOT NULL,
+    "userId" text NOT NULL,
+    "accessToken" text,
+    "refreshToken" text,
+    "idToken" text,
+    "accessTokenExpiresAt" timestamp with time zone,
+    "refreshTokenExpiresAt" timestamp with time zone,
+    scope text,
+    password text,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+--
+-- Name: invitation; Type: TABLE; Schema: auth; Owner: -
+--
+
+CREATE TABLE auth.invitation (
+    id text NOT NULL,
+    "organizationId" text NOT NULL,
+    email text NOT NULL,
+    role text,
+    status text NOT NULL,
+    "expiresAt" timestamp with time zone NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "inviterId" text NOT NULL
+);
+
+--
+-- Name: member; Type: TABLE; Schema: auth; Owner: -
+--
+
+CREATE TABLE auth.member (
+    id text NOT NULL,
+    "organizationId" text NOT NULL,
+    "userId" text NOT NULL,
+    role text NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL
+);
+
+--
+-- Name: organization; Type: TABLE; Schema: auth; Owner: -
+--
+
+CREATE TABLE auth.organization (
+    id text NOT NULL,
+    name text NOT NULL,
+    slug text NOT NULL,
+    logo text,
+    "createdAt" timestamp with time zone NOT NULL,
+    metadata text
+);
+
+--
+-- Name: rateLimit; Type: TABLE; Schema: auth; Owner: -
+--
+
+CREATE TABLE auth."rateLimit" (
+    id text NOT NULL,
+    key text NOT NULL,
+    count integer NOT NULL,
+    "lastRequest" bigint NOT NULL
+);
+
+--
+-- Name: session; Type: TABLE; Schema: auth; Owner: -
+--
+
+CREATE TABLE auth.session (
+    id text NOT NULL,
+    "expiresAt" timestamp with time zone NOT NULL,
+    token text NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "ipAddress" text,
+    "userAgent" text,
+    "userId" text NOT NULL,
+    "activeOrganizationId" text
+);
+
+--
+-- Name: user; Type: TABLE; Schema: auth; Owner: -
+--
+
+CREATE TABLE auth."user" (
+    id text NOT NULL,
+    name text NOT NULL,
+    email text NOT NULL,
+    "emailVerified" boolean NOT NULL,
+    image text,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+--
+-- Name: verification; Type: TABLE; Schema: auth; Owner: -
+--
+
+CREATE TABLE auth.verification (
+    id text NOT NULL,
+    identifier text NOT NULL,
+    value text NOT NULL,
+    "expiresAt" timestamp with time zone NOT NULL,
+    "createdAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "updatedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+{% endif %}--
 -- Name: audit_log; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -26,7 +146,7 @@ CREATE TABLE public.audit_log (
     id uuid NOT NULL,
     action text NOT NULL,
     actor_id text NOT NULL,
-    tenant_id text NOT NULL,
+    tenant_id text,
     target_type text NOT NULL,
     target_id text NOT NULL,
     data jsonb,
@@ -74,9 +194,12 @@ CREATE TABLE public.orders (
     currency character(3) NOT NULL,
     status text NOT NULL,
     created_at timestamp with time zone NOT NULL,
+    deleted_at timestamp with time zone,
+    deleted_by text,
     CONSTRAINT orders_amount_minor_check CHECK ((amount_minor > 0)),
     CONSTRAINT orders_currency_check CHECK ((currency ~ '^[A-Z]{3}$'::text)),
-    CONSTRAINT orders_customer_ref_check CHECK (((char_length(customer_ref) >= 1) AND (char_length(customer_ref) <= 100)))
+    CONSTRAINT orders_customer_ref_check CHECK (((char_length(customer_ref) >= 1) AND (char_length(customer_ref) <= 100))),
+    CONSTRAINT orders_deleted_together_check CHECK (((deleted_at IS NULL) = (deleted_by IS NULL)))
 );
 
 {% endif %}--
@@ -100,7 +223,91 @@ CREATE TABLE public.schema_migrations (
     version character varying NOT NULL
 );
 
+{% if auth == 'better-auth' %}--
+-- Name: account account_pkey; Type: CONSTRAINT; Schema: auth; Owner: -
 --
+
+ALTER TABLE ONLY auth.account
+    ADD CONSTRAINT account_pkey PRIMARY KEY (id);
+
+--
+-- Name: invitation invitation_pkey; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.invitation
+    ADD CONSTRAINT invitation_pkey PRIMARY KEY (id);
+
+--
+-- Name: member member_pkey; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.member
+    ADD CONSTRAINT member_pkey PRIMARY KEY (id);
+
+--
+-- Name: organization organization_pkey; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.organization
+    ADD CONSTRAINT organization_pkey PRIMARY KEY (id);
+
+--
+-- Name: organization organization_slug_key; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.organization
+    ADD CONSTRAINT organization_slug_key UNIQUE (slug);
+
+--
+-- Name: rateLimit rateLimit_key_key; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth."rateLimit"
+    ADD CONSTRAINT "rateLimit_key_key" UNIQUE (key);
+
+--
+-- Name: rateLimit rateLimit_pkey; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth."rateLimit"
+    ADD CONSTRAINT "rateLimit_pkey" PRIMARY KEY (id);
+
+--
+-- Name: session session_pkey; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT session_pkey PRIMARY KEY (id);
+
+--
+-- Name: session session_token_key; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT session_token_key UNIQUE (token);
+
+--
+-- Name: user user_email_key; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth."user"
+    ADD CONSTRAINT user_email_key UNIQUE (email);
+
+--
+-- Name: user user_pkey; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth."user"
+    ADD CONSTRAINT user_pkey PRIMARY KEY (id);
+
+--
+-- Name: verification verification_pkey; Type: CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.verification
+    ADD CONSTRAINT verification_pkey PRIMARY KEY (id);
+
+{% endif %}--
 -- Name: audit_log audit_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -142,7 +349,49 @@ ALTER TABLE ONLY public.outbox
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
 
+{% if auth == 'better-auth' %}--
+-- Name: account_userId_idx; Type: INDEX; Schema: auth; Owner: -
 --
+
+CREATE INDEX "account_userId_idx" ON auth.account USING btree ("userId");
+
+--
+-- Name: invitation_email_idx; Type: INDEX; Schema: auth; Owner: -
+--
+
+CREATE INDEX invitation_email_idx ON auth.invitation USING btree (email);
+
+--
+-- Name: invitation_organizationId_idx; Type: INDEX; Schema: auth; Owner: -
+--
+
+CREATE INDEX "invitation_organizationId_idx" ON auth.invitation USING btree ("organizationId");
+
+--
+-- Name: member_organizationId_idx; Type: INDEX; Schema: auth; Owner: -
+--
+
+CREATE INDEX "member_organizationId_idx" ON auth.member USING btree ("organizationId");
+
+--
+-- Name: member_userId_idx; Type: INDEX; Schema: auth; Owner: -
+--
+
+CREATE INDEX "member_userId_idx" ON auth.member USING btree ("userId");
+
+--
+-- Name: session_userId_idx; Type: INDEX; Schema: auth; Owner: -
+--
+
+CREATE INDEX "session_userId_idx" ON auth.session USING btree ("userId");
+
+--
+-- Name: verification_identifier_idx; Type: INDEX; Schema: auth; Owner: -
+--
+
+CREATE INDEX verification_identifier_idx ON auth.verification USING btree (identifier);
+
+{% endif %}--
 -- Name: audit_log_tenant_created_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -172,7 +421,49 @@ CREATE INDEX orders_tenant_created_idx ON public.orders USING btree (tenant_id, 
 
 CREATE INDEX outbox_unpublished_idx ON public.outbox USING btree (created_at, id) WHERE (published_at IS NULL);
 
+{% if auth == 'better-auth' %}--
+-- Name: account account_userId_fkey; Type: FK CONSTRAINT; Schema: auth; Owner: -
 --
+
+ALTER TABLE ONLY auth.account
+    ADD CONSTRAINT "account_userId_fkey" FOREIGN KEY ("userId") REFERENCES auth."user"(id) ON DELETE CASCADE;
+
+--
+-- Name: invitation invitation_inviterId_fkey; Type: FK CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.invitation
+    ADD CONSTRAINT "invitation_inviterId_fkey" FOREIGN KEY ("inviterId") REFERENCES auth."user"(id) ON DELETE CASCADE;
+
+--
+-- Name: invitation invitation_organizationId_fkey; Type: FK CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.invitation
+    ADD CONSTRAINT "invitation_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES auth.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: member member_organizationId_fkey; Type: FK CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.member
+    ADD CONSTRAINT "member_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES auth.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: member member_userId_fkey; Type: FK CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.member
+    ADD CONSTRAINT "member_userId_fkey" FOREIGN KEY ("userId") REFERENCES auth."user"(id) ON DELETE CASCADE;
+
+--
+-- Name: session session_userId_fkey; Type: FK CONSTRAINT; Schema: auth; Owner: -
+--
+
+ALTER TABLE ONLY auth.session
+    ADD CONSTRAINT "session_userId_fkey" FOREIGN KEY ("userId") REFERENCES auth."user"(id) ON DELETE CASCADE;
+
+{% endif %}--
 -- PostgreSQL database dump complete
 --
 
@@ -184,4 +475,7 @@ CREATE INDEX outbox_unpublished_idx ON public.outbox USING btree (created_at, id
 INSERT INTO public.schema_migrations (version) VALUES
     ('20261027000000'),{% if 'api' in components %}
     ('20261028000000'),{% endif %}
-    ('20261101000000');
+    ('20261101000000'),{% if auth == 'better-auth' %}
+    ('20261105000000'),{% endif %}
+    ('20261105000001'){% if 'api' in components %},
+    ('20261105000002'){% endif %};

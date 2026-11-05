@@ -192,12 +192,13 @@ def test_quick_mode_prints_auto_answers_and_configure_hint(tmp_path):
     result = wrapper(
         tmp_path,
         "\nacme\nshop\n\ny\n",
-        FAKE_COPIER_ANSWERS="database: postgres\ndeploy_target: later\n"
-        "domain_staging: ''\nrequired_approvals: 1\n",
+        FAKE_COPIER_ANSWERS="database: postgres\nauth: better-auth\n"
+        "deploy_target: later\ndomain_staging: ''\nrequired_approvals: 1\n",
         **TEAM,
     )
     assert result.returncode == 0, result.stderr
     assert "database: postgres" in result.stdout
+    assert "auth: better-auth" in result.stdout
     assert "deploy_target: later" in result.stdout
     assert "domain_staging: decide later" in result.stdout
     assert "make configure" in result.stdout

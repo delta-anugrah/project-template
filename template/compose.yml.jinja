@@ -44,6 +44,20 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+{%- if auth == 'better-auth' %}
+
+  # Catches every mail the app sends; read them at http://127.0.0.1:8025
+  mailpit:
+    image: axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-1025}:1025"
+      - "127.0.0.1:${MAIL_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+{%- endif %}
 
   migrator:
     <<: *app
@@ -77,6 +91,10 @@ services:
       API_PORT: "3000"
       # The container's port is published, so the api listens beyond its own loopback.
       LISTEN_HOST: 0.0.0.0
+{%- if auth == 'better-auth' %}
+      # Mailpit is reached by its service name here, not localhost.
+      SMTP_URL: smtp://mailpit:1025
+{%- endif %}
     ports:
       - "127.0.0.1:${API_PORT:-3000}:3000"
 {%- elif t == 'web' %}

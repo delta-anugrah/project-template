@@ -1,4 +1,4 @@
-import { toMinor, type DB, type Minor } from "@{{ project_slug }}/core";
+import { notDeleted, toMinor, type DB, type Minor, type SoftDeleteValues } from "@{{ project_slug }}/core";
 import type { Kysely, Selectable, Transaction } from "kysely";
 import type { TenantScoped } from "../../auth/tenant.js";
 import type { Cursor } from "../../pagination.js";
@@ -14,12 +14,16 @@ export type OrderRecord = TenantScoped<{
 
 export type OrderPageQuery = { tenantId: string; after: Cursor | null; limit: number };
 
+export type SoftDeleteInput = { tenantId: string; id: string; values: SoftDeleteValues };
+
 export type OrdersRepository = {
   insert(trx: Transaction<DB>, order: OrderRecord): Promise<void>;
-  /** Null when the order does not exist or belongs to another tenant. */
+  /** Null when the order does not exist, is deleted or belongs to another tenant. */
   findById(tenantId: string, id: string): Promise<OrderRecord | null>;
-  /** Newest first, ordered by (createdAt, id) desc, starting after the cursor. */
+  /** Newest first, ordered by (createdAt, id) desc, starting after the cursor; deleted orders are left out. */
   list(query: OrderPageQuery): Promise<OrderRecord[]>;
+  /** True when this call deleted the order; false when it is unknown, already deleted or another tenant's. */
+  softDelete(trx: Transaction<DB>, input: SoftDeleteInput): Promise<boolean>;
 };
 
 const COLUMNS = [
@@ -47,6 +51,19 @@ function toRecord(row: OrderRow): OrderRecord {
   };
 }
 
+const NO_ROWS = 0n;
+
+// One atomic UPDATE: of two parallel deletes only one still sees deleted_at null (DATA-2).
+async function softDelete(
+  trx: Transaction<DB>,
+  { tenantId, id, values }: SoftDeleteInput,
+): Promise<boolean> {
+  const result = await notDeleted(
+    trx.updateTable("orders").set(values).where("tenant_id", "=", tenantId).where("id", "=", id),
+  ).executeTakeFirst();
+  return result.numUpdatedRows > NO_ROWS;
+}
+
 export function createOrdersRepository(db: Kysely<DB>): OrdersRepository {
   return {
     insert: async (trx, order) => {
@@ -64,16 +81,19 @@ export function createOrdersRepository(db: Kysely<DB>): OrdersRepository {
         .execute();
     },
     findById: async (tenantId, id) => {
-      const row = await db
-        .selectFrom("orders")
-        .select(COLUMNS)
-        .where("tenant_id", "=", tenantId)
-        .where("id", "=", id)
-        .executeTakeFirst();
+      const row = await notDeleted(
+        db
+          .selectFrom("orders")
+          .select(COLUMNS)
+          .where("tenant_id", "=", tenantId)
+          .where("id", "=", id),
+      ).executeTakeFirst();
       return row === undefined ? null : toRecord(row);
     },
     list: async ({ tenantId, after, limit }) => {
-      let query = db.selectFrom("orders").select(COLUMNS).where("tenant_id", "=", tenantId);
+      let query = notDeleted(
+        db.selectFrom("orders").select(COLUMNS).where("tenant_id", "=", tenantId),
+      );
       if (after !== null) {
         query = query.where((eb) =>
           eb(eb.refTuple("created_at", "id"), "<", eb.tuple(after.createdAt, after.id)),
@@ -86,5 +106,6 @@ export function createOrdersRepository(db: Kysely<DB>): OrdersRepository {
         .execute();
       return rows.map(toRecord);
     },
+    softDelete,
   };
 }

@@ -484,7 +484,8 @@ def test_grype_config_is_project_data(render):
     text = (project / ".grype.yaml").read_text()
     assert HEADER not in text
     assert "project owns" in text.splitlines()[0]
-    assert yaml.safe_load(text)["ignore"] == []
+    for entry in yaml.safe_load(text)["ignore"]:
+        assert entry["reason"].startswith("expires="), entry
     assert (project / "scripts/check-grype-ignores.mjs").is_file()
 
 
@@ -973,6 +974,7 @@ def test_security_doc_has_spec_sections(render):
         "Rollback",
         "License allowlist",
         "Adding an osv-scanner exception",
+        "Login (Better Auth)",
         "Sharing output safely",
     ]
 
