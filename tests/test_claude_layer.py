@@ -499,6 +499,40 @@ def test_remove_example_skill_lists_the_orders_files(render):
             assert (project / path).exists(), path
 
 
+def test_remove_example_mentions_roles(render):
+    full = render(answers_set="full")
+    text = (full / ".claude/skills/remove-example/SKILL.md").read_text()
+    assert "`apps/api/src/auth/roles.ts`: drop the `ORDER_PERMISSIONS` import" in text
+    for path in (
+        "apps/api/src/auth/roles.ts",
+        "apps/api/src/auth/better-auth.test.ts",
+        "apps/api/src/auth/better-auth-session.int.test.ts",
+        "apps/api/src/auth/auth.routes.int.test.ts",
+    ):
+        assert f"`{path}`" in text, path
+        assert (full / path).exists(), path
+    none = (
+        render(answers_set="api-only") / ".claude/skills/remove-example/SKILL.md"
+    ).read_text()
+    assert "roles.ts" not in none and "better-auth" not in none
+
+
+def test_remove_example_drops_the_soft_delete_migration(render):
+    for answers_set in ("full", "api-only"):
+        project = render(answers_set=answers_set)
+        text = (project / ".claude/skills/remove-example/SKILL.md").read_text()
+        migration = "db/migrations/20261105000002_orders_soft_delete.sql"
+        assert (project / migration).exists(), answers_set
+        step = text[
+            text.index("4. Drop the table") : text.index("5. Run `make api-docs`")
+        ]
+        assert f"`{migration}`" in step and "DATA-7" in step
+        assert "DROP TABLE orders;" in step and "soft-delete columns" in step
+        assert "`packages/core/src/db/soft-delete.int.test.ts`" in text
+        assert (project / "packages/core/src/db/soft-delete.int.test.ts").exists()
+        assert "the three migrations" in text
+
+
 def test_remove_example_skill_names_the_matches_that_stay(render):
     project = render(answers_set="full")
     text = (project / ".claude/skills/remove-example/SKILL.md").read_text()

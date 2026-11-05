@@ -18,6 +18,10 @@ Postgres 18, plain SQL migrations run by [dbmate](https://github.com/amacneil/db
 Locally, `compose.yml` creates both roles with the placeholder password `change-me` and the databases for the app and for the tests. In staging and prod the roles come from `infra` (ROOM-6) or the managed database, with real secrets; nothing in this repo creates them there.
 
 `dead_letter_jobs` holds the jobs the worker gave up on: the table exists with or without the worker, so adding the worker later needs no migration.
+
+## Soft delete
+
+A business table opts into soft delete (DATA-9) with `deleted_at timestamptz NULL` and `deleted_by text NULL`, and the app never hard-deletes it. Because the base migration grants `DELETE` and `UPDATE` on every new table, the table's migration must take them away and give back only what the module needs: `REVOKE DELETE, UPDATE ON <table> FROM app;` then `GRANT UPDATE (deleted_at, deleted_by) ON <table> TO app;`. Queries use core's `notDeleted`, and a unique constraint on the table is a partial index `WHERE deleted_at IS NULL`. `packages/core/src/db/soft-delete.int.test.ts` reads `information_schema` and fails for any `public` table with `deleted_at` where `app` holds `DELETE` or a table-wide `UPDATE`.{% if 'api' in components %} The orders example does this in `db/migrations/20261105000002_orders_soft_delete.sql`, and `docs/api.md` walks through the steps.{% endif %} Nothing purges old deleted rows: write a retention job that runs as the migrator when you need one.{% if auth == 'better-auth' %} Better Auth's tables keep their own hard deletes (see "Auth schema").{% endif %}
 {%- if auth == 'better-auth' %}
 
 ## Auth schema

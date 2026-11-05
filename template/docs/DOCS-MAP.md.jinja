@@ -32,13 +32,18 @@ Maps each code area to the docs it affects (MAINT-7). A PR that touches an area 
 
 API areas:
 
-| Code area (glob)        | Docs to update                      |
-| ----------------------- | ----------------------------------- |
-| `apps/api/**`           | `docs/api.md`                       |
-| `packages/contracts/**` | `docs/api.md`                       |
-| `make/api.mk`           | `docs/api.md`, `README.md`          |
-| `postman/**`            | `docs/api.md`                       |
-| `tests/load/**`         | `tests/load/README.md`, `README.md` |
+| Code area (glob)                      | Docs to update                           |
+| ------------------------------------- | ---------------------------------------- |
+| `apps/api/**`                         | `docs/api.md`                            |
+| `packages/contracts/**`               | `docs/api.md`                            |
+| `make/api.mk`                         | `docs/api.md`, `README.md`               |
+| `postman/**`                          | `docs/api.md`                            |
+| `tests/load/**`                       | `tests/load/README.md`, `README.md`      |
+| `packages/core/src/db/soft-delete.ts` | `docs/api.md`, `docs/CODING-STANDARD.md` |
+{%- if auth == 'better-auth' %}
+| `apps/api/src/auth/**`                | `docs/api.md`, `docs/security.md`        |
+| `packages/core/src/mail/**`           | `README.md`, `docs/security.md`          |
+{%- endif %}
 {%- endif %}
 {%- if 'worker' in components %}
 
