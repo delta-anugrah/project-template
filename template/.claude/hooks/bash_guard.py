@@ -5,7 +5,7 @@ import io
 import re
 import sys
 
-from hooklib import glob_targets_secret, pre_tool, read_event
+from hooklib import glob_targets_secret, name_filter_is_safe, pre_tool, read_event
 
 # A command word starts the line or follows a separator, so `cd x && git push` counts and `grep git push` does not.
 START = r"(?:^|[;&|(\n{!]\s*)"
@@ -47,9 +47,11 @@ _FEEDS = re.compile(r"(?:^|[\s;&|(])(?:(?:\S*/)?(?:ba|z|da)?sh|ssh)\b")
 _HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([\w.-]+)\2")
 _SEPARATORS = re.compile(r"[;&|()<>\n`]")
 
+# rg's -g takes its value glued, also at the end of a short-flag cluster (-uug.env).
+SHORT_GLOB = r"-[A-Za-z]*?g"
 # Case-insensitive: macOS file systems open .ENV as .env.
 SECRET = (
-    r"(?i:(?<![^\s/=])(?:\.env(?!\.(?:example|sample|template)(?![\w.-]))(?:\.[\w-]+)*(?![\w.-])"
+    r"(?i:(?:(?<![^\s/=])|(?<!\S)" + SHORT_GLOB + r")(?:\.env(?!\.(?:example|sample|template)(?![\w.-]))(?:\.[\w-]+)*(?![\w.-])"
     r"|\.(?:ssh|aws)(?:/|(?![\w.-]))|[\w.-]*\.(?:pem|key)(?![\w.-])))"
 )
 READER = r"(?:cat|less|more|head|tail|bat|batcat|nl|tac|xxd|od|strings|base64|jq|sort|uniq|cp|source|\.)\s"
@@ -340,6 +342,36 @@ def expanded_args(command: str) -> list[str]:
     return [w for w in words if EXPANDS.search(w)]
 
 
+FILTER_OPTION = long_option("include", "exclude", "exclude-dir", "glob", "iglob")
+GLUED_FILTER = re.compile(FILTER_OPTION + r"=(.*)")
+NAME_SEARCH = re.compile(START + r"(?:grep|egrep|fgrep|rg)\s")
+# Read from the raw command, so a quoted value is judged as the tool gets it; a value cut short only makes it fail.
+FILTER_VALUE = re.compile(
+    r"(?<!\S)(?:" + FILTER_OPTION + r"(?:=|\s+)|" + SHORT_GLOB + r"\s*)((?:'[^']*'|\"[^\"]*\"|[^\s'\";&|()<>`])+)"
+)
+
+
+def _unquote(word: str) -> str:
+    return re.sub(r"'([^']*)'|\"([^\"]*)\"", lambda m: m.group(1) if m.group(1) is not None else m.group(2), word)
+
+
+# Name filter values of grep or rg that could match a secret file, quoted or not.
+def unsafe_filters(command: str) -> list[str]:
+    if not NAME_SEARCH.search(expose(command)):
+        return []
+    return [m.group(1) for m in FILTER_VALUE.finditer(command) if not name_filter_is_safe(_unquote(m.group(1)))]
+
+
+# Words that need a confirmation: expanded file arguments minus safe glued name filters, plus unsafe filters.
+def file_wildcards(command: str) -> list[str]:
+    def safe(word: str) -> bool:
+        m = GLUED_FILTER.fullmatch(word)
+        return bool(m) and name_filter_is_safe(m.group(1))
+
+    unsafe = unsafe_filters(command)
+    return [w for w in expanded_args(command) if unsafe or not safe(w)] + unsafe
+
+
 def unescape(word: str) -> str:
     return re.sub(r"\\(.)", r"\1", word)
 
@@ -358,7 +390,7 @@ def classify(command: str, rules: list[tuple[str, str, str]] = RULES + LOCAL_RUL
             return "deny", PUSH_SUBSTITUTION_DENY
     if re.search(PUSH_VARIABLE, masked):
         return "ask", PUSH_VARIABLE_ASK
-    if expanded:
+    if file_wildcards(command):
         return "ask", WILDCARD_ASK
     return "allow", ""
 

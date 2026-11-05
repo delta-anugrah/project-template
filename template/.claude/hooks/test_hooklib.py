@@ -48,6 +48,23 @@ class SecretPathTest(unittest.TestCase):
                 self.assertFalse(hooklib.glob_targets_secret(pattern))
 
 
+class NameFilterTest(unittest.TestCase):
+    def test_safe_filters(self) -> None:
+        for value in ("*.ts", "*.TSX", "*.d.ts", "*.test.ts", "*.md", "*.lock", "Makefile", "node_modules", ".git", ".env.example"):
+            with self.subTest(value=value):
+                self.assertTrue(hooklib.name_filter_is_safe(value))
+
+    def test_filters_that_could_match_a_secret(self) -> None:
+        unsafe = (
+            "*", "*.*", "*.env", "*.ENV", "*.env.ts", "*.pem", "*.key", ".env", ".ENV.local", ".env*", ".e*", ".ssh", ".AWS",
+            "id.pem", "[!x]*", "[^x]env", ".[e]nv", "*.{ts,env}", "{a,.env}", "*.t?", "*.ts*", "**/*.ts", "src/*.ts",
+            "$X", "${X}", "*.\\ts", "*.ts *.env", "!*.lock", "*.exe", "", "*.",
+        )
+        for value in unsafe:
+            with self.subTest(value=value):
+                self.assertFalse(hooklib.name_filter_is_safe(value))
+
+
 class ExpandBracesTest(unittest.TestCase):
     def test_expands_nested_and_sequential_alternatives(self) -> None:
         self.assertEqual(sorted(hooklib.expand_braces("a{b,c}d{e,f}")), ["abde", "abdf", "acde", "acdf"])
