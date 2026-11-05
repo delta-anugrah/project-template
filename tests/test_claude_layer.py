@@ -399,9 +399,17 @@ def test_new_migration_skill_steps(render):
         "make db-types",
         "make db-check",
         "DATA-7",
+        "DATA-9",
+        "REVOKE DELETE, UPDATE ON <table> FROM app;",
     ):
         assert step in text
     assert text.index("make db-migrate") < text.index("make db-check")
+
+
+def test_db_and_api_rules_name_soft_delete(render):
+    rules = render(answers_set="full") / ".claude/rules"
+    assert "- DATA-9:" in (rules / "db.md").read_text()
+    assert "soft delete" in (rules / "api.md").read_text()
 
 
 def test_release_skill_runs_docs_sync_before_release_gate(render):

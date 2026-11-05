@@ -8,7 +8,7 @@ paths:
 # API rules
 
 Full rules: `docs/CODING-STANDARD.md`. Cite the ID in reviews.
-Details: `docs/api.md` (error shape, request ID, route policies, sessions, health, security, layering).
+Details: `docs/api.md` (error shape, request ID, route policies, sessions, health, security, layering, soft delete and login when the project has it).
 
 - SEC-1: validate every input with a schema at the edge.
 - SEC-2: authz on the server, deny by default. Every route sets `policy` in its route config (`public` with a rate limit, or `auth` with a `resource:action` permission) or has a reasoned `ROUTE_ALLOWLIST` entry; startup fails otherwise.
