@@ -74,24 +74,19 @@ def test_doctor_reports_missing_git_identity(render):
     assert "git config --global user.name" in result.stdout
 
 
-NOT_CONFIGURED = "INFO: deploy is not configured yet: run make configure"
-
-
-def test_doctor_full_answers_have_no_deploy_hint(render):
-    result = run_doctor(render(answers_set="full"))
-    assert NOT_CONFIGURED not in result.stdout
-
-
-def test_doctor_hints_when_deploy_is_later(render):
-    result = run_doctor(render({"deploy_target": "later"}, answers_set="full"))
+def test_doctor_gh_login_is_info_only(render, monkeypatch):
+    project = render(answers_set="full")
+    monkeypatch.setenv("FAKE_GH_AUTH_FAIL", "1")
+    result = run_doctor(project)
     assert result.returncode == 0, result.stdout
-    assert NOT_CONFIGURED in result.stdout
+    assert "INFO: run gh auth login" in result.stdout
+    assert "FIX:" not in result.stdout
 
 
-def test_doctor_hints_when_a_domain_is_empty(render):
-    result = run_doctor(render({"domain_production": ""}, answers_set="full"))
-    assert result.returncode == 0, result.stdout
-    assert NOT_CONFIGURED in result.stdout
+def test_doctor_has_no_deploy_hint(render):
+    project = render(answers_set="full")
+    assert "deploy is not configured" not in run_doctor(project).stdout
+    assert "copier-answers" not in (project / "scripts/doctor.sh").read_text()
 
 
 def test_doctor_missing_copier_is_info_only(render, tmp_path):

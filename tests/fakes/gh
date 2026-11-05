@@ -18,22 +18,12 @@ case "$1 $2" in
     exit 0
     ;;
   "api user")
-    case "$*" in
-      *.login*) echo "${FAKE_GH_LOGIN:-}" ;;
-      *) echo "${FAKE_GH_USER_PLAN:-}" ;;
-    esac
+    echo "${FAKE_GH_LOGIN:-}"
     exit 0
     ;;
   "repo view")
     [ -n "${FAKE_GH_VISIBILITY:-}" ] || exit 1
     echo "$FAKE_GH_VISIBILITY"
-    exit 0
-    ;;
-esac
-case "$1 $2" in
-  "api orgs/"*)
-    [ -n "${FAKE_GH_ORG_PLAN:-}" ] || exit 1
-    echo "$FAKE_GH_ORG_PLAN"
     exit 0
     ;;
 esac

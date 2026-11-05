@@ -99,14 +99,12 @@ Copier questions. `new-project` first asks the setup mode **(user)**: **quick** 
 3. `database`: `postgres` or `none`; default `postgres` when `api` or `worker` is chosen, else `none`. `worker` requires `postgres`.
 4. `auth` (asked right after `database`): `better-auth` (email and password, users in your Postgres **(owner, slim-down)**) or `none`; default `better-auth` when `api` is chosen, else `none`; `better-auth` needs `api` and `postgres`. Quick mode takes the default **(call, auth plan)**. With `none` the render is today's, with one accepted deviation: `firstOf` (the helper that tries dev sessions, then cookies) is rendered for `none` too, so `session.ts`, `auth.test.ts` and `docs/api.md` are not byte-for-byte what they were.
 5. `github_owner`, `github_repo`, `visibility` (private or public). `new-project` defaults the owner to the gh login and the repo to the folder name, and checks both before Copier runs.
-6. `github_plan` **(owner, slim-down: leaves with release and deploy; the `release-deploy` skill asks it instead, and the question returns with the opt-in release option in phase 2)**: `free`, `pro`, `team` or `enterprise`. **This is asked first (user).** The default comes from auto-detection: `gh api orgs/<owner> --jq .plan.name` for an org, or `gh api user --jq .plan.name` for a personal account. The owner must confirm the value. A public repo on Free is treated like paid.
-7. `maintainers`: GitHub handles, used for CODEOWNERS and ruleset bypass lists; default the owner (quick mode: the gh login). `required_approvals` defaults to 0 on Free and 1 on paid plans **(owner, slim-down: `required_approvals` leaves with release and deploy; `maintainers` stays)**.
-8. `domains` **(owner, slim-down: leaves with release and deploy)**: staging and production. Empty by default, meaning "decide later" **(user)**.
-9. `deploy_target` **(owner, slim-down: leaves with release and deploy)**: `later` (default, "not decided yet"), `do-droplet`, `aws-ec2` or `gcp-gce`. While it is `later` or a domain is empty, `make doctor` prints an INFO line that points to `make configure`. All three use the same adapter; only the docs differ (firewall, database product names).
-10. `notifications` **(owner, slim-down: leaves with release and deploy)**: a Discord webhook, yes or no.
-11. `default_locale`: `id` or `en`, asked only when `web` is chosen.
+6. `maintainers`: GitHub handles, used for CODEOWNERS; default the owner (quick mode: the gh login).
+7. `default_locale`: `id` or `en`, asked only when `web` is chosen.
 
-The first Claude session in a generated repo runs the `kickoff` skill. It re-confirms the GitHub plan, runs `make doctor`, and fills `docs/TODO.md` with the setup steps that are left.
+Removed questions **(owner, slim-down)**: `github_plan` (with its auto-detection in `new-project`), `required_approvals`, `domain_staging`, `domain_production`, `deploy_target` and `notifications_discord` leave with release and deploy. The `release-deploy` skill asks them at deploy time, and they return as Copier questions with the opt-in release option in phase 2. `make doctor` no longer hints about deploy, and `gh auth` there is an INFO line. `postman/environments/` keeps only `local.yaml`. A project from v0.7.0 loses these answers on `copier update` (a test renders v0.7.0 and updates it).
+
+The first Claude session in a generated repo runs the `kickoff` skill. It runs `make doctor` and fills `docs/TODO.md` with the setup steps that are left.
 
 ## 5. Generated project layout
 

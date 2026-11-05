@@ -55,16 +55,16 @@ Without the shortcut, run `scripts/new-project.sh ~/Desktop/Projects/<name>` fro
 
 The first question is the setup mode. Every question shows its default in brackets; Enter takes it.
 
-- **Quick** (Enter): three questions. The GitHub owner (default: your gh login), the repo name (default: the folder name) and what you are building (web, api, worker; default web and api). It detects the GitHub plan (and asks you to confirm it) and the visibility, then uses the defaults for everything else and prints what it chose.
-- **Advanced** (`2`): asks the owner and repo, detects the plan, then Copier asks every other question.
+- **Quick** (Enter): three questions. The GitHub owner (default: your gh login), the repo name (default: the folder name) and what you are building (web, api, worker; default web and api). It reads the visibility from GitHub (and asks when it cannot), then uses the defaults for everything else and prints what it chose.
+- **Advanced** (`2`): asks the owner and repo, then Copier asks every other question.
 
 The script checks that the owner exists on GitHub and that the repo name is valid, and asks again if not. In quick mode, when the repo name does not give a valid short project name (3 to 40 characters: lowercase letters, digits and -, starting with a letter), it asks for one and suggests a value.
 The api and the worker both require postgres: Copier rejects database none with either of them.
 The `auth` question (asked after `database`) picks Better Auth login or none; Better Auth needs the api and postgres.
-The defaults: database postgres when you build an api or worker (else none), auth better-auth when you build an api (else none), maintainers = you, PR approvals 0 on the free plan (else 1), Indonesian as the web language, and domains and deploy target "decide later".
-When you know the domains and the server, or want to add a component (for example an api to a web-only project), run `make configure` inside the project: Copier asks every question again with your current answers as defaults, then `pnpm install` refreshes `pnpm-lock.yaml` for the new dependencies; review that diff and commit it with the update. The test suite checks that a web-only project grows to web, api and worker this way and still passes `make ci`. `make doctor` reminds you while deploy is not configured yet.
+The defaults: database postgres when you build an api or worker (else none), auth better-auth when you build an api (else none), maintainers = you and Indonesian as the web language. The deploy questions (GitHub plan, approvals, domains, deploy target, Discord notifications) are not asked at setup **(owner, slim-down)**: the `release-deploy` skill asks them when you deploy.
+When you want to add a component (for example an api to a web-only project), run `make configure` inside the project: Copier asks every question again with your current answers as defaults, then `pnpm install` refreshes `pnpm-lock.yaml` for the new dependencies; review that diff and commit it with the update. The test suite checks that a web-only project grows to web, api and worker this way and still passes `make ci`.
 The shortcut always runs the latest `main`; pin another version with `PROJECT_TEMPLATE_REF`.
-Pulling a newer template version into a project is `make template-update` (`copier update --trust --defaults --conflict rej`, then `pnpm install --no-frozen-lockfile`); resolve the `.rej` files by hand.
+Pulling a newer template version into a project is `make template-update` (`copier update --trust --defaults --conflict rej`, then `pnpm install --no-frozen-lockfile`); resolve the `.rej` files by hand. A project from v0.7.0 loses the six deploy answers and the release and Grype files on that update; the test suite checks it.
 Set `TEMPLATE_SRC` to use another template source; the default is `gh:delta-anugrah/project-template`.
 
 ## What a generated repo contains

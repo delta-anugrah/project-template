@@ -4,16 +4,20 @@ import copier
 import pytest
 import yaml
 from conftest import (
+    REMOVED_ANSWERS,
     commit_all,
     git,
     init_repo,
     load_answers,
     make,
+    old_tagged_template_repo,
     run,
     tagged_template_repo,
     update_after_edits,
 )
 
+# The v0.7.0 squash merge on main; it becomes "v0.7.0" once the owner approves the tag.
+V0_7_REF = "0ff2d66"
 EXTENSION_FILES = (
     "packages/core/src/config/project-schema.ts",
     "packages/core/src/errors/project-codes.ts",
@@ -109,6 +113,40 @@ def test_update_keeps_project_extension_files(tmp_path):
     for path in EXTENSION_FILES:
         text = (proj / path).read_text()
         assert "// Local edit" in text and "Template line" not in text, path
+
+
+def test_update_from_v0_7_drops_removed_answers_and_files(tmp_path):
+    tpl = old_tagged_template_repo(tmp_path / "tpl", "v0.7.0", V0_7_REF)
+    proj = tmp_path / "proj"
+    copier.run_copy(
+        src_path=str(tpl),
+        dst_path=str(proj),
+        data={**load_answers("full"), **REMOVED_ANSWERS},
+        defaults=True,
+        unsafe=True,
+        vcs_ref="v0.7.0",
+        quiet=True,
+    )
+    recorded = yaml.safe_load((proj / ".copier-answers.yml").read_text())
+    assert set(REMOVED_ANSWERS) <= set(recorded)
+    for old_file in (".github/workflows/release.yml", ".grype.yaml"):
+        assert (proj / old_file).is_file(), old_file
+    init_repo(proj, "dev")
+    commit_all(proj, "init v0.7.0")
+
+    copier.run_update(
+        dst_path=str(proj),
+        defaults=True,
+        unsafe=True,
+        overwrite=True,
+        vcs_ref="HEAD",
+        quiet=True,
+    )
+    updated = yaml.safe_load((proj / ".copier-answers.yml").read_text())
+    assert set(REMOVED_ANSWERS).isdisjoint(updated)
+    for old_file in (".github/workflows/release.yml", ".grype.yaml"):
+        assert not (proj / old_file).exists(), old_file
+    assert no_rejects(proj) == []
 
 
 def no_rejects(project):

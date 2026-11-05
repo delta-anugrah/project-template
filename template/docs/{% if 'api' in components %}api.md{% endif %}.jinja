@@ -160,7 +160,7 @@ On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight req
 
 A collection-level pre-request script sends `x-dev-user`, `x-dev-tenant` and `x-dev-permissions` from the `devUser`, `devTenant` and `devPermissions` variables when they are set, so the orders requests work against `make dev` with `AUTH_DEV_SESSIONS=true`.
 
-`postman/environments/` holds `local`, `staging` and `prod` with `baseUrl` (staging and prod come from the domain answers, or example hosts) and the three dev session variables: `local` has sample values with all three orders permissions, staging and prod leave them empty (deployed apps refuse dev sessions). They are yours: `make api-docs` never touches them, and secrets never go in them.
+`postman/environments/` holds `local` with `baseUrl` and the three dev session variables (sample values with all three orders permissions). Add an environment per deployed host yourself and leave the dev session variables empty there, because deployed apps refuse dev sessions. They are yours: `make api-docs` never touches them, and secrets never go in them.
 
 - `make api-docs` regenerates all three (the OpenAPI keys sorted, every file Prettier-formatted, the collection folder rebuilt from scratch so removed routes disappear, and `packages/contracts/src/api-types.gen.ts` rebuilt from the OpenAPI document by `openapi-typescript`). Run it after you change a route or a schema in `packages/contracts`, and commit the result.
 - `make check-api-docs` regenerates them and fails if they differ from git or are not committed; `make check` runs it, so CI fails on a stale document.

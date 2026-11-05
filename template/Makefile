@@ -14,7 +14,7 @@ doctor: ## Check local tools and versions
 COPIER_ARGS ?=
 
 # The answers can add components and their dependencies, so the lockfile is refreshed, not frozen.
-configure: ## Change the project answers (components, domains, deploy target, ...), then refresh the dependencies
+configure: ## Change the project answers (components, database, auth, ...), then refresh the dependencies
 	copier update --trust --vcs-ref=:current: $(COPIER_ARGS)
 	pnpm install --no-frozen-lockfile
 

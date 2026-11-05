@@ -77,13 +77,12 @@ def test_shim_runs_new_project_flow(tmp_path):
     result = run_shim(
         tmp_path,
         [str(tmp_path / "dest")],
-        stdin="2\nacme\nshop\ny\n",
-        FAKE_GH_ORG_PLAN="team",
+        stdin="2\nacme\nshop\n",
         FAKE_GH_VISIBILITY="PRIVATE",
     )
     assert result.returncode == 0, result.stderr
     log = (tmp_path / "log").read_text()
-    assert "--data github_repo=shop" in log and "--data github_plan=team" in log
+    assert "--data github_repo=shop" in log and "github_plan" not in log
 
 
 def test_shim_without_argument_prints_usage(tmp_path):

@@ -4,14 +4,8 @@ description: Sells demos
 github_owner: acme
 github_repo: demo-shop
 visibility: private
-domain_staging: staging.example.test
-domain_production: app.example.test
-deploy_target: do-droplet
 maintainers: "alice,bob"
-required_approvals: 1
-notifications_discord: false
 components: [web, api, worker]
 database: postgres
-github_plan: free
 default_locale: id
 auth: better-auth

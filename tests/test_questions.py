@@ -1,6 +1,6 @@
 import pytest
 import yaml
-from conftest import ROOT
+from conftest import REMOVED_ANSWERS, ROOT
 
 
 def answers(project):
@@ -10,7 +10,7 @@ def answers(project):
 def test_full_answers_recorded(render):
     a = answers(render(answers_set="full"))
     assert a["components"] == ["web", "api", "worker"]
-    assert a["github_plan"] == "team"
+    assert a["maintainers"] == "alice,bob"
 
 
 def test_slug_must_be_kebab_case(render):
@@ -33,9 +33,23 @@ def test_components_cannot_be_empty(render):
         render({"components": []}, answers_set="full")
 
 
-def test_invalid_domain_rejected(render):
-    with pytest.raises(Exception, match="hostname"):
-        render({"domain_staging": "not a domain"}, answers_set="full")
+def test_removed_questions_are_gone():
+    cfg = yaml.safe_load((ROOT / "copier.yml").read_text())
+    assert set(REMOVED_ANSWERS).isdisjoint(cfg)
+    assert {"maintainers", "image_targets"} <= set(cfg)
+
+
+def test_rendered_project_never_names_a_removed_answer(render):
+    project = render(answers_set="full")
+    mentions = [
+        str(path.relative_to(project))
+        for path in sorted(project.rglob("*"))
+        if path.is_file()
+        and not path.is_symlink()
+        and ".git" not in path.relative_to(project).parts
+        and any(key in path.read_text(errors="ignore") for key in REMOVED_ANSWERS)
+    ]
+    assert mentions == []
 
 
 def test_default_locale_only_with_web(render):
@@ -50,24 +64,21 @@ def test_template_owned_list_rendered(render):
 QUICK = {"project_name": "shop", "github_owner": "acme", "github_repo": "shop"}
 
 
-def test_quick_defaults_for_web_on_free_plan(render):
-    project = render({**QUICK, "components": ["web"], "github_plan": "free"})
-    a = answers(project)
+def test_quick_defaults_for_web(render):
+    a = answers(render({**QUICK, "components": ["web"]}))
     assert a["database"] == "none"
     assert a["maintainers"] == "acme"
-    assert a["required_approvals"] == 0
-    assert a["deploy_target"] == "later"
-    assert a["domain_staging"] == "" and a["domain_production"] == ""
     assert a["default_locale"] == "id"
+    assert a["auth"] == "none"
 
 
-def test_quick_defaults_for_api_on_team_plan(render):
-    a = answers(render({**QUICK, "components": ["api"], "github_plan": "team"}))
+def test_quick_defaults_for_api(render):
+    a = answers(render({**QUICK, "components": ["api"]}))
     assert a["database"] == "postgres"
-    assert a["required_approvals"] == 1
+    assert a["auth"] == "better-auth"
 
 
-def test_empty_domains_and_later_render_clean(render):
+def test_quick_render_is_clean(render):
     project = render({**QUICK, "components": ["web", "api"]})
     readme = (project / "README.md").read_text()
     assert "None" not in readme
@@ -87,10 +98,6 @@ def test_question_wording():
         "api: backend server that handles data": "api",
         "worker: background jobs (emails, scheduled tasks)": "worker",
     }
-    assert cfg["required_approvals"]["help"].startswith(
-        "Number of approvals a PR needs before merge (0 = none)"
-    )
-    assert cfg["deploy_target"]["choices"]["not decided yet"] == "later"
     for name, question in cfg.items():
         if (
             isinstance(question, dict)
