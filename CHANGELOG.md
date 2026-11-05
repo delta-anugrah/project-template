@@ -21,6 +21,7 @@ Upgrade notes:
 - Three new migrations run with `make db-migrate`: `20261105000000_auth.sql` (the schema `auth`, only with `better-auth`), `20261105000001_audit_tenant_nullable.sql` (every postgres project) and `20261105000002_orders_soft_delete.sql` (with the api). Run `make db-types` afterwards. A project that removed the orders example gets the third one anyway: it fails on a missing table, so delete that file in the update PR (it is new, not applied).
 - The orders example has a new permission, `orders:delete`. With `better-auth`, `roles.ts` gives it to `owner` and `admin`; with dev sessions, add it to `x-dev-permissions` (the Postman `local` environment already has it).
 - `MIT-0` is now an allowed license for `make audit`.
+- A new project's `.grype.yaml` starts with an ignore for CVE-2026-109518 (`apt` and `libapt-pkg7.0` 3.0.3 in the Node base image, no fixed image yet) that expires on 2026-11-12, so `make check-grype-ignores` fails after that date until the entry goes; delete it when Renovate bumps the base digest. Existing projects keep their own `.grype.yaml` and need the same entry, with their own owner, if their `make scan` fails on it.
 
 ## v0.6.0 (2026-11-05)
 
