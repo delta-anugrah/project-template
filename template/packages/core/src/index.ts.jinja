@@ -5,6 +5,9 @@ export type { AppConfig } from "./config/load.js";
 export {
   ConfigError,
   envSchema,
+{%- if 'web' in components and 'api' in components and auth == 'better-auth' %}
+  loadAuthGoogleEnabled,
+{%- endif %}
   loadConfig,
   loadLoggerConfig,
   loadLoggerConfigOrDefaults,
@@ -23,6 +26,8 @@ export { currentContext, requestContext, runWithContext } from "./context.js";
 export type { DatabaseOptions } from "./db/database.js";
 export { createDatabase } from "./db/database.js";
 export type { DB } from "./db/schema.gen.js";
+export type { SoftDeleteValues } from "./db/soft-delete.js";
+export { notDeleted, SOFT_DELETE_COLUMNS, softDeleteValues } from "./db/soft-delete.js";
 export { forUpdate, withTransaction } from "./db/transaction.js";
 export type { AuditEntry } from "./audit/audit.js";
 export { writeAudit } from "./audit/audit.js";
@@ -48,6 +53,10 @@ export { createHttpClient } from "./http/client.js";
 export type { Resolve } from "./http/ssrf.js";
 export { assertPublicUrl } from "./http/ssrf.js";
 export { isUuid, newId } from "./ids.js";
+{%- if auth == 'better-auth' %}
+export type { Mailer, MailerOptions, MailMessage } from "./mail/mailer.js";
+export { createMailer } from "./mail/mailer.js";
+{%- endif %}
 export type { SerializedError } from "./logger/err-serializer.js";
 export { serializeError } from "./logger/err-serializer.js";
 export type { Logger, LoggerConfig, LoggerOptions, LogSource } from "./logger/logger.js";

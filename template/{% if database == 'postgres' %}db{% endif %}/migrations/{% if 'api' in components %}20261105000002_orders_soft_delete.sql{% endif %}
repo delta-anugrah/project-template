@@ -1,0 +1,12 @@
+-- migrate:up
+
+-- Orders are soft-deleted (DATA-9): both columns are set together, or both stay null.
+ALTER TABLE orders
+  ADD COLUMN deleted_at timestamptz,
+  ADD COLUMN deleted_by text,
+  ADD CONSTRAINT orders_deleted_together_check CHECK ((deleted_at IS NULL) = (deleted_by IS NULL));
+
+-- The base orders migration took UPDATE and DELETE away; the app gets back only the two columns that mark a delete.
+GRANT UPDATE (deleted_at, deleted_by) ON orders TO app;
+
+-- migrate:down

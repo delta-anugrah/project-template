@@ -34,6 +34,7 @@ Ordered by rule ID. Each line is a question; the answer for a good change is yes
 - [ ] DATA-6: Are public IDs UUIDv7, with no sequential ID exposed?
 - [ ] DATA-7: Is every migration forward-only, and is no applied migration edited?
 - [ ] DATA-8: Are sensitive actions written to the audit log?
+- [ ] DATA-9: Is a business row soft-deleted (`deleted_at`, `notDeleted` on every read) and never hard-deleted by the app role?
 
 ## Scale
 

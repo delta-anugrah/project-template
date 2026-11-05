@@ -6,7 +6,7 @@ from conftest import run
 RULE_IDS = (
     [f"SEC-{i}" for i in range(1, 10)]
     + [f"PROD-{i}" for i in range(1, 6)]
-    + [f"DATA-{i}" for i in range(1, 9)]
+    + [f"DATA-{i}" for i in range(1, 10)]
     + [f"SCALE-{i}" for i in range(1, 5)]
     + ["EFF-1", "EFF-2"]
     + [f"MAINT-{i}" for i in range(1, 11)]
@@ -46,9 +46,112 @@ def test_coding_standard_names_db_timeouts_and_dev_session_envs(render):
     assert "`statementTimeoutMs`" in (project / "db/README.md").read_text()
 
 
+def standard_row(project, rule_id):
+    text = (project / "docs/CODING-STANDARD.md").read_text()
+    return next(line for line in text.splitlines() if line.startswith(f"| {rule_id} |"))
+
+
+def test_coding_standard_lists_data_9(render):
+    project = render(answers_set="full")
+    row = standard_row(project, "DATA-9")
+    for needle in (
+        "`deleted_at`",
+        "`notDeleted`",
+        "`packages/core/src/db/soft-delete.int.test.ts`",
+        "`information_schema`",
+        "table-wide `UPDATE`",
+        "WHERE deleted_at IS NULL",
+        "Better Auth's tables",
+    ):
+        assert needle in row, needle
+    assert "Better Auth" not in standard_row(render(answers_set="api-only"), "DATA-9")
+    assert "audit-events.int.test.ts" in standard_row(project, "DATA-8")
+    assert "DATA-9" in (project / "docs/REVIEW-CHECKLIST.md").read_text()
+    assert "DATA-9" in (project / ".claude/agents/db-reviewer.md").read_text()
+    api_only = render(answers_set="api-only")
+    assert "soft-delete.int.test.ts" in standard_row(api_only, "DATA-9")
+    assert "audit-events" not in standard_row(api_only, "DATA-8")
+    web_only = standard_row(render(answers_set="web-only"), "DATA-9")
+    assert "soft-delete.int.test.ts" not in web_only
+
+
+def test_coding_standard_records_the_better_auth_prod_1_exception(render):
+    full = standard_row(render(answers_set="full"), "PROD-1")
+    assert "Better Auth's own 4xx bodies" in full
+    assert "apps/api/src/auth/auth.routes.ts" in full
+    none = standard_row(render(answers_set="api-only"), "PROD-1")
+    assert "Better Auth" not in none and none.rstrip().endswith("| None |")
+
+
+def test_api_docs_describe_better_auth_only_when_chosen(render):
+    full = (render(answers_set="full") / "docs/api.md").read_text()
+    for needle in (
+        "## Login with Better Auth",
+        "### Roles and permissions",
+        "`ROLE_PERMISSIONS`",
+        "`<AUTH_BASE_URL>/auth/callback/google`",
+        "https://www.better-auth.com/docs",
+        "SSO, passkeys and 2FA",
+        "plain-text body",
+        "Better Auth's 4xx bodies",
+        "never come from the client",
+        "`AUTH_COOKIE_DOMAIN`",
+        "betterAuthSessionResolver",
+    ):
+        assert needle in full, needle
+    for needle in (
+        "`notDeleted`",
+        "`softDeleteValues(clock, userId)`",
+        "partial unique index",
+    ):
+        assert needle in full, needle
+    none = (render(answers_set="api-only") / "docs/api.md").read_text()
+    assert "Better Auth" not in none
+    assert "## Login with Better Auth" not in none
+    assert "## Soft delete (DATA-9)" in none
+
+
+def test_other_docs_describe_better_auth_only_when_chosen(render):
+    full = render(answers_set="full")
+    none = render(answers_set="api-only")
+    security = (full / "docs/security.md").read_text()
+    for needle in (
+        "## Login (Better Auth)",
+        "`AUTH_SECRET`",
+        "the worker too",
+        "MIT-0",
+    ):
+        assert needle in security, needle
+    assert "## Login (Better Auth)" not in (none / "docs/security.md").read_text()
+    readme = (full / "README.md").read_text()
+    assert (
+        "http://localhost:8025" in readme and "http://localhost:3001/sign-up" in readme
+    )
+    assert "### Login" not in (none / "README.md").read_text()
+    claude = "permissions come from `apps/api/src/auth/roles.ts`, never from the client"
+    assert claude in (full / "CLAUDE.md").read_text()
+    assert "roles.ts" not in (none / "CLAUDE.md").read_text()
+    docs_map = (full / "docs/DOCS-MAP.md").read_text()
+    for area in ("apps/api/src/auth/**", "packages/core/src/mail/**"):
+        row = re.search(
+            rf"^\| `{re.escape(area)}`\s+\|(?P<docs>.*)\|$", docs_map, re.MULTILINE
+        )
+        assert row, area
+        assert "`docs/api.md`" in row.group("docs") or "`README.md`" in row.group(
+            "docs"
+        )
+    assert "apps/api/src/auth/**" not in (none / "docs/DOCS-MAP.md").read_text()
+    assert "soft-delete.ts" in (none / "docs/DOCS-MAP.md").read_text()
+    db_readme = (full / "db/README.md").read_text()
+    assert "## Soft delete" in db_readme and "## Auth schema" in db_readme
+    assert "## Auth schema" not in (none / "db/README.md").read_text()
+    assert "## Soft delete" in (none / "db/README.md").read_text()
+
+
 def test_codeowners_lists_maintainers(render):
     path = render(answers_set="full") / ".github/CODEOWNERS"
     assert path.read_text().splitlines()[0] == "* @alice @bob"
+    assert "/.mcp.json @alice @bob" in path.read_text().splitlines()
 
 
 def test_pr_template_has_verification_table(render):

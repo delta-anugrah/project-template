@@ -16,11 +16,13 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   IDEMPOTENCY_KEY_MAX_LENGTH,
   IDEMPOTENT_REPLAYED_HEADER,
+  NO_CONTENT,
   ORDER_PERMISSIONS,
 } from "./orders.constants.js";
 
 const CREATE: RoutePolicy = { kind: "auth", permission: ORDER_PERMISSIONS.create };
 const READ: RoutePolicy = { kind: "auth", permission: ORDER_PERMISSIONS.read };
+const DELETE: RoutePolicy = { kind: "auth", permission: ORDER_PERMISSIONS.delete };
 const NOT_BLANK = /\S/;
 // No trim: the key is used exactly as sent, so " k" and "k" stay two keys.
 const createHeaders = z.object({
@@ -62,5 +64,16 @@ export function ordersRoutes(app: FastifyInstance, deps: OrdersDeps): void {
       schema: { params: orderParamsSchema, response: { 200: orderSchema } },
     },
     (request) => controller.get(sessionOf(request), request.params.id),
+  );
+  routes.delete(
+    "/orders/:id",
+    {
+      config: { policy: DELETE },
+      schema: { params: orderParamsSchema, response: { [NO_CONTENT]: z.null() } },
+    },
+    async (request, reply) => {
+      await controller.deleteOrder(sessionOf(request), request.params.id);
+      return reply.code(NO_CONTENT).send(null);
+    },
   );
 }

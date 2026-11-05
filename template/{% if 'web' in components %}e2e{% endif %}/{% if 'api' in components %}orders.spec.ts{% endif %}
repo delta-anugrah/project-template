@@ -3,6 +3,8 @@ import { expect, test } from "./fixtures.ts";
 
 const OK = 200;
 const CREATED = 201;
+const NO_CONTENT = 204;
+const NOT_FOUND = 404;
 const UNAUTHENTICATED = 401;
 const ORDER = { customerRef: "e2e-customer", amountMinor: 1999, currency: "EUR" };
 
@@ -11,7 +13,7 @@ function session(): Record<string, string> {
   return {
     "x-dev-user": "e2e-user",
     "x-dev-tenant": `e2e-${randomUUID()}`,
-    "x-dev-permissions": "orders:create,orders:read",
+    "x-dev-permissions": "orders:create,orders:read,orders:delete",
   };
 }
 
@@ -35,6 +37,19 @@ test("an order created through the api reads back", async ({ request, apiURL }) 
   const read = await request.get(`${apiURL}/orders/${order.id}`, { headers });
   expect(read.status()).toBe(OK);
   expect(await read.json()).toMatchObject({ ...ORDER, id: order.id, status: "pending" });
+});
+
+test("a deleted order is gone for readers", async ({ request, apiURL }) => {
+  const headers = session();
+  const created = await request.post(`${apiURL}/orders`, {
+    headers: { ...headers, "idempotency-key": randomUUID() },
+    data: ORDER,
+  });
+  const order = (await created.json()) as { id: string };
+  expect((await request.delete(`${apiURL}/orders/${order.id}`, { headers })).status()).toBe(
+    NO_CONTENT,
+  );
+  expect((await request.get(`${apiURL}/orders/${order.id}`, { headers })).status()).toBe(NOT_FOUND);
 });
 
 test("an api error carries only code, message and request id", async ({ request, apiURL }) => {

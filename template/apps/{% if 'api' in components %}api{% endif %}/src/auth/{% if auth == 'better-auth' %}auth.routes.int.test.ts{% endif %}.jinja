@@ -1,0 +1,244 @@
+import { errorEnvelopeSchema } from "@{{ project_slug }}/contracts";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  authTestKit,
+  freshAddress,
+  postJson,
+  TEST_PASSWORD as PASSWORD,
+  TEST_WEB_ORIGIN as WEB_ORIGIN,
+} from "../testing/auth-test-kit.js";
+import { buildTestApp } from "../testing/test-app.js";
+
+const EVIL_ORIGIN = "https://evil.test";
+
+let sessionLookups = 0;
+const counting = {
+  resolve: () => {
+    sessionLookups += 1;
+    return Promise.resolve(null);
+  },
+};
+const { app, auth, db, config, close } = await buildTestApp({
+  config: { API_CORS_ORIGINS: [WEB_ORIGIN], TRUST_PROXY: 0 },
+  sessions: counting,
+});
+
+const kit = authTestKit("routes", db);
+const { emailOf } = kit;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+afterAll(async () => {
+  await kit.deleteUsers();
+  await close();
+});
+
+function post(url: string, payload: object, headers: Record<string, string> = {}) {
+  return postJson(app, url, payload, headers);
+}
+
+describe("auth routes", () => {
+  it("auth routes are public with a rate limit and no session", async () => {
+    const routes = app.routeCoverage.filter((route) => route.url === "/auth/*");
+    expect(routes.map((route) => route.method).sort()).toEqual(["GET", "HEAD", "POST"]);
+    for (const route of routes) {
+      expect(route.policy).toEqual({
+        kind: "public",
+        rateLimit: { max: 60, timeWindowMs: 60_000 },
+      });
+    }
+    const before = sessionLookups;
+    await app.inject({ method: "GET", url: "/auth/get-session" });
+    await post("/auth/sign-in/email", { email: emailOf("nobody"), password: PASSWORD });
+    expect(sessionLookups).toBe(before);
+  });
+
+  it("auth routes are not in the openapi document", async () => {
+    await app.ready();
+    const document = app.swagger();
+    expect(Object.keys(document.paths ?? {}).filter((path) => path.startsWith("/auth"))).toEqual(
+      [],
+    );
+  });
+
+  it("sign-up returns better auth's body", async () => {
+    const email = emailOf("sign-up");
+    const res = await post("/auth/sign-up/email", { name: "Sign Up", email, password: PASSWORD });
+    expect(res.statusCode).toBe(200);
+    const body = res.json<{ token: unknown; user: { email: string; emailVerified: boolean } }>();
+    expect(body.token).toBeNull();
+    expect(body.user).toMatchObject({ email, emailVerified: false });
+    expect(res.headers["x-request-id"]).toBeDefined();
+  });
+
+  it("a better auth 4xx body passes through unchanged", async () => {
+    const res = await post("/auth/sign-in/email", { email: emailOf("nobody"), password: PASSWORD });
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toEqual({
+      code: "INVALID_EMAIL_OR_PASSWORD",
+      message: "Invalid email or password",
+    });
+  });
+
+  it("every set-cookie header reaches the client", async () => {
+    const cookies = ["a=1; Path=/; HttpOnly", "b=2; Path=/; HttpOnly"];
+    const headers = new Headers({ "content-type": "application/json" });
+    for (const cookie of cookies) headers.append("set-cookie", cookie);
+    vi.spyOn(auth, "handler").mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true }), { status: 200, headers }),
+    );
+    const res = await app.inject({ method: "GET", url: "/auth/get-session" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["set-cookie"]).toEqual(cookies);
+    expect(res.json()).toEqual({ ok: true });
+  });
+
+  it("the bridge hands better auth the method, path, query and json body", async () => {
+    const seen: Request[] = [];
+    vi.spyOn(auth, "handler").mockImplementation((request: Request) => {
+      seen.push(request);
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    await app.inject({ method: "GET", url: "/auth/callback/google?code=c1&state=s1" });
+    await post("/auth/sign-in/email", { email: "x@sentinel.test", password: PASSWORD });
+    const [get, signIn] = seen;
+    expect(get?.method).toBe("GET");
+    expect(get?.url).toBe(`${config.AUTH_BASE_URL}/auth/callback/google?code=c1&state=s1`);
+    expect(signIn?.method).toBe("POST");
+    expect(signIn?.headers.get("content-type")).toBe("application/json");
+    expect(await signIn?.json()).toEqual({ email: "x@sentinel.test", password: PASSWORD });
+  });
+
+  it("a handler crash is the generic 500 envelope", async () => {
+    const secret = "sentinel-stack-at-/srv/better-auth/internal.ts:42";
+    const spy = vi.spyOn(auth, "handler");
+    spy.mockRejectedValueOnce(new Error(secret));
+    spy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: "sentinel boom", stack: secret }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    for (let i = 0; i < 2; i += 1) {
+      const res = await app.inject({ method: "GET", url: "/auth/get-session" });
+      expect(res.statusCode).toBe(500);
+      const envelope = errorEnvelopeSchema.parse(res.json());
+      expect(envelope.error.code).toBe("INTERNAL");
+      expect(envelope.error.requestId).toBe(res.headers["x-request-id"]);
+      expect(res.body).not.toContain("sentinel");
+    }
+  });
+
+  it("spoofed forwarded-for does not reset the sign-in limit", async () => {
+    const remoteAddress = freshAddress();
+    const signIn = (forwarded: string) =>
+      app.inject({
+        method: "POST",
+        url: "/auth/sign-in/email",
+        payload: { email: emailOf("limit"), password: PASSWORD },
+        headers: { "x-forwarded-for": forwarded },
+        remoteAddress,
+      });
+    const statuses: number[] = [];
+    for (let i = 0; i < 5; i += 1) statuses.push((await signIn(`203.0.113.${i + 1}`)).statusCode);
+    expect(statuses).toEqual([401, 401, 401, 401, 401]);
+    expect((await signIn("203.0.113.99")).statusCode).toBe(429);
+    const other = await post("/auth/sign-in/email", {
+      email: emailOf("limit"),
+      password: PASSWORD,
+    });
+    expect(other.statusCode).toBe(401);
+  });
+
+  it("foreign callback urls are refused", async () => {
+    const signUp = await post("/auth/sign-up/email", {
+      name: "Evil Callback",
+      email: emailOf("callback"),
+      password: PASSWORD,
+      callbackURL: `${EVIL_ORIGIN}/`,
+    });
+    expect(signUp.statusCode).toBe(403);
+    const reset = await post("/auth/request-password-reset", {
+      email: emailOf("reset"),
+      redirectTo: `${EVIL_ORIGIN}/`,
+    });
+    expect(reset.statusCode).toBe(403);
+    const trusted = await post("/auth/request-password-reset", {
+      email: emailOf("reset"),
+      redirectTo: `${WEB_ORIGIN}/reset-password`,
+    });
+    expect(trusted.statusCode).toBe(200);
+  });
+
+  it("a post with a foreign origin is refused", async () => {
+    const credentials = { email: emailOf("csrf"), password: PASSWORD };
+    const foreign = await post("/auth/sign-in/email", credentials, { origin: EVIL_ORIGIN });
+    expect(foreign.statusCode).toBe(403);
+    const listed = await post("/auth/sign-in/email", credentials, { origin: WEB_ORIGIN });
+    expect(listed.statusCode).toBe(401);
+  });
+
+  it("malformed json on an auth route is the core 400 envelope", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/sign-in/email",
+      payload: '{"email":',
+      headers: { "content-type": "application/json" },
+      remoteAddress: freshAddress(),
+    });
+    expect(res.statusCode).toBe(400);
+    const envelope = errorEnvelopeSchema.parse(res.json());
+    expect(envelope.error.code).toBe("VALIDATION");
+    expect(envelope.error.requestId).toBe(res.headers["x-request-id"]);
+  });
+
+  it("an auth body over the size limit is 413", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/sign-in/email",
+      payload: JSON.stringify({ email: "x".repeat(config.API_BODY_LIMIT_BYTES), password: "p" }),
+      headers: { "content-type": "application/json" },
+      remoteAddress: freshAddress(),
+    });
+    expect(res.statusCode).toBe(413);
+    expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
+  });
+
+  it("an empty json body on a non-auth route is still 400", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/orders",
+      payload: "",
+      headers: { "content-type": "application/json", "idempotency-key": "empty-body-check" },
+      remoteAddress: freshAddress(),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("VALIDATION");
+  });
+
+  it("cors allows credentials for a listed origin only", async () => {
+    const preflight = await app.inject({
+      method: "OPTIONS",
+      url: "/auth/sign-in/email",
+      headers: { origin: WEB_ORIGIN, "access-control-request-method": "POST" },
+    });
+    expect(preflight.headers["access-control-allow-origin"]).toBe(WEB_ORIGIN);
+    expect(preflight.headers["access-control-allow-credentials"]).toBe("true");
+    const listed = await app.inject({
+      method: "GET",
+      url: "/auth/get-session",
+      headers: { origin: WEB_ORIGIN },
+    });
+    expect(listed.headers["access-control-allow-origin"]).toBe(WEB_ORIGIN);
+    expect(listed.headers["access-control-allow-credentials"]).toBe("true");
+    const foreign = await app.inject({
+      method: "GET",
+      url: "/auth/get-session",
+      headers: { origin: EVIL_ORIGIN },
+    });
+    // Without allow-origin a browser never exposes the answer, whatever allow-credentials says.
+    expect(foreign.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+});

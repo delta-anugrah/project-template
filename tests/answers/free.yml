@@ -14,3 +14,4 @@ components: [web, api, worker]
 database: postgres
 github_plan: free
 default_locale: id
+auth: better-auth

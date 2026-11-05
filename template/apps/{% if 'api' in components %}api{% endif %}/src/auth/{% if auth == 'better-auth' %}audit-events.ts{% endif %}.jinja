@@ -1,0 +1,157 @@
+// managed by project-template: change it upstream
+import { withTransaction, writeAudit, type DB, type Logger } from "@{{ project_slug }}/core";
+import type { Kysely } from "kysely";
+
+export type AuthAction =
+  | "auth.sign_up"
+  | "auth.sign_in"
+  | "auth.sign_in_failed"
+  | "auth.sign_out"
+  | "auth.email_verified"
+  | "auth.password_reset_requested"
+  | "auth.password_reset"
+  | "auth.member_role_changed"
+  | "auth.member_removed"
+  | "auth.member_added";
+
+export type AuthAuditEvent = {
+  action: AuthAction;
+  /** The user id, or `anonymous` when unknown. */
+  actorId: string;
+  targetType: "user" | "member";
+  targetId: string;
+  tenantId: string | null;
+  /** Never an email, password, token or IP. */
+  data?: Record<string, string>;
+};
+
+export type AuthAudit = { record(event: AuthAuditEvent): Promise<void> };
+
+/** What a finished Better Auth request tells the audit; `provider` names a social login. */
+export type AuthOutcome = { status: number; userId?: string; code?: string; provider?: string };
+
+export const ANONYMOUS = "anonymous";
+const FIRST_OK = 200;
+const FIRST_NOT_OK = 400;
+const FIRST_SERVER_ERROR = 500;
+const SAFE_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const UNKNOWN_REASON = "UNKNOWN";
+const SIGN_UP_PATH = "/sign-up/email";
+
+/** A string field of an object of unknown shape, such as a request's params or an error body. */
+export function stringField(value: unknown, key: string): string | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const field: unknown = (value as Record<string, unknown>)[key];
+  return typeof field === "string" ? field : undefined;
+}
+
+/** An event about a user, who is also its actor; `anonymous` when unknown. */
+function userEvent(
+  action: AuthAction,
+  userId: string | undefined,
+  data?: Record<string, string>,
+): AuthAuditEvent {
+  const id = userId ?? ANONYMOUS;
+  return {
+    action,
+    actorId: id,
+    targetType: "user",
+    targetId: id,
+    tenantId: null,
+    ...(data === undefined ? {} : { data }),
+  };
+}
+
+/** Only a Better Auth style code reaches the log, so a message with user input never does. */
+function reasonOf(code: string | undefined): string {
+  return code !== undefined && SAFE_CODE.test(code) ? code : UNKNOWN_REASON;
+}
+
+function signUpData(via: { path?: string; provider?: string }): Record<string, string> | undefined {
+  if (via.provider !== undefined) return { provider: via.provider };
+  return via.path === SIGN_UP_PATH ? { method: "password" } : undefined;
+}
+
+/** A new account; the data names the sign-up route's method, or the provider of a social sign-up. */
+export function signUpEvent(userId: string, via: { path?: string; provider?: string }) {
+  return userEvent("auth.sign_up", userId, signUpData(via));
+}
+
+export function passwordResetEvent(userId: string): AuthAuditEvent {
+  return userEvent("auth.password_reset", userId);
+}
+
+/** The member row is the target and the organization is the tenant. The actor is filled in by the request that caused it. */
+export function memberEvent(
+  action: "auth.member_added" | "auth.member_removed" | "auth.member_role_changed",
+  member: { id: string; organizationId: string },
+  data?: Record<string, string>,
+): AuthAuditEvent {
+  return {
+    action,
+    actorId: ANONYMOUS,
+    targetType: "member",
+    targetId: member.id,
+    tenantId: member.organizationId,
+    ...(data === undefined ? {} : { data }),
+  };
+}
+
+type Route = (outcome: AuthOutcome) => AuthAuditEvent | null;
+
+const succeeded = ({ status }: AuthOutcome) => status >= FIRST_OK && status < FIRST_NOT_OK;
+const refused = ({ status }: AuthOutcome) => status >= FIRST_NOT_OK && status < FIRST_SERVER_ERROR;
+
+/** A signed-in user's event; without a user id there is nothing to name. */
+const ofUser =
+  (action: AuthAction): Route =>
+  (outcome) =>
+    succeeded(outcome) && outcome.userId !== undefined ? userEvent(action, outcome.userId) : null;
+
+const passwordSignIn: Route = (outcome) => {
+  if (succeeded(outcome)) {
+    return outcome.userId === undefined
+      ? null
+      : userEvent("auth.sign_in", outcome.userId, { method: "password" });
+  }
+  const reason = reasonOf(outcome.code);
+  return refused(outcome) ? userEvent("auth.sign_in_failed", undefined, { reason }) : null;
+};
+
+const socialSignIn: Route = (outcome) =>
+  succeeded(outcome) && outcome.userId !== undefined && outcome.provider !== undefined
+    ? userEvent("auth.sign_in", outcome.userId, { provider: outcome.provider })
+    : null;
+
+/** Whoever asks is not signed in, so the actor stays unknown; the user is the target when the address belongs to one. */
+const passwordResetRequested: Route = (outcome) =>
+  succeeded(outcome)
+    ? { ...userEvent("auth.password_reset_requested", outcome.userId), actorId: ANONYMOUS }
+    : null;
+
+const ROUTES = new Map<string, Route>([
+  ["/sign-in/email", passwordSignIn],
+  ["/sign-in/social", socialSignIn],
+  ["/callback/:id", socialSignIn],
+  ["/sign-out", ofUser("auth.sign_out")],
+  ["/verify-email", ofUser("auth.email_verified")],
+  ["/request-password-reset", passwordResetRequested],
+]);
+
+/** Maps a finished Better Auth route (its path pattern, not the URL) to the event it writes, or null when it writes none. */
+export function auditEventOf(path: string, outcome: AuthOutcome): AuthAuditEvent | null {
+  return ROUTES.get(path)?.(outcome) ?? null;
+}
+
+/** Writes each event in its own transaction; a failed write is logged and never fails the auth request. */
+export function createAuthAudit(db: Kysely<DB>, logger: Logger): AuthAudit {
+  return {
+    record: async (event) => {
+      try {
+        await withTransaction(db, (trx) => writeAudit(trx, event));
+      } catch (err) {
+        logger.error({ err, action: event.action }, "auth audit write failed");
+      }
+    },
+  };
+}

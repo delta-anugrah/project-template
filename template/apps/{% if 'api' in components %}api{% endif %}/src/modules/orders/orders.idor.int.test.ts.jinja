@@ -1,19 +1,51 @@
 import { errorEnvelopeSchema, orderPageSchema, orderSchema } from "@{{ project_slug }}/contracts";
 import { newId } from "@{{ project_slug }}/core";
 import { afterAll, describe, expect, it } from "vitest";
+{%- if auth == 'better-auth' %}
+import { authTestKit, TEST_WEB_ORIGIN, verifiedCookie } from "../../testing/auth-test-kit.js";
+{%- endif %}
 import { buildTestApp } from "../../testing/test-app.js";
+
+{%- if auth == 'better-auth' %}
+
+const { app, db, sentMail, close } = await buildTestApp({
+  config: { API_CORS_ORIGINS: [TEST_WEB_ORIGIN] },
+});
+const kit = authTestKit("idor", db);
+
+afterAll(async () => {
+  await kit.deleteUsers();
+  await close();
+});
+{%- else %}
 
 const { app, close } = await buildTestApp();
 
 afterAll(close);
+{%- endif %}
 
 function as(tenant: string): Record<string, string> {
   return {
     "x-dev-user": "user-1",
     "x-dev-tenant": tenant,
-    "x-dev-permissions": "orders:create,orders:read",
+    "x-dev-permissions": "orders:create,orders:read,orders:delete",
   };
 }
+
+{%- if auth == 'better-auth' %}
+
+async function createWith(headers: Record<string, string>): Promise<string> {
+  const res = await app.inject({
+    method: "POST",
+    url: "/orders",
+    headers: { ...headers, "idempotency-key": newId() },
+    payload: { customerRef: "cust-42", amountMinor: 1999, currency: "EUR" },
+  });
+  return orderSchema.parse(res.json()).id;
+}
+
+const createIn = (tenant: string) => createWith(as(tenant));
+{%- else %}
 
 async function createIn(tenant: string): Promise<string> {
   const res = await app.inject({
@@ -24,6 +56,7 @@ async function createIn(tenant: string): Promise<string> {
   });
   return orderSchema.parse(res.json()).id;
 }
+{%- endif %}
 
 async function pageOf(tenant: string, query: Record<string, string>) {
   const res = await app.inject({ method: "GET", url: "/orders", headers: as(tenant), query });
@@ -41,6 +74,31 @@ describe("orders tenant isolation", () => {
     const own = await app.inject({ method: "GET", url: `/orders/${id}`, headers: as(owner) });
     expect(own.statusCode).toBe(200);
   });
+
+  it("another tenant's order is 404 on delete and stays untouched", async () => {
+    const [owner, other] = [`tenant-${newId()}`, `tenant-${newId()}`];
+    const id = await createIn(owner);
+    const res = await app.inject({ method: "DELETE", url: `/orders/${id}`, headers: as(other) });
+    expect(res.statusCode).toBe(404);
+    expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("NOT_FOUND");
+    const own = await app.inject({ method: "GET", url: `/orders/${id}`, headers: as(owner) });
+    expect(own.statusCode).toBe(200);
+    const page = await pageOf(owner, {});
+    expect(page.items.map((order) => order.id)).toEqual([id]);
+  });
+{%- if auth == 'better-auth' %}
+
+  it("another tenant's order is 404 through a real session", async () => {
+    const cookie = await verifiedCookie(app, sentMail, kit.emailOf("idor"));
+    const foreign = await createIn(`tenant-${newId()}`);
+    const own = await createWith({ cookie });
+    const res = await app.inject({ method: "GET", url: `/orders/${foreign}`, headers: { cookie } });
+    expect(res.statusCode).toBe(404);
+    expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("NOT_FOUND");
+    const mine = await app.inject({ method: "GET", url: `/orders/${own}`, headers: { cookie } });
+    expect(mine.statusCode).toBe(200);
+  });
+{%- endif %}
 
   it("other tenant's cursor yields only own rows", async () => {
     const [owner, other] = [`tenant-${newId()}`, `tenant-${newId()}`];

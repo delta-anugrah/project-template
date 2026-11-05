@@ -41,7 +41,7 @@
 {%- endif %}
 {%- if 'web' in components %}
 - `make web-dev`, `make web-build`: the web app in watch mode, and a production build (`make check` runs it).
-- `make e2e`: Playwright against a production build, desktop and mobile{% if 'api' in components %}, with the api on the local test DB (needs Docker){% endif %}; `make check` and `make ci` do not run it, so run it when a user flow changes. Install the browser once with `pnpm exec playwright install chromium`. Specs live in `e2e/` and import `test` from `e2e/fixtures.ts` (template-owned), whose page guard fails a test on a console error or a failed request and blocks other origins; focused or skipped tests (`only`, `skip`) and `waitForTimeout` fail lint.
+- `make e2e`: Playwright against a production build, desktop and mobile{% if 'api' in components %}, with the api on the local test DB (needs Docker){% endif %}{% if auth == 'better-auth' %}; `e2e/auth.spec.ts` runs on desktop only (the api rate-limits sign-ins per minute, so run `make e2e` again a minute later if it was just run) and reads the verify and reset mails from Mailpit{% endif %}; `make check` and `make ci` do not run it, so run it when a user flow changes. Install the browser once with `pnpm exec playwright install chromium`. Specs live in `e2e/` and import `test` from `e2e/fixtures.ts` (template-owned), whose page guard fails a test on a console error or a failed request and blocks other origins; focused or skipped tests (`only`, `skip`) and `waitForTimeout` fail lint.
 {%- endif %}
 - `make build`: build every app image as `{{ project_slug }}-<target>:local` from the `Dockerfile` (needs Docker); `APP_VERSION` and `GIT_SHA` label it{% if 'web' in components and 'api' in components %}; the web image reads `PUBLIC_API_URL` at runtime, so set it where the container runs, not at build time{% endif %}{% if 'api' in components or 'web' in components %}; behind a reverse proxy set `TRUST_PROXY` to the number of proxies, only when the app is reachable only through them{% endif %}.
 - `make up`, `make down`, `make smoke`: run the whole stack from the images in Docker (compose profile `full`), stop it, and smoke-test every built image (non-root, no package manager, healthy, right release).
@@ -62,6 +62,10 @@
 - GIT-1: Conventional Commits in English, no AI attribution anywhere.
 - GIT-2: branches are named `<type>/<kebab>`.
 - SEC-1: validate every external input with a schema at the edge.
+{%- if auth == 'better-auth' %}
+- SEC-2: permissions come from `apps/api/src/auth/roles.ts`, never from the client.
+{%- endif %}
+- Library APIs: when unsure how a library works, look it up with Context7 (`resolve-library-id`, then `query-docs`) for the version pinned in `package.json`; if Context7 has nothing, read the package's types in `node_modules`; never guess, and say what is still unverified.
 - Secrets: never show a raw secret in an answer, a commit, a PR or a doc; show the first 4 characters plus `****`.
 - Secrets: pipe any command you ask the user to run and paste back through `node scripts/mask-secrets.mjs` when its output can carry config, env, headers, logs, `docker inspect` or connection strings.
 - Secrets: before a step whose input or output holds credentials, warn the user, in the user's language, that it contains credentials and must not be copy-pasted raw into chat, PRs, issues or Discord.
@@ -74,7 +78,7 @@
 - `docker compose down -v` or any destructive `rm` (`rm -rf /`, `~`, `.`, `*`).
 - Read or edit env files (all except `.env.example`), `*.pem`, `*.key`, `~/.ssh`, `~/.aws`.
 - Hand-edit lockfiles, generated files or applied migrations.
-- Add an MCP server config or turn on all project MCP servers.
+- Add an MCP server beyond Context7 in `.mcp.json`, or turn on all project MCP servers.
 
 ## 6. Traps
 

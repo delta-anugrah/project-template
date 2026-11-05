@@ -1,0 +1,319 @@
+import { createDatabase, createLogger, newId } from "@{{ project_slug }}/core";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  authTestKit,
+  cookieHeader,
+  freshAddress,
+  linkPath,
+  mailTo,
+  TEST_PASSWORD as PASSWORD,
+  TEST_WEB_ORIGIN as WEB_ORIGIN,
+  verifiedCookie,
+} from "../testing/auth-test-kit.js";
+import { buildTestApp } from "../testing/test-app.js";
+import { createAuthAudit } from "./audit-events.js";
+
+const NEW_PASSWORD = "another-long-passphrase";
+
+const { app, db, sentMail, close } = await buildTestApp({
+  config: { API_CORS_ORIGINS: [WEB_ORIGIN], TRUST_PROXY: 0 },
+});
+const kit = authTestKit("audit", db);
+const { emailOf, rows } = kit;
+
+afterAll(async () => {
+  await kit.deleteUsers();
+  await close();
+});
+
+type Sent = { statusCode: number; requestId: string; body: () => unknown; cookie: string };
+
+/** One request with its own request id, so the audit rows it wrote can be found by that id. */
+async function send(
+  method: "GET" | "POST",
+  url: string,
+  options: { payload?: object; cookie?: string } = {},
+): Promise<Sent> {
+  const requestId = newId();
+  const headers: Record<string, string> = { "x-request-id": requestId, origin: WEB_ORIGIN };
+  if (options.cookie !== undefined) headers["cookie"] = options.cookie;
+  const res = await app.inject({
+    method,
+    url,
+    headers,
+    remoteAddress: freshAddress(),
+    ...(options.payload === undefined ? {} : { payload: options.payload }),
+  });
+  return {
+    statusCode: res.statusCode,
+    requestId,
+    body: () => res.json(),
+    cookie: cookieHeader(res.headers["set-cookie"]),
+  };
+}
+
+async function auditRows(requestId: string) {
+  return db
+    .selectFrom("audit_log")
+    .select(["action", "actor_id", "tenant_id", "target_type", "target_id", "data"])
+    .where("request_id", "=", requestId)
+    .orderBy("created_at")
+    .execute();
+}
+
+const signUp = (email: string, password = PASSWORD) =>
+  send("POST", "/auth/sign-up/email", {
+    payload: { name: "Audit User", email, password, callbackURL: `${WEB_ORIGIN}/` },
+  });
+
+const signIn = (email: string, password: string) =>
+  send("POST", "/auth/sign-in/email", { payload: { email, password } });
+
+async function userIdOf(email: string): Promise<string> {
+  const user = await rows
+    .selectFrom("user")
+    .select("id")
+    .where("email", "=", email)
+    .executeTakeFirstOrThrow();
+  return user.id;
+}
+
+async function orgOf(userId: string): Promise<string> {
+  const member = await rows
+    .selectFrom("member")
+    .select("organizationId")
+    .where("userId", "=", userId)
+    .executeTakeFirstOrThrow();
+  return member.organizationId;
+}
+
+describe("sign-in audit", () => {
+  it("sign-up, verify, sign-in, wrong password, sign-out and reset each write one row", async () => {
+    const email = emailOf("flow");
+    const up = await signUp(email);
+    expect(up.statusCode).toBe(200);
+    const userId = await userIdOf(email);
+    expect(await auditRows(up.requestId)).toEqual([
+      {
+        action: "auth.sign_up",
+        actor_id: userId,
+        tenant_id: null,
+        target_type: "user",
+        target_id: userId,
+        data: { method: "password" },
+      },
+    ]);
+
+    const link = linkPath(await mailTo(sentMail, email, "Verify your email"));
+    const verified = await send("GET", link);
+    expect(verified.statusCode).toBe(302);
+    expect(await auditRows(verified.requestId)).toMatchObject([
+      { action: "auth.email_verified", actor_id: userId, target_id: userId, data: null },
+    ]);
+
+    const wrong = await signIn(email, "not-the-right-passphrase");
+    expect(wrong.statusCode).toBe(401);
+    expect(await auditRows(wrong.requestId)).toEqual([
+      {
+        action: "auth.sign_in_failed",
+        actor_id: "anonymous",
+        tenant_id: null,
+        target_type: "user",
+        target_id: "anonymous",
+        data: { reason: "INVALID_EMAIL_OR_PASSWORD" },
+      },
+    ]);
+
+    const signedIn = await signIn(email, PASSWORD);
+    expect(signedIn.statusCode).toBe(200);
+    expect(await auditRows(signedIn.requestId)).toMatchObject([
+      { action: "auth.sign_in", actor_id: userId, target_id: userId, data: { method: "password" } },
+    ]);
+
+    const out = await send("POST", "/auth/sign-out", { payload: {}, cookie: signedIn.cookie });
+    expect(out.statusCode).toBe(200);
+    expect(await auditRows(out.requestId)).toMatchObject([
+      { action: "auth.sign_out", actor_id: userId, target_id: userId },
+    ]);
+
+    const asked = await send("POST", "/auth/request-password-reset", {
+      payload: { email, redirectTo: `${WEB_ORIGIN}/reset-password` },
+    });
+    expect(asked.statusCode).toBe(200);
+    expect(await auditRows(asked.requestId)).toMatchObject([
+      { action: "auth.password_reset_requested", actor_id: "anonymous", target_id: userId },
+    ]);
+
+    const mail = await mailTo(sentMail, email, "Reset your password");
+    const token = /\/reset-password\/([^/?]+)/.exec(linkPath(mail))?.[1] ?? "";
+    const reset = await send("POST", "/auth/reset-password", {
+      payload: { newPassword: NEW_PASSWORD, token },
+    });
+    expect(reset.statusCode).toBe(200);
+    expect(await auditRows(reset.requestId)).toMatchObject([
+      { action: "auth.password_reset", actor_id: userId, target_id: userId },
+    ]);
+  });
+
+  it("requests that change nothing write nothing", async () => {
+    const email = emailOf("quiet");
+    const cookie = await verifiedCookie(app, sentMail, email);
+    const session = await send("GET", "/auth/get-session", { cookie });
+    expect(session.statusCode).toBe(200);
+    expect(await auditRows(session.requestId)).toEqual([]);
+
+    const taken = await signUp(email);
+    expect(taken.statusCode).toBe(200);
+    expect(await auditRows(taken.requestId)).toEqual([]);
+
+    const unknown = await send("POST", "/auth/request-password-reset", {
+      payload: { email: emailOf("nobody"), redirectTo: `${WEB_ORIGIN}/reset-password` },
+    });
+    expect(await auditRows(unknown.requestId)).toMatchObject([
+      { action: "auth.password_reset_requested", actor_id: "anonymous", target_id: "anonymous" },
+    ]);
+
+    const badLink = await send("GET", "/auth/verify-email?token=not-a-token");
+    expect(await auditRows(badLink.requestId)).toEqual([]);
+  });
+
+  it("audit rows never hold an email, a password or a token", async () => {
+    const email = emailOf("secrets");
+    const up = await signUp(email);
+    const wrong = await signIn(email, "not-the-right-passphrase");
+    const found = [...(await auditRows(up.requestId)), ...(await auditRows(wrong.requestId))];
+    expect(found).toHaveLength(2);
+    const text = JSON.stringify(found);
+    for (const secret of [email, PASSWORD, "not-the-right-passphrase", "@"]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(text).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b/);
+  });
+});
+
+describe("member audit", () => {
+  async function invite(ownerCookie: string, guest: string) {
+    const sent = await send("POST", "/auth/organization/invite-member", {
+      cookie: ownerCookie,
+      payload: { email: guest, role: "member" },
+    });
+    expect(sent.statusCode).toBe(200);
+    const mail = await mailTo(sentMail, guest, "You are invited to Personal");
+    const invitationId = /accept invitation (\S+)\./.exec(mail.text)?.[1];
+    if (invitationId === undefined) throw new Error("the invitation mail holds no id");
+    return invitationId;
+  }
+
+  it("a role change writes previous and new role with the tenant", async () => {
+    const ownerEmail = emailOf("owner");
+    const guestEmail = emailOf("guest");
+    const ownerCookie = await verifiedCookie(app, sentMail, ownerEmail);
+    const guestCookie = await verifiedCookie(app, sentMail, guestEmail);
+    const ownerId = await userIdOf(ownerEmail);
+    const guestId = await userIdOf(guestEmail);
+    const organizationId = await orgOf(ownerId);
+
+    const invitationId = await invite(ownerCookie, guestEmail);
+    const accepted = await send("POST", "/auth/organization/accept-invitation", {
+      cookie: guestCookie,
+      payload: { invitationId },
+    });
+    expect(accepted.statusCode).toBe(200);
+    const memberId = (accepted.body() as { member: { id: string } }).member.id;
+    expect(await auditRows(accepted.requestId)).toEqual([
+      {
+        action: "auth.member_added",
+        actor_id: guestId,
+        tenant_id: organizationId,
+        target_type: "member",
+        target_id: memberId,
+        data: null,
+      },
+    ]);
+
+    const changed = await send("POST", "/auth/organization/update-member-role", {
+      cookie: ownerCookie,
+      payload: { memberId, role: "admin", organizationId },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(await auditRows(changed.requestId)).toEqual([
+      {
+        action: "auth.member_role_changed",
+        actor_id: ownerId,
+        tenant_id: organizationId,
+        target_type: "member",
+        target_id: memberId,
+        data: { previousRole: "member", role: "admin" },
+      },
+    ]);
+
+    const removed = await send("POST", "/auth/organization/remove-member", {
+      cookie: ownerCookie,
+      payload: { memberIdOrEmail: memberId, organizationId },
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(await auditRows(removed.requestId)).toEqual([
+      {
+        action: "auth.member_removed",
+        actor_id: ownerId,
+        tenant_id: organizationId,
+        target_type: "member",
+        target_id: memberId,
+        data: null,
+      },
+    ]);
+  });
+
+  it("creating an organization adds its owner as a member", async () => {
+    const email = emailOf("founder");
+    const cookie = await verifiedCookie(app, sentMail, email);
+    const userId = await userIdOf(email);
+    const slug = `audit-${newId()}`;
+    const created = await send("POST", "/auth/organization/create", {
+      cookie,
+      payload: { name: "Founded", slug },
+    });
+    expect(created.statusCode).toBe(200);
+    const organization = (created.body() as { id: string }).id;
+    expect(await auditRows(created.requestId)).toMatchObject([
+      { action: "auth.member_added", actor_id: userId, tenant_id: organization },
+    ]);
+  });
+});
+
+describe("a failing audit", () => {
+  it("a failed audit write logs level error and never fails the auth request", async () => {
+    const lines: string[] = [];
+    const logger = createLogger({
+      config: { project: "audit", APP_ENV: "test", release: "0.0.0+test", LOG_LEVEL: "debug" },
+      source: "api",
+      destination: { write: (line) => lines.push(line) },
+    });
+    const dead = createDatabase("postgres://app:app@127.0.0.1:1/sentinel", {
+      onPoolError: () => undefined,
+    });
+    const broken = await buildTestApp({
+      config: { API_CORS_ORIGINS: [WEB_ORIGIN], TRUST_PROXY: 0 },
+      audit: createAuthAudit(dead, logger),
+    });
+    try {
+      const email = emailOf("unaudited");
+      const res = await broken.app.inject({
+        method: "POST",
+        url: "/auth/sign-up/email",
+        payload: { name: "Unaudited", email, password: PASSWORD },
+        remoteAddress: freshAddress(),
+      });
+      expect(res.statusCode).toBe(200);
+      const failures = lines
+        .map((line) => JSON.parse(line) as { level: string; msg: string })
+        .filter((entry) => entry.msg === "auth audit write failed");
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatchObject({ level: "error" });
+      for (const line of lines) expect(line).not.toContain(email);
+    } finally {
+      await broken.close();
+      await dead.destroy();
+    }
+  });
+});

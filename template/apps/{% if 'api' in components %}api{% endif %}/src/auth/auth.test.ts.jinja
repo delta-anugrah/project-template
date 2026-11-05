@@ -18,7 +18,7 @@ import { registerSecurity } from "../plugins/security.js";
 import { ROUTE_ALLOWLIST } from "../route-allowlist.js";
 import { permit, sessionOf } from "./permit.js";
 import { registerRoutePolicies, type RoutePolicy } from "./policy.js";
-import { devSessionResolver, type Session, type SessionResolver } from "./session.js";
+import { devSessionResolver, firstOf, type Session, type SessionResolver } from "./session.js";
 
 const logger: Logger = createLogger({
   config: { project: "test", APP_ENV: "test", release: "0.0.0+test", LOG_LEVEL: "error" },
@@ -237,5 +237,33 @@ describe("devSessionResolver", () => {
     await expect(resolve({ "x-dev-user": "u1" })).resolves.toBeNull();
     await expect(resolve({ "x-dev-user": " ", "x-dev-tenant": "t1" })).resolves.toBeNull();
     await expect(resolve({ "x-dev-user": "u1", "x-dev-tenant": "" })).resolves.toBeNull();
+  });
+});
+
+describe("firstOf", () => {
+  const request = { headers: {} } as unknown as FastifyRequest;
+  const fixed = (session: Session | null, calls: string[], name: string): SessionResolver => ({
+    resolve: () => {
+      calls.push(name);
+      return Promise.resolve(session);
+    },
+  });
+  const session = (userId: string): Session => ({ userId, tenantId: "t1", permissions: [] });
+
+  it("returns the first session found and asks no further", async () => {
+    const calls: string[] = [];
+    const both = firstOf(
+      fixed(null, calls, "a"),
+      fixed(session("b"), calls, "b"),
+      fixed(session("c"), calls, "c"),
+    );
+    await expect(both.resolve(request)).resolves.toEqual(session("b"));
+    expect(calls).toEqual(["a", "b"]);
+  });
+
+  it("is anonymous when no resolver finds a session", async () => {
+    const calls: string[] = [];
+    await expect(firstOf(fixed(null, calls, "a")).resolve(request)).resolves.toBeNull();
+    await expect(firstOf().resolve(request)).resolves.toBeNull();
   });
 });

@@ -1,0 +1,45 @@
+import { expect, type APIRequestContext } from "@playwright/test";
+
+// eslint-disable-next-line no-restricted-properties -- the specs read Mailpit like compose publishes it, on MAIL_UI_PORT; the app's own config never reads it
+const { MAIL_UI_PORT = "8025" } = process.env;
+const MAILPIT_URL = `http://127.0.0.1:${MAIL_UI_PORT}`;
+const MAIL_TIMEOUT_MS = 15_000;
+const FIRST_LINK = /https?:\/\/\S+/;
+
+interface MailpitSearch {
+  messages: { ID: string }[];
+}
+
+/** The first link in the newest mail with this subject sent to `address`; the test process asks Mailpit, not the browser. */
+async function findLink(
+  request: APIRequestContext,
+  address: string,
+  subject: string,
+): Promise<string> {
+  const query = `to:${address} subject:"${subject}"`;
+  const search = await request.get(`${MAILPIT_URL}/api/v1/search`, { params: { query } });
+  const [newest] = ((await search.json()) as MailpitSearch).messages;
+  if (newest === undefined) return "";
+  const message = await request.get(`${MAILPIT_URL}/api/v1/message/${newest.ID}`);
+  const { Text: text } = (await message.json()) as { Text: string };
+  return FIRST_LINK.exec(text)?.[0] ?? "";
+}
+
+/** Waits for the mail to arrive, then returns its link. */
+export async function latestLink(
+  request: APIRequestContext,
+  address: string,
+  subject: string,
+): Promise<string> {
+  let link = "";
+  await expect
+    .poll(
+      async () => {
+        link = await findLink(request, address, subject);
+        return link;
+      },
+      { message: `no "${subject}" mail for the address in Mailpit`, timeout: MAIL_TIMEOUT_MS },
+    )
+    .not.toBe("");
+  return link;
+}

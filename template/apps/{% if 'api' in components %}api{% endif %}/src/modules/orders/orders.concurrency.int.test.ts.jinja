@@ -1,4 +1,4 @@
-import { errorEnvelopeSchema, orderSchema } from "@{{ project_slug }}/contracts";
+import { errorEnvelopeSchema, orderPageSchema, orderSchema } from "@{{ project_slug }}/contracts";
 import { newId } from "@{{ project_slug }}/core";
 import { sql } from "kysely";
 import { afterAll, describe, expect, it } from "vitest";
@@ -25,6 +25,28 @@ function create(tenant: string, key: string, payload: object = body) {
   });
 }
 
+function asDeleter(tenant: string): Record<string, string> {
+  return {
+    "x-dev-user": "user-1",
+    "x-dev-tenant": tenant,
+    "x-dev-permissions": "orders:read,orders:delete",
+  };
+}
+
+function remove(tenant: string, id: string) {
+  return app.inject({ method: "DELETE", url: `/orders/${id}`, headers: asDeleter(tenant) });
+}
+
+/** What a reader sees right after a delete answered: the order by id and in the list. */
+async function readersSee(tenant: string, id: string) {
+  const headers = asDeleter(tenant);
+  const byId = await app.inject({ method: "GET", url: `/orders/${id}`, headers });
+  const page = orderPageSchema.parse(
+    (await app.inject({ method: "GET", url: "/orders", headers })).json(),
+  );
+  return { byId: byId.statusCode, listed: page.items.some((order) => order.id === id) };
+}
+
 async function rowsOf(tenant: string) {
   const orders = await db
     .selectFrom("orders")
@@ -39,7 +61,7 @@ async function rowsOf(tenant: string) {
   return { orders: orders.length, outbox: outbox.length };
 }
 
-describe("orders idempotency", () => {
+describe("orders concurrency", () => {
   it("parallel same key creates one order", async () => {
     const tenant = `tenant-${newId()}`;
     const key = newId();
@@ -70,6 +92,45 @@ describe("orders idempotency", () => {
     expect(other.statusCode).toBe(422);
     expect(errorEnvelopeSchema.parse(other.json()).error.code).toBe("IDEMPOTENCY_MISMATCH");
     expect(await rowsOf(tenant)).toEqual({ orders: 1, outbox: 1 });
+  });
+
+  it("concurrent deletes change one row once", async () => {
+    const tenant = `tenant-${newId()}`;
+    const { id } = orderSchema.parse((await create(tenant, newId())).json());
+    const results = await Promise.all(
+      Array.from({ length: PARALLEL }, async () => {
+        const res = await remove(tenant, id);
+        // Every answer has come back, so a 204 must already be visible to readers.
+        return { res, seen: res.statusCode === 204 ? await readersSee(tenant, id) : null };
+      }),
+    );
+    const done = results.filter(({ res }) => res.statusCode === 204);
+    const missing = results.filter(({ res }) => res.statusCode === 404);
+    expect(done).toHaveLength(1);
+    expect(missing).toHaveLength(PARALLEL - 1);
+    for (const { res } of missing) {
+      expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("NOT_FOUND");
+    }
+    expect(done[0]?.seen).toEqual({ byId: 404, listed: false });
+    const audit = await db
+      .selectFrom("audit_log")
+      .select("id")
+      .where("target_id", "=", id)
+      .where("action", "=", "order.deleted")
+      .execute();
+    const outbox = await db
+      .selectFrom("outbox")
+      .select("id")
+      .where("type", "=", "order.deleted")
+      .where(sql<string>`payload->>${"orderId"}`, "=", id)
+      .execute();
+    expect([audit.length, outbox.length]).toEqual([1, 1]);
+    const row = await db
+      .selectFrom("orders")
+      .select("deleted_by")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    expect(row.deleted_by).toBe("user-1");
   });
 
   it("two tenants can use the same key", async () => {

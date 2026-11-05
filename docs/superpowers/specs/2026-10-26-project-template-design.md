@@ -40,7 +40,7 @@ Non-goals for v1:
 - Migrating existing repos onto the template.
 - Presets other than Node/TS. Python/FastAPI, Go and Frappe come later.
 - Managed runtimes (App Platform, Cloud Run, ECS, Kubernetes).
-- A full login product. v1 ships the authorization framework and a pluggable session (6.6) **(call)**.
+- SSO, passkeys and 2FA (later, as Better Auth plugins). Email and password and Google login ship with the `auth` answer `better-auth` (6.6) **(user, 2026-11-04)**.
 - Multi-region or high availability beyond two app containers plus a managed database.
 
 Anti-goals (a failure even if everything technically works):
@@ -83,9 +83,10 @@ Other constraints:
 - **Engine:** Copier 9 or later **(call)**. The repo root holds the template's own README, docs, CI and tests. Generated content lives under `template/` (`_subdirectory`).
 - **Versioning:** the template gets semver tags plus a CHANGELOG. Each generated repo records its template version in `.copier-answers.yml`. `make template-update` runs `copier update` and the result goes through a normal PR.
 - **Who owns which files (call):**
-  - Template-owned: `.github/workflows/`, `.github/actions/`, `scripts/`, the generic hooks/agents/skills/rules in `.claude/`, `packages/tooling`, `packages/core`, and the `Makefile`. Project targets go in `project.mk`, which the Makefile includes. Each template-owned file starts with the header line `managed by project-template: change it upstream`.
+  - Template-owned: `.github/workflows/`, `.github/actions/`, `scripts/`, the generic hooks/agents/skills/rules in `.claude/`, `.mcp.json`, `packages/tooling`, `packages/core`, and the `Makefile`. Project targets go in `project.mk`, which the Makefile includes. Each template-owned file starts with the header line `managed by project-template: change it upstream`.
   - Project-owned: `apps/*`, `packages/contracts`, `db/migrations/`, `deploy/` (app compose file and deploy config), `project.mk`, project rules, and the contents of the docs.
   - Template-owned exceptions inside `apps/*` and the e2e folder are listed in `.template-owned` and carry the header: plan 3's api platform files (`apps/api/src/plugins/**` and the others listed there) and plan 4's `apps/worker/src/runtime/**`, `apps/web/src/platform/**`, `apps/web/scripts/**` and `e2e/fixtures.ts`.
+  - With `auth: better-auth` (auth plan, decision 19, **(call, auth plan)**), template-owned too, each with the header and a line in `.template-owned`: `apps/api/src/auth/better-auth.ts`, `auth.routes.ts`, `better-auth-session.ts`, `audit-events.ts`, `audit-hooks.ts`, `auth-mail.ts`, `auth-cli.ts`, `apps/api/src/testing/auth-test-kit.ts` (under `apps/api/src/testing/**`), `packages/core/src/mail/**` (under `packages/core/**`) and `apps/web/src/platform/auth/**` (under `apps/web/src/platform/**`). Project-owned: `apps/api/src/auth/roles.ts` (what each role may do), the web pages in `apps/web/src/app/(auth)/` and the migrations.
   - Shared: `CLAUDE.md`.
   - `copier update` applies the template's diff as a 3-way merge. Local edits survive, and conflicts show up in the update PR. `file_guard` asks before Claude edits a template-owned file or `.template-owned` itself. Project extensions live in project-owned code (for example `apps/api/src/shared/`), never in template-owned `packages/core` files. The owner approved (2026-10-31) two project-owned extension files inside `packages/core`, because core reads them: `src/config/project-schema.ts` (env keys) and `src/errors/project-codes.ts` (error codes and safe messages). Core wins any name clash, and a core test fails on one.
 - **Access from other orgs (call):** the template stays private. A project records the URL it was copied from: the org repo, or the `marcoabelz` mirror for personal and other-org projects. `make template-update` uses the developer's own git credentials. `template-update.yml` uses an optional read token and skips with a notice when the token is missing.
@@ -96,13 +97,14 @@ Copier questions. `new-project` first asks the setup mode **(user)**: **quick** 
 1. `project_name`, `project_slug`, `description`.
 2. `components` ("What are you building?"): any of `web`, `api`, `worker` (at least one; default `web` and `api`). `contracts` is included whenever `api` is.
 3. `database`: `postgres` or `none`; default `postgres` when `api` or `worker` is chosen, else `none`. `worker` requires `postgres`.
-4. `github_owner`, `github_repo`, `visibility` (private or public). `new-project` defaults the owner to the gh login and the repo to the folder name, and checks both before Copier runs.
-5. `github_plan`: `free`, `pro`, `team` or `enterprise`. **This is asked first (user).** The default comes from auto-detection: `gh api orgs/<owner> --jq .plan.name` for an org, or `gh api user --jq .plan.name` for a personal account. The owner must confirm the value. A public repo on Free is treated like paid.
-6. `maintainers`: GitHub handles, used for CODEOWNERS and ruleset bypass lists; default the owner (quick mode: the gh login). `required_approvals` defaults to 0 on Free and 1 on paid plans.
-7. `domains`: staging and production. Empty by default, meaning "decide later" **(user)**.
-8. `deploy_target`: `later` (default, "not decided yet"), `do-droplet`, `aws-ec2` or `gcp-gce`. While it is `later` or a domain is empty, `make doctor` prints an INFO line that points to `make configure`. All three use the same adapter; only the docs differ (firewall, database product names).
-9. `notifications`: a Discord webhook, yes or no.
-10. `default_locale`: `id` or `en`, asked only when `web` is chosen.
+4. `auth` (asked right after `database`): `better-auth` (email and password, Google, users in your Postgres) or `none`; default `better-auth` when `api` is chosen, else `none`; `better-auth` needs `api` and `postgres`. Quick mode takes the default **(call, auth plan)**. With `none` the render is today's, with one accepted deviation: `firstOf` (the helper that tries dev sessions, then cookies) is rendered for `none` too, so `session.ts`, `auth.test.ts` and `docs/api.md` are not byte-for-byte what they were.
+5. `github_owner`, `github_repo`, `visibility` (private or public). `new-project` defaults the owner to the gh login and the repo to the folder name, and checks both before Copier runs.
+6. `github_plan`: `free`, `pro`, `team` or `enterprise`. **This is asked first (user).** The default comes from auto-detection: `gh api orgs/<owner> --jq .plan.name` for an org, or `gh api user --jq .plan.name` for a personal account. The owner must confirm the value. A public repo on Free is treated like paid.
+7. `maintainers`: GitHub handles, used for CODEOWNERS and ruleset bypass lists; default the owner (quick mode: the gh login). `required_approvals` defaults to 0 on Free and 1 on paid plans.
+8. `domains`: staging and production. Empty by default, meaning "decide later" **(user)**.
+9. `deploy_target`: `later` (default, "not decided yet"), `do-droplet`, `aws-ec2` or `gcp-gce`. While it is `later` or a domain is empty, `make doctor` prints an INFO line that points to `make configure`. All three use the same adapter; only the docs differ (firewall, database product names).
+10. `notifications`: a Discord webhook, yes or no.
+11. `default_locale`: `id` or `en`, asked only when `web` is chosen.
 
 The first Claude session in a generated repo runs the `kickoff` skill. It re-confirms the GitHub plan, runs `make doctor`, and fills `docs/TODO.md` with the setup steps that are left.
 
@@ -116,7 +118,7 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 ├─ Makefile                  # the single entry point for local work and CI
 ├─ make/                     # one make file per component, plus docker.mk and supply-chain.mk
 ├─ Dockerfile                # one multi-target file: api, web, worker, migrator (plan 5 decision 1)
-├─ compose.yml               # local: postgres, mailpit, full-stack profile
+├─ compose.yml               # local: postgres, mailpit (with auth better-auth), full-stack profile
 ├─ .env.example              # every env var; CI checks it against the schema
 ├─ .nvmrc .editorconfig .gitattributes .gitignore .dockerignore
 ├─ package.json pnpm-workspace.yaml pnpm-lock.yaml
@@ -141,10 +143,13 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 │                            # mask-secrets (+ secret-patterns.json, shared with the secret_notice hook),
 │                            # approvals-check, deploy-staging, deploy-production, github-setup
 ├─ .claude/                  # settings.json, hooks/, agents/, skills/, rules/, README.md
+├─ .mcp.json                 # Context7 MCP server only (template-owned)
 ├─ .github/                  # workflows/, actions/notify, CODEOWNERS, pull_request_template.md
 ├─ renovate.json .grype.yaml osv-scanner.toml .gitleaks.toml
 └─ SECURITY.md CONTRIBUTING.md
 ```
+
+With `auth: better-auth`, compose adds Mailpit (SMTP on 1025, inbox on 8025, both bound to 127.0.0.1, image pinned by digest), and `make db-up` starts it with Postgres **(call, auth plan)**.
 
 ## 6. Stack preset: Node/TS monorepo
 
@@ -199,6 +204,8 @@ The worker runs the outbox relay. Every job:
 - **money:** integer minor units.
 - **clock:** UTC and injectable, so tests can control time.
 - **db:** Kysely, plus a transaction helper and row-lock helpers.
+  - **Soft delete (DATA-9)** **(call, auth plan)**: a table opts in with `deleted_at timestamptz NULL` and `deleted_by text NULL`. `notDeleted(query)` keeps only live rows and `softDeleteValues(clock, actorId)` builds the two values from the injected clock and the actor, never from the request. A unique constraint on such a table is a partial index `WHERE deleted_at IS NULL`, so a deleted row never blocks a new one.
+- **mail** (with `auth: better-auth`) **(call, auth plan)**: a `Mailer` port over nodemailer SMTP (`SMTP_URL`, `MAIL_FROM`) with 10 s connection, greeting and socket timeouts (PROD-3). A failed send throws `MAIL_FAILED` and logs no address.
 - **idempotency:** a middleware plus a table holding the key, the request hash, the stored response and an expiry (24h).
   - Same key with a different body → 422.
   - Same key while the first request is still running → 409.
@@ -209,19 +216,39 @@ The worker runs the outbox relay. Every job:
 
 - **Engine:** Postgres, with Kysely **(call)** and plain SQL migrations through dbmate **(call)**. This is the jual-motor pattern.
 - **Roles:** two separate DB roles. `migrator` runs DDL, and `app` gets DML only (jual-motor ADR 0003). With the worker, the migrator also installs the pg-boss schema, and `app` gets row access to it only (plan 4 decision 3).
+- **Soft delete grants (DATA-9)** **(call, auth plan)**: the `app` role holds no `DELETE` on a table with `deleted_at`, and `UPDATE` only on the columns it needs (for orders, `GRANT UPDATE (deleted_at, deleted_by)`). Purging old deleted rows is a later retention job under the migrator role.
+- **Schema `auth`** (with `auth: better-auth`) **(call, auth plan)**: Better Auth's tables live in the Postgres schema `auth` under its default table and column names, so `auth generate` output and upgrades stay mechanical and never mix with the snake_case app tables. The base migration's default privileges cover `public` only, so the auth migration grants `app` DML on schema `auth`. `schema.gen.ts` stays `public` only. Ids are UUIDv7 strings in `text` columns (Better Auth's column type).
 - **Migration rules:** migrations follow expand/contract, and an applied migration is never edited. A file guard and a CI check enforce this.
 - **When they run:** the migrator image runs before the new app version starts.
 
-### 6.6 auth (v1 scope)
+### 6.6 auth
 
-v1 ships the authorization framework only **(call)**:
+The authorization framework ships with every api **(call)**:
 
 - **Route policies:** every route declares a policy: `public` (must also have a rate limit) or `auth` (with a permission).
 - **Permissions and tenancy:** a `permit()` helper and a tenant-scope type (tanam-backend pattern). Asking for another tenant's row returns 404.
 - **Session:** a pluggable session resolver, with a dev/test implementation.
 - **Coverage test:** it fails on any route without a declared policy.
 
-Real login (password, SSO, OAuth) is chosen per project. The docs list the recommended options.
+#### Login (Better Auth)
+
+With the `auth` answer `better-auth` (default when `api` is chosen) the template also ships login, self-hosted in the project's Postgres **(user, 2026-11-04: scope; the choices below are call, auth plan, decisions 3 to 18 of `docs/superpowers/plans/2026-11-04-plan-auth.md`)**. SSO, passkeys and 2FA come later as Better Auth plugins **(user)**.
+
+- **Tenant:** a Better Auth organization. Signing up creates a personal organization named `Personal` with the user as `owner`; a new session starts in the user's oldest membership. The heal that creates a missing personal organization at sign-in is create-only: it never joins an existing organization, so a removed member is not re-added and a squatted slug gives nothing.
+- **Permissions:** the project-owned `apps/api/src/auth/roles.ts` maps `owner`, `admin` and `member` to permissions. A member row may hold several roles (`"admin,member"`): the union counts, and an unknown role adds nothing. Better Auth's own organization endpoints keep its default access control.
+- **Resolver:** `betterAuthSessionResolver` reads the session (no cookie cache, so a revoked session ends at once), then the member row of the active organization. No session, no active organization or no member row is anonymous (401), never a guessed tenant. With `AUTH_DEV_SESSIONS=true` (local and test only) `firstOf(devSessionResolver(), betterAuthSessionResolver(...))` lets the dev headers win. `firstOf` renders for `auth: none` too (accepted deviation from "the none render is today's").
+- **Mount:** `/auth/*` (GET and POST), policy `public` with 60 requests a minute per client, no session lookup, hidden from OpenAPI. The client address is Fastify's `request.ip`: the bridge overwrites `x-forwarded-for`, and Better Auth reads only that header. `AUTH_BASE_URL` must be an origin (no path, query or hash), because the bridge and Better Auth's base path both assume `/auth` at the root.
+- **Better Auth's database option** is `{ db, type: "postgres", schemaName: "auth", transaction: true }`, not the Kysely adapter form, which `auth generate` cannot read.
+- **Rate limits:** on in every `APP_ENV`, stored in the database (SCALE-1), 100 a minute overall and 5 for sign-in, sign-up and reset, 3 for a reset request and a new verify mail.
+- **Email and password:** a verified email is required, passwords are 12 to 128 characters, links last 1 hour, a reset revokes every session. Sign-up with a taken email and a reset for an unknown email answer like success.
+- **Origin and CSRF checks** are forced on (`advanced.disableOriginCheck: false`, `disableCSRFCheck: false`): Better Auth 1.7.15 turns them off under `NODE_ENV=test`, which the tests proved.
+- **Google** is on only when both keys are set (one without the other is a config error). Accounts are never linked implicitly, so a pre-registered password account cannot be attached to the real owner's Google login; linking is an explicit action later.
+- **Cookies:** Better Auth's defaults (`httpOnly`, `SameSite=Lax`), `Secure` in staging and prod, host-only unless `AUTH_COOKIE_DOMAIN`. Sessions last 7 days and renew after 1 day. `trustedOrigins` is `API_CORS_ORIGINS` and CORS sends credentials.
+- **Mail:** core's `Mailer`; auth mails are not awaited, a failure logs `MAIL_FAILED` and never fails the request. Compose adds Mailpit. Sending through the outbox and worker is later work.
+- **Errors (PROD-1 exception):** Better Auth's 4xx bodies (`{ code, message }`, read by `better-auth/react`) pass through; any 5xx or thrown error becomes the generic 500 envelope.
+- **Audit (DATA-8):** `audit_log.tenant_id` is nullable (auth events happen before any tenant). Events: `auth.sign_up`, `sign_in`, `sign_in_failed`, `sign_out`, `email_verified`, `password_reset_requested`, `password_reset`, `member_role_changed`, `member_removed`, `member_added`. `data` never holds an email, password, token or IP.
+- **Web** (with `web`, `api` and `better-auth`): pages `/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password` and `/account`. The client gets its base URL from the server, so the image stays promotable by retag. `AuthProvider` and the session refresh live in the `(auth)` route group, not the root layout: TSX is never `.jinja`, so the root layout cannot be conditional **(call, auth plan)**. The refresh therefore runs only on auth pages. Server-side page gating is later work.
+- **Release:** `v0.7.0`; plan 7 keeps `v0.9.0`.
 
 ### 6.7 example module
 
@@ -232,6 +259,7 @@ One small end-to-end module; the builder picks the domain. It must show all of t
 - an outbox event;
 - cursor pagination;
 - an audit log entry;
+- a soft delete (`DELETE /orders/:id`, permission `orders:delete`): one transaction marks the row, writes the audit entry and the outbox event, and the `app` role cannot hard-delete **(call, auth plan)**;
 - unit, integration and e2e tests;
 - Postman requests.
 
@@ -258,7 +286,7 @@ Rules marked ★ were required by the owner **(user)**. All the others are agree
 | SEC-7 | URLs supplied by users are fetched only through the SSRF-safe client **(call)** | lint ban on bare fetch in api |
 | SEC-8 | Rate limits on public routes; limits on body and upload size | route-coverage test |
 | SEC-9 | Staging and local environments never hold production data. Seeds and fixtures are synthetic **(call)** | review, runbook |
-| PROD-1 | ★ No raw error ever reaches a user. One error taxonomy and one mapper. Every error response is `{ error: { code, message, requestId } }`, where `code` is stable and `message` is safe, localizable text. A response never carries a stack, SQL, driver text, file path or internal ID. Unknown errors become a generic 500. Validation errors list only field names and codes. DB errors are mapped (unique violation → 409). One global error handler and not-found handler in the API; generic error pages in the web | mapper unit tests, error-leak integration test, e2e error-page check |
+| PROD-1 | ★ No raw error ever reaches a user. One error taxonomy and one mapper. Every error response is `{ error: { code, message, requestId } }`, where `code` is stable and `message` is safe, localizable text. A response never carries a stack, SQL, driver text, file path or internal ID. Unknown errors become a generic 500. Validation errors list only field names and codes. DB errors are mapped (unique violation → 409). One global error handler and not-found handler in the API; generic error pages in the web. Exception: Better Auth's own 4xx bodies (`{ code, message }`) pass through the `/auth` routes **(call, auth plan)** | mapper unit tests, error-leak integration test, e2e error-page check |
 | PROD-2 | ★ Logs make any error easy to find. They are structured JSON (pino) with fixed fields on every line: `time` (UTC), `level` (the label, such as `error`), `msg`, `project`, `env`, `release` (`<version>+<short sha>`), `source` (`api`, `worker` or `frontend`); inside a request also `requestId`, `method`, `route`, `status`, `durationMs`, `userId`/`tenantId` (internal IDs only). Error lines add `errorCode` and `err` (`type`, `message`, `stack`, `at` as the first frame outside `node_modules` and `node:` written `<path from repo root>:<line>`, and the `cause` chain). The names match the Grafana alert rule, which groups by `project`, `env` and `err.type` **(owner decision 2026-10-27: one name per field, no `service` or `version`)**. The request ID appears on every log line and response, and it travels with outbound calls, jobs and outbox events. PII and secrets are redacted. Levels: `error` for 5xx and unhandled errors, `warn` for degraded dependencies, `info` for one line per request; `debug` is off in prod. No `console` | `no-console` lint, logger unit tests (fields, redaction), request-ID propagation test |
 | PROD-3 | Every outbound call has a timeout. Only idempotent calls retry (with backoff and jitter). Flaky dependencies get a circuit breaker | lint ban on bare fetch/axios outside the core client |
 | PROD-4 | Liveness, readiness and version endpoints; graceful shutdown | smoke test |
@@ -270,7 +298,8 @@ Rules marked ★ were required by the owner **(user)**. All the others are agree
 | DATA-5 | Time is stored in UTC (`timestamptz`) and converted only for display. The clock is injected | lint ban on `new Date()` outside core and tests |
 | DATA-6 | Public IDs are UUIDv7. Sequential IDs are never exposed | type + review |
 | DATA-7 | Migrations are forward-only and follow expand/contract. An applied migration is never edited | file guard + CI |
-| DATA-8 | An audit log records sensitive actions: auth events, role changes, deletes, admin actions | example + review |
+| DATA-8 | An audit log records sensitive actions: auth events, role changes, deletes, admin actions | example + auth audit integration test (with Better Auth) + review |
+| DATA-9 | Business rows are soft-deleted; the app role holds no DELETE on a table with `deleted_at` **(call, auth plan)** | integration test over `information_schema`: fails for any `public` table with `deleted_at` where `app` has `DELETE` or a table-wide `UPDATE` |
 | SCALE-1 | App processes are stateless: no in-memory state shared across requests | review |
 | SCALE-2 | Heavy or slow work goes to the worker | review |
 | SCALE-3 | Every list endpoint uses cursor pagination with a maximum page size | route test |
@@ -506,7 +535,7 @@ pnpm (`pnpm-workspace.yaml`):
 
 CI checks:
 
-- **osv-scanner** on the lockfile: fails on high/critical findings that have a fix. It also enforces a license allowlist that blocks GPL/AGPL **(call)**.
+- **osv-scanner** on the lockfile: fails on high/critical findings that have a fix. It also enforces a license allowlist that blocks GPL/AGPL **(call)**. The allowlist gained `MIT-0` (the mailer's nodemailer uses it; MIT without the notice duty is no stricter than MIT) **(call, auth plan)**, instead of an `osv-scanner.toml` override that renames the license: `osv-scanner.toml` is created once and never updated, so an override would not reach projects that add Better Auth later.
 - **gitleaks:** a pinned binary checked by checksum, scanning the PR's commit range.
 - **actionlint, zizmor and renovate-config-validator.**
 - **`check-env-example`.**
@@ -542,16 +571,16 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   1. What this is
   2. How to answer **(user)**: in the user's language, direct and to the point; use an analogy when something is complex
   3. Commands (with `make check` as the gate)
-  4. Rules (at most 15, by ID). Always included: MAINT-7 (docs never stale), MAINT-8 (one-line comments), MAINT-9 (SOLID), MAINT-10 (DRY), GIT-1 (no AI attribution). Also the skill rule **(user)**: when a procedure is complex, has many steps, or comes up a second time, capture it right away as a skill in `.claude/skills/` (using `write-skill`) and name it in the final report. Generic skills useful to every project go in `docs/TODO.md` as "move to template". Also three "Secrets" lines **(user, 2026-11-03)**: never show a raw secret (first 4 characters plus `****`), pipe any output the user is asked to paste back through `scripts/mask-secrets.mjs`, and warn before a step that holds credentials. Like the Skills line, these are non-ID lines and do not count toward the 15-rule cap.
-  5. Never do (mirrors the guard)
+  4. Rules (at most 15, by ID). Always included: MAINT-7 (docs never stale), MAINT-8 (one-line comments), MAINT-9 (SOLID), MAINT-10 (DRY), GIT-1 (no AI attribution). Also the skill rule **(user)**: when a procedure is complex, has many steps, or comes up a second time, capture it right away as a skill in `.claude/skills/` (using `write-skill`) and name it in the final report. Generic skills useful to every project go in `docs/TODO.md` as "move to template". Also three "Secrets" lines **(user, 2026-11-03)**: never show a raw secret (first 4 characters plus `****`), pipe any output the user is asked to paste back through `scripts/mask-secrets.mjs`, and warn before a step that holds credentials. Also a "Library APIs" line **(owner, 2026-11-04)**: look a library up with Context7 for the pinned version, then in the package types, never guess. Like the Skills line, these are non-ID lines and do not count toward the 15-rule cap.
+  5. Never do (mirrors the guard; no MCP server beyond Context7)
   6. Traps (dated)
   7. When to read what
   8. Final report **(user)**: the four-part format in section 14
   9. Where TODO and PROGRESS live
 - **`AGENTS.md`:** a symlink to `CLAUDE.md`. **`.claude/README.md`** explains the layer to humans: it is a guard rail, not a security boundary.
 - **`.claude/settings.json`:** includes `$schema` and `attribution: {"commit": "", "pr": ""}`, plus `permissions.disableBypassPermissionsMode: "disable"` (under `permissions`, per the current Claude Code settings docs) **(call; remove it if the team needs bypass mode)**. Permissions:
-  - allow: read-only git and the exact check commands (`make check`, `make test`, …);
-  - ask: `git push` except `git push origin feat/<name>` and `fix/<name>` **(user, 2026-11-03)**, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the deploy-staging/deploy-production/rollback targets **(user, 2026-11-03)**, `make retag-images` and the scripts `deploy-staging`, `deploy-production`, `retag-images`, `move-branch` and `ghcr-cleanup` run directly **(call, plan 6)**, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `db/migrations/**` and `.claude/**` (not `package.json` **(user, 2026-11-03)**);
+  - allow: read-only git, the exact check commands (`make check`, `make test`, …) and the two read-only Context7 tools (`mcp__context7__resolve-library-id`, `mcp__context7__query-docs`), with `enabledMcpjsonServers: ["context7"]`;
+  - ask: `git push` except `git push origin feat/<name>` and `fix/<name>` **(user, 2026-11-03)**, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the deploy-staging/deploy-production/rollback targets **(user, 2026-11-03)**, `make retag-images` and the scripts `deploy-staging`, `deploy-production`, `retag-images`, `move-branch` and `ghcr-cleanup` run directly **(call, plan 6)**, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `db/migrations/**`, `.claude/**` and `.mcp.json` (not `package.json` **(user, 2026-11-03)**);
   - deny: reading or editing `**/.env`, `**/.env.*` (except `.env.example`), `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**` (reads of env files, `*.pem`, `*.key`, `~/.ssh` and `~/.aws` are enforced by `file_guard` on the `Read`, `Grep` and `Glob` tools, plus `Read(**/.env)` in settings, because a broad `.env.*` deny would beat the `.env.example` allow); every force-push form, including the `rtk` forms; `git reset --hard`; `git diff --output`/`--no-index`; `docker compose down -v`; destructive `rm`.
 - **Hooks:** each one is called through its interpreter with `"$CLAUDE_PROJECT_DIR"`, so a lost exec bit cannot disable it. Python hooks must run on 3.9.
   - `bash_guard.py`: built on the sawit `guard.py` core, plus per-repo rules and a BLOCK/ALLOW table test that runs in CI. It returns deny for hard blocks and ask for release and deploy. A push of exactly `origin feat/<name>` or `origin fix/<name>` (optionally with `-u`) passes without a question **(user, 2026-11-03)**; a push that starts like that but carries more (`feat/x main`, `feat/x:main`, `feat/x --tags`) or whose arguments hold `$(...)`, backticks or `${...}` is denied, so every command a settings allow rule can match is either allowed by the hook or denied; every other push asks. Commands that change where a push lands ask, in settings and in the hook: `git config` writes to `remote.*` or `url.*` keys (push refspec, `pushurl`, `insteadOf`, `pushInsteadOf`; any letter case in the hook), `git -c remote.*`/`url.*`, and `git remote add`, `rename` and `set-url`; reads such as `git config --get` and `git remote -v` do not **(call, plan 5 review)**. Claude Code evaluates settings `ask` rules even when a PreToolUse hook returns `allow`, so `settings.json` has no broad `git push *` ask rule: it allows those two prefixes and lists the asking forms, and the hook is the backstop. It denies reading or searching secret files in any letter case or through a wildcard, brace or backslash aimed at them, and asks when a reader's or searcher's file argument holds any other wildcard, brace, `$` or backslash. If the guard itself crashes, it blocks only when the raw command contains a risky word.
@@ -598,13 +627,13 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - AGENTS.md is a symlink;
   - hooks exist and are called through their interpreter;
   - `settings.local.json` is not tracked;
-  - `enableAllProjectMcpServers` is not set;
+  - `enableAllProjectMcpServers` is not set, `enabledMcpjsonServers` is only `["context7"]`, and `.mcp.json` holds exactly the Context7 server;
   - the guard table passes;
   - there is no AI attribution in commits or the PR body;
   - every agent and skill is referenced somewhere (a skill, a hook or CLAUDE.md).
 - **`.gitignore`:** `.claude/settings.local.json`, `CLAUDE.local.md`, `.claude/worktrees/`, `.remember/`, `.playwright-mcp/`.
-- **CODEOWNERS:** covers `.claude/`, `CLAUDE.md`, `.github/`, `deploy/`, `Dockerfile*`, `/.dockerignore` and `Makefile`.
-- **MCP:** no MCP servers by default **(call)**.
+- **CODEOWNERS:** covers `.claude/`, `CLAUDE.md`, `.mcp.json`, `.github/`, `deploy/`, `Dockerfile*`, `/.dockerignore` and `Makefile`.
+- **MCP:** one MCP server, Context7 (remote, no key, in `.mcp.json`), enabled by name through `enabledMcpjsonServers`, so Claude looks up library docs instead of guessing; no other server and never `enableAllProjectMcpServers` (owner, 2026-11-04; was "no MCP servers by default").
 
 ## 14. Docs and tracking
 

@@ -1,0 +1,80 @@
+// managed by project-template: change it upstream
+import { fromNodeHeaders } from "better-auth/node";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { Auth } from "./better-auth.js";
+import type { RoutePolicy } from "./policy.js";
+
+const AUTH_REQUESTS_PER_MINUTE = 60;
+const ONE_MINUTE_MS = 60_000;
+const FIRST_SERVER_ERROR = 500;
+const AUTH_POLICY: RoutePolicy = {
+  kind: "public",
+  rateLimit: { max: AUTH_REQUESTS_PER_MINUTE, timeWindowMs: ONE_MINUTE_MS },
+};
+const METHODS_WITHOUT_BODY: readonly string[] = ["GET", "HEAD"];
+/** Fastify sets these for the body it sends; copying Better Auth's could contradict it. */
+const SKIPPED_RESPONSE_HEADERS: readonly string[] = [
+  "set-cookie",
+  "content-length",
+  "transfer-encoding",
+];
+
+/** The Fetch request Better Auth reads: the client IP is Fastify's request.ip, never a header the client sent (decision 9). */
+function toFetchRequest(request: FastifyRequest, baseUrl: string): Request {
+  const headers = fromNodeHeaders(request.headers);
+  headers.delete("content-length");
+  headers.delete("transfer-encoding");
+  headers.set("x-forwarded-for", request.ip);
+  const hasBody = !METHODS_WITHOUT_BODY.includes(request.method) && request.body !== undefined;
+  if (hasBody) headers.set("content-type", "application/json");
+  return new Request(new URL(request.url, baseUrl), {
+    method: request.method,
+    headers,
+    body: hasBody ? JSON.stringify(request.body) : undefined,
+  });
+}
+
+/** 4xx bodies pass through for better-auth's client; a 5xx becomes the generic 500 envelope (decision 15). */
+async function sendFetchResponse(reply: FastifyReply, response: Response): Promise<FastifyReply> {
+  if (response.status >= FIRST_SERVER_ERROR)
+    throw new Error(`Better Auth answered ${response.status}`);
+  reply.code(response.status);
+  response.headers.forEach((value, name) => {
+    if (!SKIPPED_RESPONSE_HEADERS.includes(name)) reply.header(name, value);
+  });
+  for (const cookie of response.headers.getSetCookie()) reply.header("set-cookie", cookie);
+  const body = Buffer.from(await response.arrayBuffer());
+  return reply.send(body.length === 0 ? undefined : body);
+}
+
+/** Fastify answers 400 to a JSON content type with no body, which is how some clients call sign-out; here that means no body. */
+function acceptEmptyJson(scope: FastifyInstance): void {
+  const parseJson = scope.getDefaultJsonParser("error", "error");
+  scope.addContentTypeParser("application/json", { parseAs: "string" }, (request, body, done) => {
+    const text = body.toString();
+    if (text === "") done(null, undefined);
+    else void parseJson(request, text, done);
+  });
+}
+
+/** Serves Better Auth under /auth/*: public, rate-limited per client, no session lookup, hidden from OpenAPI (decision 8). */
+export async function authRoutes(
+  app: FastifyInstance,
+  deps: { auth: Auth; baseUrl: string },
+): Promise<void> {
+  const { baseUrl } = deps;
+  await app.register((scope, _options, done) => {
+    acceptEmptyJson(scope);
+    scope.route({
+      method: ["GET", "POST"],
+      url: "/auth/*",
+      config: { policy: AUTH_POLICY, skipSession: true },
+      schema: { hide: true },
+      handler: async (request, reply) => {
+        const response = await deps.auth.handler(toFetchRequest(request, baseUrl));
+        return sendFetchResponse(reply, response);
+      },
+    });
+    done();
+  });
+}

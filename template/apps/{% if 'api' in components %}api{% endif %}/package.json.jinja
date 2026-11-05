@@ -8,12 +8,18 @@
     "start": "node --enable-source-maps dist/main.js"
   },
   "dependencies": {
+{%- if auth == 'better-auth' %}
+    "@better-auth/kysely-adapter": "1.7.15",
+{%- endif %}
     "@fastify/cors": "11.3.1",
     "@fastify/helmet": "13.2.0",
     "@fastify/rate-limit": "11.2.1",
     "@fastify/swagger": "9.9.2",
     "@{{ project_slug }}/contracts": "workspace:*",
     "@{{ project_slug }}/core": "workspace:*",
+{%- if auth == 'better-auth' %}
+    "better-auth": "1.7.15",
+{%- endif %}
     "fastify": "5.12.7",
     "fastify-type-provider-zod": "7.0.0",
     "kysely": "0.29.7",
@@ -21,6 +27,9 @@
   },
   "devDependencies": {
     "@types/node": "26.6.5",
+{%- if auth == 'better-auth' %}
+    "auth": "1.7.15",
+{%- endif %}
     "tsx": "4.23.15"
   }
 }

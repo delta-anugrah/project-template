@@ -1,0 +1,56 @@
+// managed by project-template: change it upstream
+import { sql } from "kysely";
+import { afterAll, describe, expect, it } from "vitest";
+import { loadProcessConfig } from "../config/load.js";
+import { createDatabase } from "./database.js";
+
+const config = loadProcessConfig();
+const db = createDatabase(config.DATABASE_URL, {
+  max: 1,
+  onPoolError: (error) => {
+    throw error;
+  },
+});
+
+afterAll(() => db.destroy());
+
+type Grant = { table_name: string; privilege_type: string };
+
+async function softDeleteTables(): Promise<string[]> {
+  const { rows } = await sql<{ table_name: string }>`
+    select table_name from information_schema.columns
+    where table_schema = 'public' and column_name = 'deleted_at'
+    order by table_name`.execute(db);
+  return rows.map((row) => row.table_name);
+}
+
+async function tableGrants(tables: string[], privilege: string): Promise<Grant[]> {
+  const { rows } = await sql<Grant>`
+    select table_name, privilege_type from information_schema.table_privileges
+    where table_schema = 'public' and grantee = current_user
+      and privilege_type = ${privilege} and table_name::text = any(${tables}::text[])`.execute(db);
+  return rows;
+}
+
+describe("soft delete grants (DATA-9)", () => {
+  it("app role holds no delete on a soft-delete table", async () => {
+    const tables = await softDeleteTables();
+{%- if 'api' in components %}
+    expect(tables).toContain("orders");
+{%- endif %}
+    expect(await tableGrants(tables, "DELETE")).toEqual([]);
+    expect(await tableGrants(tables, "UPDATE")).toEqual([]);
+  });
+
+{%- if 'api' in components %}
+
+  it("app role updates only the delete columns of orders", async () => {
+    const { rows } = await sql<{ column_name: string }>`
+      select column_name from information_schema.column_privileges
+      where table_schema = 'public' and table_name = 'orders' and grantee = current_user
+        and privilege_type = 'UPDATE'
+      order by column_name`.execute(db);
+    expect(rows.map((row) => row.column_name)).toEqual(["deleted_at", "deleted_by"]);
+  });
+{%- endif %}
+});
