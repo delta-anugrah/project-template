@@ -78,7 +78,7 @@ Rules for the report:
 
 - Spec: `docs/superpowers/specs/2026-10-26-project-template-design.md`
 - Roadmap: `docs/superpowers/plans/2026-10-26-roadmap.md`
-- Plans: `docs/superpowers/plans/` (plan 3, core, API, database: `docs/superpowers/plans/2026-10-27-plan-3-core-api-db.md`; plan 5, Docker and supply chain: `docs/superpowers/plans/2026-11-02-plan-5-docker-supply-chain.md`; plan 6, release to GHCR: `docs/superpowers/plans/2026-11-04-plan-6-release-ghcr.md`; auth plan, Better Auth and soft delete: `docs/superpowers/plans/2026-11-04-plan-auth.md`)
+- Plans: `docs/superpowers/plans/` (plan 3, core, API, database: `docs/superpowers/plans/2026-10-27-plan-3-core-api-db.md`; plan 5, Docker and supply chain: `docs/superpowers/plans/2026-11-02-plan-5-docker-supply-chain.md`; plan 6, release to GHCR: `docs/superpowers/plans/2026-11-04-plan-6-release-ghcr.md`; auth plan, Better Auth and soft delete: `docs/superpowers/plans/2026-11-04-plan-auth.md`; slim-down plan, v0.8.0: `docs/superpowers/plans/2026-11-06-plan-slim-down.md`)
 - Skills: `.claude/skills/` (`regen-api-docs` rebuilds the template's committed OpenAPI file, Postman collection and generated API types)
 - Open work: `docs/TODO.md`
 - History: `docs/PROGRESS.md` (newest first; entry format in spec section 14)
