@@ -18,7 +18,9 @@ const { app, db, logger, close } = await buildTestApp();
 
 afterAll(close);
 
-const ALL = "orders:create,orders:read";
+const ALL = "orders:create,orders:read,orders:delete";
+const NO_DELETE = "orders:create,orders:read";
+const PERMISSION_DENIED = "42501";
 const body = { customerRef: "cust-42", amountMinor: 1999, currency: "EUR" };
 
 function as(tenant: string, permissions = ALL): Record<string, string> {
@@ -32,6 +34,18 @@ function create(tenant: string, key: string | null = newId(), payload: object = 
 
 function list(tenant: string, query: Record<string, string> = {}) {
   return app.inject({ method: "GET", url: "/orders", headers: as(tenant), query });
+}
+
+function get(tenant: string, id: string) {
+  return app.inject({ method: "GET", url: `/orders/${id}`, headers: as(tenant) });
+}
+
+function remove(tenant: string, id: string, permissions = ALL) {
+  return app.inject({
+    method: "DELETE",
+    url: `/orders/${id}`,
+    headers: as(tenant, permissions),
+  });
 }
 
 function expectError(res: LightMyRequestResponse, status: number, code: string) {
@@ -159,6 +173,90 @@ describe("orders", () => {
     expectError(unknown, 404, "NOT_FOUND");
     const malformed = await app.inject({ method: "GET", url: "/orders/1", headers: as(tenant) });
     expectError(malformed, 400, "VALIDATION");
+  });
+
+  it("app role cannot hard-delete an order or change anything but the delete columns", async () => {
+    const tenant = `tenant-${newId()}`;
+    const { id } = orderSchema.parse((await create(tenant)).json());
+    await expect(sql`delete from orders where id = ${id}`.execute(db)).rejects.toMatchObject({
+      code: PERMISSION_DENIED,
+    });
+    await expect(
+      sql`update orders set status = 'paid' where id = ${id}`.execute(db),
+    ).rejects.toMatchObject({ code: PERMISSION_DENIED });
+    expect((await get(tenant, id)).statusCode).toBe(200);
+  });
+
+  it("delete hides the order from get and list", async () => {
+    const tenant = `tenant-${newId()}`;
+    const kept = orderSchema.parse((await create(tenant)).json()).id;
+    const gone = orderSchema.parse((await create(tenant)).json()).id;
+    const res = await remove(tenant, gone);
+    expect(res.statusCode).toBe(204);
+    expect(res.body).toBe("");
+    expectError(await get(tenant, gone), 404, "NOT_FOUND");
+    const page = orderPageSchema.parse((await list(tenant)).json());
+    expect(page.items.map((order) => order.id)).toEqual([kept]);
+    const row = await db
+      .selectFrom("orders")
+      .select(["deleted_at", "deleted_by"])
+      .where("id", "=", gone)
+      .executeTakeFirstOrThrow();
+    expect(row.deleted_by).toBe("user-1");
+    expect(row.deleted_at).toBeInstanceOf(Date);
+  });
+
+  it("delete writes one audit row and one outbox event", async () => {
+    const tenant = `tenant-${newId()}`;
+    const { id } = orderSchema.parse((await create(tenant)).json());
+    const res = await remove(tenant, id);
+    expect(res.statusCode).toBe(204);
+    const outbox = await db
+      .selectFrom("outbox")
+      .select(["type", "payload", "request_id"])
+      .where("type", "=", "order.deleted")
+      .where(sql<string>`payload->>${"orderId"}`, "=", id)
+      .execute();
+    expect(outbox).toEqual([
+      {
+        type: "order.deleted",
+        payload: { orderId: id, tenantId: tenant },
+        request_id: res.headers["x-request-id"],
+      },
+    ]);
+    const audit = await db
+      .selectFrom("audit_log")
+      .select(["action", "actor_id", "tenant_id", "target_type"])
+      .where("target_id", "=", id)
+      .where("action", "=", "order.deleted")
+      .execute();
+    expect(audit).toEqual([
+      { action: "order.deleted", actor_id: "user-1", tenant_id: tenant, target_type: "order" },
+    ]);
+  });
+
+  it("deleting twice is 404 the second time and writes nothing more", async () => {
+    const tenant = `tenant-${newId()}`;
+    const { id } = orderSchema.parse((await create(tenant)).json());
+    expect((await remove(tenant, id)).statusCode).toBe(204);
+    expectError(await remove(tenant, id), 404, "NOT_FOUND");
+    const events = await db
+      .selectFrom("outbox")
+      .select("id")
+      .where("type", "=", "order.deleted")
+      .where(sql<string>`payload->>${"orderId"}`, "=", id)
+      .execute();
+    expect(events).toHaveLength(1);
+  });
+
+  it("delete needs the permission and a uuid", async () => {
+    const tenant = `tenant-${newId()}`;
+    const { id } = orderSchema.parse((await create(tenant)).json());
+    expectError(await remove(tenant, id, NO_DELETE), 403, "FORBIDDEN");
+    const anonymous = await app.inject({ method: "DELETE", url: `/orders/${id}` });
+    expectError(anonymous, 401, "UNAUTHENTICATED");
+    expectError(await remove(tenant, "1"), 400, "VALIDATION");
+    expect((await get(tenant, id)).statusCode).toBe(200);
   });
 
   it("a create that fails inside the transaction frees the key for the retry", async () => {

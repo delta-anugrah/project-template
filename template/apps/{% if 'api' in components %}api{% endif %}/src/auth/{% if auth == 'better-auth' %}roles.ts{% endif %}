@@ -1,11 +1,10 @@
 import { ORDER_PERMISSIONS } from "../modules/orders/orders.constants.js";
 import type { Permission } from "./policy.js";
 
-const ORDERS_DELETE: Permission = "orders:delete";
 const ORDER_ADMIN: readonly Permission[] = [
   ORDER_PERMISSIONS.create,
   ORDER_PERMISSIONS.read,
-  ORDERS_DELETE,
+  ORDER_PERMISSIONS.delete,
 ];
 
 /** Project-owned: what each organization role may do in this api; Better Auth's own endpoints keep its defaults. */

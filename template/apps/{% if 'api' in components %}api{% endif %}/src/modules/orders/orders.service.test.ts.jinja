@@ -12,7 +12,7 @@ import {
 } from "@{{ project_slug }}/core";
 import type { Transaction } from "kysely";
 import { describe, expect, it } from "vitest";
-import type { OrderRecord, OrdersRepository } from "./orders.repository.js";
+import type { OrderRecord, OrdersRepository, SoftDeleteInput } from "./orders.repository.js";
 import {
   createOrdersService,
   createScope,
@@ -27,6 +27,7 @@ const TRX = { isTransaction: true } as unknown as Transaction<DB>;
 
 function fakeRepository(records: OrderRecord[] = []) {
   const inserted: OrderRecord[] = [];
+  const deleted: SoftDeleteInput[] = [];
   const queries: unknown[] = [];
   const repository: OrdersRepository = {
     insert: (_trx, order) => {
@@ -39,8 +40,14 @@ function fakeRepository(records: OrderRecord[] = []) {
       queries.push(query);
       return Promise.resolve(records.slice(0, query.limit));
     },
+    softDelete: (_trx, input) => {
+      const live = records.some((r) => r.tenantId === input.tenantId && r.id === input.id);
+      const changed = live && !deleted.some((d) => d.id === input.id);
+      if (changed) deleted.push(input);
+      return Promise.resolve(changed);
+    },
   };
-  return { repository, inserted, queries };
+  return { repository, inserted, deleted, queries };
 }
 
 function fakeIdempotency(begin: IdempotencyBegin = { kind: "new" }) {
@@ -221,6 +228,40 @@ describe("orders service", () => {
     expect(await codeOf(service.get("tenant-2", "0190a0e0-0000-7000-8000-000000000001"))).toBe(
       "NOT_FOUND",
     );
+  });
+
+  it("delete soft-deletes with the clock and writes one event and one audit entry", async () => {
+    const id = "0190a0e0-0000-7000-8000-000000000001";
+    const repo = fakeRepository([record(id, NOW)]);
+    const { service, events, audits } = serviceWith({ repository: repo.repository });
+    await service.deleteOrder(actor, id);
+    expect(repo.deleted).toEqual([
+      { tenantId: "tenant-1", id, actorId: "user-1", at: new Date(NOW) },
+    ]);
+    expect(events).toEqual([
+      { type: "order.deleted", payload: { orderId: id, tenantId: "tenant-1" } },
+    ]);
+    expect(audits).toEqual([
+      {
+        action: "order.deleted",
+        actorId: "user-1",
+        tenantId: "tenant-1",
+        targetType: "order",
+        targetId: id,
+      },
+    ]);
+  });
+
+  it("delete of an unknown, other-tenant or already deleted order is NOT_FOUND and writes nothing", async () => {
+    const id = "0190a0e0-0000-7000-8000-000000000001";
+    const repo = fakeRepository([record(id, NOW)]);
+    const { service, events, audits } = serviceWith({ repository: repo.repository });
+    const other = { userId: "user-2", tenantId: "tenant-2" };
+    expect(await codeOf(service.deleteOrder(other, id))).toBe("NOT_FOUND");
+    await service.deleteOrder(actor, id);
+    expect(await codeOf(service.deleteOrder(actor, id))).toBe("NOT_FOUND");
+    expect(events).toHaveLength(1);
+    expect(audits).toHaveLength(1);
   });
 
   it("list asks for one extra row and returns a cursor only when more exist", async () => {

@@ -2,6 +2,7 @@ import json
 import pathlib
 import re
 
+import conftest
 import pytest
 import yaml
 
@@ -100,6 +101,36 @@ def test_core_exports_idempotency_outbox_and_audit_with_postgres(render):
     index = (core / "index.ts").read_text()
     for name in CORE_DB_EXPORTS:
         assert name in index, name
+
+
+def test_core_exports_the_soft_delete_helper_with_postgres(tmp_path):
+    full = conftest.render_project(tmp_path / "full", answers_set="full")
+    db = full / "packages/core/src/db"
+    for name in ("soft-delete.ts", "soft-delete.test.ts", "soft-delete.int.test.ts"):
+        text = (db / name).read_text()
+        assert text.startswith("// managed by project-template: change it upstream"), (
+            name
+        )
+    source = (db / "soft-delete.ts").read_text()
+    assert (
+        'SOFT_DELETE_COLUMNS = { at: "deleted_at", by: "deleted_by" } as const'
+        in source
+    )
+    assert "export function notDeleted<QB extends Filterable>(qb: QB): QB" in source
+    assert (
+        "export function softDeleteValues(\n  clock: Clock,\n  actorId: string,\n)"
+        in source
+    )
+    index = (full / "packages/core/src/index.ts").read_text()
+    for name in ("notDeleted", "softDeleteValues", "SOFT_DELETE_COLUMNS"):
+        assert name in index, name
+    integration = (db / "soft-delete.int.test.ts").read_text()
+    assert "app role holds no delete on a soft-delete table" in integration
+    assert "information_schema.table_privileges" in integration
+    assert "information_schema.column_privileges" in integration
+    web = conftest.render_project(tmp_path / "web-only", answers_set="web-only")
+    assert not (web / "packages/core/src/db").exists()
+    assert "notDeleted" not in (web / "packages/core/src/index.ts").read_text()
 
 
 def test_core_has_no_idempotency_outbox_or_audit_without_db(render):

@@ -62,6 +62,8 @@ export interface IdempotencyKeys {
   created_at: Timestamp;
   currency: string;
   customer_ref: string;
+  deleted_at: Timestamp | null;
+  deleted_by: string | null;
   id: string;
   status: string;
   tenant_id: string;

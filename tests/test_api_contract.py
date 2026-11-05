@@ -166,9 +166,10 @@ def test_postman_environments_hold_only_base_url_placeholders(render):
         "prod": "https://app.example.test",
     }
     local = load(project / "postman/environments/local.yaml")["values"]
-    assert {"key": "devPermissions", "value": "orders:create,orders:read"} in [
-        {"key": v["key"], "value": v["value"]} for v in local
-    ]
+    assert {
+        "key": "devPermissions",
+        "value": "orders:create,orders:read,orders:delete",
+    } in [{"key": v["key"], "value": v["value"]} for v in local]
 
 
 def test_coverage_thresholds_configured(render):

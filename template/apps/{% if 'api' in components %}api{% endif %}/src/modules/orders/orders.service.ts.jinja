@@ -25,6 +25,8 @@ import {
   ORDER_AUDIT_TARGET,
   ORDER_CREATE_ACTION,
   ORDER_CREATED_EVENT,
+  ORDER_DELETE_ACTION,
+  ORDER_DELETED_EVENT,
 } from "./orders.constants.js";
 import {
   createOrdersRepository,
@@ -56,6 +58,8 @@ export type OrdersService = {
   /** Throws NOT_FOUND for an unknown id and for another tenant's order alike. */
   get(tenantId: string, id: string): Promise<Order>;
   list(query: OrderListQuery): Promise<OrderList>;
+  /** Soft-deletes in one transaction with the event and the audit entry; NOT_FOUND when nothing changed (unknown, deleted already, another tenant's). */
+  deleteOrder(actor: Actor, id: string): Promise<void>;
 };
 
 function toOrder(record: OrderRecord): Order {
@@ -171,6 +175,33 @@ async function list(deps: OrdersServiceDeps, query: OrderListQuery): Promise<Ord
   return { items: page.map(toOrder), next };
 }
 
+async function deleteOrder(deps: OrdersServiceDeps, actor: Actor, id: string): Promise<void> {
+  const { tenantId, userId } = actor;
+  const changed = await deps.transaction(async (trx) => {
+    const done = await deps.repository.softDelete(trx, {
+      tenantId,
+      id,
+      actorId: userId,
+      at: deps.clock.now(),
+    });
+    // Event and audit entry only when this call changed the row, so a repeat leaves no trace.
+    if (!done) return false;
+    await deps.enqueueOutbox(trx, {
+      type: ORDER_DELETED_EVENT,
+      payload: { orderId: id, tenantId },
+    });
+    await deps.writeAudit(trx, {
+      action: ORDER_DELETE_ACTION,
+      actorId: userId,
+      tenantId,
+      targetType: ORDER_AUDIT_TARGET,
+      targetId: id,
+    });
+    return true;
+  });
+  if (!changed) throw new AppError("NOT_FOUND", "no such order in this tenant");
+}
+
 export function createOrdersService(deps: OrdersServiceDeps): OrdersService {
   return {
     create: (command) => create(deps, command),
@@ -180,6 +211,7 @@ export function createOrdersService(deps: OrdersServiceDeps): OrdersService {
       return toOrder(record);
     },
     list: (query) => list(deps, query),
+    deleteOrder: (actor, id) => deleteOrder(deps, actor, id),
   };
 }
 

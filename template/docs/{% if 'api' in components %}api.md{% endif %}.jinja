@@ -114,7 +114,7 @@ On `SIGTERM` or `SIGINT` the api stops accepting connections, lets in-flight req
 
 A collection-level pre-request script sends `x-dev-user`, `x-dev-tenant` and `x-dev-permissions` from the `devUser`, `devTenant` and `devPermissions` variables when they are set, so the orders requests work against `make dev` with `AUTH_DEV_SESSIONS=true`.
 
-`postman/environments/` holds `local`, `staging` and `prod` with `baseUrl` (staging and prod come from the domain answers, or example hosts) and the three dev session variables: `local` has sample values with both orders permissions, staging and prod leave them empty (deployed apps refuse dev sessions). They are yours: `make api-docs` never touches them, and secrets never go in them.
+`postman/environments/` holds `local`, `staging` and `prod` with `baseUrl` (staging and prod come from the domain answers, or example hosts) and the three dev session variables: `local` has sample values with all three orders permissions, staging and prod leave them empty (deployed apps refuse dev sessions). They are yours: `make api-docs` never touches them, and secrets never go in them.
 
 - `make api-docs` regenerates all three (the OpenAPI keys sorted, every file Prettier-formatted, the collection folder rebuilt from scratch so removed routes disappear, and `packages/contracts/src/api-types.gen.ts` rebuilt from the OpenAPI document by `openapi-typescript`). Run it after you change a route or a schema in `packages/contracts`, and commit the result.
 - `make check-api-docs` regenerates them and fails if they differ from git or are not committed; `make check` runs it, so CI fails on a stale document.
@@ -128,21 +128,22 @@ Feature code lives in `apps/api/src/modules/<name>/` (the lint covers `apps/*/sr
 
 ## Example module: orders
 
-`apps/api/src/modules/orders/` is the reference module: copy its shape for a new one. Once your own modules cover the same ground, the `remove-example` Claude skill removes it. It shows validation, authz, tenant scoping, idempotency, the outbox, the audit log and cursor pagination on one table (`orders`, migration `db/migrations/20261028000000_orders.sql`).
+`apps/api/src/modules/orders/` is the reference module: copy its shape for a new one. Once your own modules cover the same ground, the `remove-example` Claude skill removes it. It shows validation, authz, tenant scoping, idempotency, the outbox, the audit log, cursor pagination and soft delete on one table (`orders`, migrations `db/migrations/20261028000000_orders.sql` and `db/migrations/20261105000002_orders_soft_delete.sql`).
 
 | File                 | Layer                                                                                 |
 | -------------------- | ------------------------------------------------------------------------------------- |
 | orders.routes.ts     | Routes with their policy and zod schemas from `packages/contracts/src/orders.ts`      |
 | orders.controller.ts | The HTTP view: takes the tenant from the session, decodes and encodes the cursor      |
 | orders.service.ts    | The business flow: idempotency, the transaction, the outbox event and the audit entry |
-| orders.repository.ts | Kysely queries; every read filters by `tenant_id` in SQL                              |
+| orders.repository.ts | Kysely queries; every query filters by `tenant_id` and `notDeleted` in SQL            |
 | orders.constants.ts  | Permissions, the event type, the audit action and the other fixed values              |
 
 Routes (all `auth`):
 
 - `POST /orders` (`orders:create`): body `{ customerRef, amountMinor, currency }`. `amountMinor` is a positive integer in minor units (DATA-4), `currency` is three capital letters. The `Idempotency-Key` header (at most 255 characters, not blank, used exactly as sent) is required; without it the answer is 400 `VALIDATION`. A new key gives 201 with the order. The same key and body again give the stored 201 response with the header `idempotent-replayed: true`; while the first request still runs, 409 `IDEMPOTENCY_IN_PROGRESS`; another body, 422 `IDEMPOTENCY_MISMATCH`. Keys are scoped by route and tenant (scope `POST /orders <tenantId>`), so two tenants never collide on a key. The scope is tenant-wide, not per user: a second user in the same tenant who reuses a key gets the first user's stored response. Add the user id to the scope if your module needs per-user keys.
 - `GET /orders?cursor&limit` (`orders:read`): the tenant's orders, newest first (`createdAt` then `id`, both descending). `limit` defaults to 20, at most 100. The response is `{ items, nextCursor }`; pass `nextCursor` back as `cursor` for the next page, and `null` means the last page.
-- `GET /orders/:id` (`orders:read`): one order. An unknown id and another tenant's order both give 404 `NOT_FOUND`, never 403.
+- `GET /orders/:id` (`orders:read`): one order. An unknown id and another tenant's order both give 404 `NOT_FOUND`, never 403, and so does an order that was deleted.
+- `DELETE /orders/:id` (`orders:delete`): soft-deletes the order and answers 204 with no body. An unknown, already deleted or other tenant's order is 404 `NOT_FOUND`. There is no `Idempotency-Key`: a repeat is a harmless 404. One transaction runs `UPDATE orders SET deleted_at, deleted_by WHERE id AND tenant_id AND deleted_at IS NULL` (so of two parallel deletes only one changes the row), then writes the audit entry (`action: "order.deleted"`) and the outbox event (`type: "order.deleted"`), only when a row changed. `deleted_at` comes from the injected clock and `deleted_by` is the session's user id; neither comes from the request.
 
 The create flow runs `begin` on the idempotency store first, on its own. Then one transaction inserts the order, enqueues the outbox event (`type: "order.created"`), writes the audit entry (`action: "order.create"`) and stores the response with `complete`. When anything in it fails, the transaction rolls back and the service calls `release`, so a retry with the same key can run instead of waiting 24 hours. If `release` fails too, the service logs it at `error` and still throws the original error; that key stays locked until it expires.
 
@@ -150,13 +151,13 @@ A replay parses the stored body with the current `orderSchema`. A contract chang
 
 The cursor is base64url JSON of `{ createdAt, id }`, the last row of the page. `decodeCursor` checks it strictly (base64url characters, at most 200 of them, JSON with exactly an ISO timestamp and a UUID) and throws `VALIDATION` otherwise. A cursor from another tenant is harmless: the query always filters by the session's tenant.
 
-The `app` role may only insert and read `orders` (the migration revokes `UPDATE` and `DELETE`); grant more in a new migration when the module needs it.
+The `app` role may insert and read `orders`, and update only the two delete columns: the first migration revokes `UPDATE` and `DELETE`, the soft-delete migration grants `UPDATE (deleted_at, deleted_by)` back. A hard `DELETE` is refused by Postgres, and every read uses core's `notDeleted` helper. Grant more in a new migration when the module needs it.
 
 ## Tests
 
 - `apps/api/src/auth/auth.test.ts` (unit) wires the plugins on a bare Fastify and checks the startup failures (including a non-object policy), that `permit` runs before a route's own preHandlers, 401 and 403 with the exact error envelope, `sessionOf`, the dev resolver and a public route's own limit.
 - `apps/api/src/app.int.test.ts`, `apps/api/src/error-leak.int.test.ts` and `apps/api/src/route-coverage.int.test.ts` build the app with `buildApp` and call it through Fastify's inject, no open port. They run in `make test-integration` against the local test database, and in `make coverage` (part of `make ci`) together with the unit tests.
 - The error-leak test throws a canary and runs failing SQL through the test-only routes, then checks the response has only the safe envelope and the log line with the same `requestId` has the canary and the source line in `at`.
-- The orders module has a service unit test with a fake repository and a fixed clock (orders.service.test.ts), and three integration test files: orders.int.test.ts (contract, validation, paging, the release after a failed create), orders.concurrency.int.test.ts (10 parallel posts with one key make one order and one outbox row; another body is 422) and orders.idor.int.test.ts (another tenant's order is 404, another tenant's cursor shows only your rows). They build the app with `buildTestApp` from `apps/api/src/testing/test-app.ts` (the real app on the test database, a silent logger, dev sessions). Integration tests parse every response with the zod schemas from `packages/contracts`: that is the contract check.
+- The orders module has a service unit test with a fake repository and a fixed clock (orders.service.test.ts), and three integration test files: orders.int.test.ts (contract, validation, paging, the release after a failed create), orders.concurrency.int.test.ts (10 parallel posts with one key make one order and one outbox row; another body is 422; 10 parallel deletes change the row once) and orders.idor.int.test.ts (another tenant's order is 404 to read or delete, another tenant's cursor shows only your rows). They build the app with `buildTestApp` from `apps/api/src/testing/test-app.ts` (the real app on the test database, a silent logger, dev sessions). Integration tests parse every response with the zod schemas from `packages/contracts`: that is the contract check.
 - Load tests are k6 scripts run on demand with `make load`, never in CI; `tests/load/README.md` covers them.
 - Workspace packages export their `src` under the `workspace-source` condition, which vitest and `make dev` use, so tests and dev never run a stale `dist`.

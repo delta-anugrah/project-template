@@ -203,7 +203,10 @@ def test_schema_sql_has_the_auth_schema_only_with_better_auth(render):
     assert "CREATE SCHEMA auth;" in full
     for table in AUTH_TABLES:
         assert re.search(rf'CREATE TABLE auth\."?{table}"? \(', full), table
-    assert "    ('20261105000000'),\n    ('20261105000001');" in full
+    assert (
+        "    ('20261105000000'),\n    ('20261105000001'),\n    ('20261105000002');"
+        in full
+    )
 
 
 def test_db_targets_are_listed_and_phony(render):

@@ -194,9 +194,12 @@ CREATE TABLE public.orders (
     currency character(3) NOT NULL,
     status text NOT NULL,
     created_at timestamp with time zone NOT NULL,
+    deleted_at timestamp with time zone,
+    deleted_by text,
     CONSTRAINT orders_amount_minor_check CHECK ((amount_minor > 0)),
     CONSTRAINT orders_currency_check CHECK ((currency ~ '^[A-Z]{3}$'::text)),
-    CONSTRAINT orders_customer_ref_check CHECK (((char_length(customer_ref) >= 1) AND (char_length(customer_ref) <= 100)))
+    CONSTRAINT orders_customer_ref_check CHECK (((char_length(customer_ref) >= 1) AND (char_length(customer_ref) <= 100))),
+    CONSTRAINT orders_deleted_together_check CHECK (((deleted_at IS NULL) = (deleted_by IS NULL)))
 );
 
 {% endif %}--
@@ -474,4 +477,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261028000000'),{% endif %}
     ('20261101000000'),{% if auth == 'better-auth' %}
     ('20261105000000'),{% endif %}
-    ('20261105000001');
+    ('20261105000001'){% if 'api' in components %},
+    ('20261105000002'){% endif %};

@@ -1,6 +1,7 @@
 import json
 import re
 
+import conftest
 from conftest import make
 
 HEADER = "// managed by project-template: change it upstream"
@@ -18,6 +19,7 @@ ORDERS_FILES = (
     "orders.idor.int.test.ts",
 )
 ORDERS_MIGRATION = "db/migrations/20261028000000_orders.sql"
+SOFT_DELETE_MIGRATION = "db/migrations/20261105000002_orders_soft_delete.sql"
 API_PATHS = (
     "apps/api/package.json",
     "apps/api/tsconfig.json",
@@ -163,8 +165,15 @@ def test_api_listens_on_the_configured_host(render):
     assert "0.0.0.0" not in main and "127.0.0.1" not in main
 
 
-def test_dev_sessions_are_wired_only_behind_the_flag(render):
-    main = (render(answers_set="full") / "apps/api/src/main.ts").read_text()
+def test_dev_sessions_are_wired_only_behind_the_flag(tmp_path):
+    full = conftest.render_project(tmp_path / "full", answers_set="full")
+    main = (full / "apps/api/src/main.ts").read_text()
+    assert (
+        "config.AUTH_DEV_SESSIONS\n  ? firstOf(devSessionResolver(), cookieSessions)"
+        in main
+    )
+    api_only = conftest.render_project(tmp_path / "api-only", answers_set="api-only")
+    main = (api_only / "apps/api/src/main.ts").read_text()
     assert "config.AUTH_DEV_SESSIONS ? devSessionResolver() : anonymous" in main
 
 
@@ -300,7 +309,7 @@ def test_orders_repository_filters_by_tenant_in_sql(render):
     repository = (
         render(answers_set="full") / ORDERS / "orders.repository.ts"
     ).read_text()
-    assert repository.count('.where("tenant_id", "=", tenantId)') == 2
+    assert repository.count('.where("tenant_id", "=", tenantId)') == 3
     assert "toMinor(" in repository
 
 
@@ -327,10 +336,77 @@ def test_orders_table_only_with_api(render):
     assert "CREATE TABLE public.orders" in schema
     assert (
         "    ('20261027000000'),\n    ('20261028000000'),\n    ('20261101000000'),\n"
-        "    ('20261105000000'),\n    ('20261105000001');" in schema
+        "    ('20261105000000'),\n    ('20261105000001'),\n    ('20261105000002');"
+        in schema
     )
     types = (project / "packages/core/src/db/schema.gen.ts").read_text()
     assert "export interface Orders {" in types and "  orders: Orders;" in types
+    assert "  deleted_at: Timestamp | null;\n  deleted_by: string | null;" in types
+
+
+def test_orders_soft_delete_migration_grants_columns_only(render):
+    project = render(answers_set="full")
+    original = (project / ORDERS_MIGRATION).read_text()
+    assert "REVOKE UPDATE, DELETE ON orders FROM app;" in original
+    text = (project / SOFT_DELETE_MIGRATION).read_text()
+    up = text.split("-- migrate:down")[0]
+    assert up.lstrip().startswith("-- migrate:up")
+    assert "-- migrate:down" in text
+    assert "ADD COLUMN deleted_at timestamptz" in up
+    assert "ADD COLUMN deleted_by text" in up
+    assert "GRANT UPDATE (deleted_at, deleted_by) ON orders TO app;" in up
+    grants = re.findall(r"^\s*GRANT\b.*?;", up, re.MULTILINE | re.DOTALL)
+    assert grants == ["GRANT UPDATE (deleted_at, deleted_by) ON orders TO app;"]
+    assert not re.search(r"\bDELETE\b", " ".join(grants))
+    assert not re.search(r"\bdrop\b", text, re.IGNORECASE)
+    schema = (project / "db/schema.sql").read_text()
+    assert "    deleted_at timestamp with time zone,\n    deleted_by text," in schema
+
+
+def test_orders_soft_delete_follows_the_api(tmp_path):
+    api_only = conftest.render_project(tmp_path / "api-only", answers_set="api-only")
+    assert (api_only / SOFT_DELETE_MIGRATION).is_file()
+    worker = conftest.render_project(
+        tmp_path / "worker-only", answers_set="worker-only"
+    )
+    assert not (worker / SOFT_DELETE_MIGRATION).exists()
+    assert "deleted_at" not in (worker / "db/schema.sql").read_text()
+
+
+def test_delete_route_declares_orders_delete(render):
+    project = render(answers_set="full")
+    constants = (project / ORDERS / "orders.constants.ts").read_text()
+    assert 'delete: "orders:delete"' in constants
+    assert 'ORDER_DELETED_EVENT = "order.deleted"' in constants
+    routes = (project / ORDERS / "orders.routes.ts").read_text()
+    assert 'routes.delete(\n    "/orders/:id"' in routes
+    assert 'kind: "auth", permission: ORDER_PERMISSIONS.delete' in routes
+    assert "params: orderParamsSchema" in routes
+    assert "[NO_CONTENT]" in routes
+    service = (project / ORDERS / "orders.service.ts").read_text()
+    deletion = service[service.index("async function deleteOrder(") :]
+    assert deletion.index("repository.softDelete(trx") < deletion.index(
+        "enqueueOutbox(trx"
+    )
+    assert "writeAudit(trx" in deletion and "ORDER_DELETED_EVENT" in deletion
+    assert 'new AppError("NOT_FOUND"' in deletion
+    repository = (project / ORDERS / "orders.repository.ts").read_text()
+    assert repository.count("notDeleted(") == 3
+    assert "deleted_by" in repository
+
+
+def test_orders_delete_permission_reaches_roles_and_dev_headers(tmp_path):
+    project = conftest.render_project(tmp_path / "full", answers_set="full")
+    roles = (project / "apps/api/src/auth/roles.ts").read_text()
+    assert "ORDER_PERMISSIONS.delete" in roles and '"orders:delete"' not in roles
+    e2e = (project / "e2e/orders.spec.ts").read_text()
+    assert '"orders:create,orders:read,orders:delete"' in e2e
+    api_only = conftest.render_project(tmp_path / "api-only", answers_set="api-only")
+    assert not (api_only / "apps/api/src/auth/roles.ts").exists()
+    assert (
+        'delete: "orders:delete"'
+        in (api_only / ORDERS / "orders.constants.ts").read_text()
+    )
 
 
 def test_postgres_without_api_has_no_orders_table(render):
@@ -344,6 +420,7 @@ def test_postgres_without_api_has_no_orders_table(render):
         "    ('20261027000000'),\n    ('20261101000000'),\n    ('20261105000001');"
         in schema
     )
+    assert "deleted_at" not in schema
     assert "Orders" not in (worker / "packages/core/src/db/schema.gen.ts").read_text()
 
 

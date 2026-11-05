@@ -13,6 +13,6 @@ values:
     enabled: true
     type: default
   - key: devPermissions
-    value: orders:create,orders:read
+    value: orders:create,orders:read,orders:delete
     enabled: true
     type: default

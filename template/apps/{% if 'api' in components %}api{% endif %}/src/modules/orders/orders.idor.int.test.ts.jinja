@@ -28,7 +28,7 @@ function as(tenant: string): Record<string, string> {
   return {
     "x-dev-user": "user-1",
     "x-dev-tenant": tenant,
-    "x-dev-permissions": "orders:create,orders:read",
+    "x-dev-permissions": "orders:create,orders:read,orders:delete",
   };
 }
 
@@ -73,6 +73,18 @@ describe("orders tenant isolation", () => {
     expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("NOT_FOUND");
     const own = await app.inject({ method: "GET", url: `/orders/${id}`, headers: as(owner) });
     expect(own.statusCode).toBe(200);
+  });
+
+  it("another tenant's order is 404 on delete and stays untouched", async () => {
+    const [owner, other] = [`tenant-${newId()}`, `tenant-${newId()}`];
+    const id = await createIn(owner);
+    const res = await app.inject({ method: "DELETE", url: `/orders/${id}`, headers: as(other) });
+    expect(res.statusCode).toBe(404);
+    expect(errorEnvelopeSchema.parse(res.json()).error.code).toBe("NOT_FOUND");
+    const own = await app.inject({ method: "GET", url: `/orders/${id}`, headers: as(owner) });
+    expect(own.statusCode).toBe(200);
+    const page = await pageOf(owner, {});
+    expect(page.items.map((order) => order.id)).toEqual([id]);
   });
 {%- if auth == 'better-auth' %}
 
