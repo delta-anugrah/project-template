@@ -22,7 +22,7 @@ Upgrade notes:
 - The orders example has a new permission, `orders:delete`. With `better-auth`, `roles.ts` gives it to `owner` and `admin`; with dev sessions, add it to `x-dev-permissions` (the Postman `local` environment already has it).
 - `MIT-0` is now an allowed license for `make audit`.
 
-## v0.6.0 (unreleased)
+## v0.6.0 (2026-11-05)
 
 - The web app reads the api's address at runtime as `PUBLIC_API_URL` (with web and api), through `loadPublicApiUrl` in `packages/core`, so one web image serves staging and production and promotion by retag keeps the digest. The `Dockerfile` and `make build` no longer take an api URL build arg.
 - Release scripts: `scripts/conventional.mjs` is the one Conventional Commit parser (`check-pr` now imports its title pattern; behaviour unchanged), `scripts/next-version.mjs` suggests the next `x.y.z` from the commits since the last release, and `node scripts/release-plan.mjs [--version <v>] [--latest <tag>]` prints the release mode (`normal`, `hotfix` or `blocked`), the target commit and the suggested version, and refuses a version that is malformed, not above the latest release or already tagged at another commit.
@@ -43,7 +43,7 @@ Upgrade notes:
 - Release notes need Docker (git-cliff runs from a pinned image) and every commit in a release must be a Conventional Commit. `cliff.toml` and `.claude/skills/release/**` are template-owned; `copier update` brings them in.
 - Optional: set the repository secret `TEMPLATE_READ_TOKEN` (a token that can read the template repository's tags) to get the weekly template-update issue; `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY` also let `backmerge.yml` open its PR.
 
-## v0.5.0 (unreleased)
+## v0.5.0 (2026-11-05)
 
 - Docker: one multi-target `Dockerfile` (`api`, `web`, `worker`, `migrator`) on a digest-pinned `node:26.12.1-trixie-slim`, an allowlist `.dockerignore`, non-root images without npm, pnpm or yarn, a `HEALTHCHECK` per app (`GET /health` for web and api, a heartbeat file younger than 30 s for the worker; the migrator has none) and OCI labels. The web image runs Next's standalone server and keeps its source maps private; the migrator runs dbmate, then `scripts/boss-migrate.mjs` with a worker.
 - `make build`, `make up` (the `full` compose profile, ports on 127.0.0.1), `make down`, `make smoke` (non-root, no package manager, no repo-only files, healthy in 60 s, right release) and `make scan` / `make scan-image IMAGE=` (Grype; fixable high or critical findings fail) in `make/docker.mk`. `compose.yml` now renders in every answer set.
