@@ -528,7 +528,10 @@ def test_remove_example_drops_the_soft_delete_migration(render):
         ]
         assert f"`{migration}`" in step and "DATA-7" in step
         assert "DROP TABLE orders;" in step and "soft-delete columns" in step
-        assert "`packages/core/src/db/soft-delete.int.test.ts`" in text
+        soft_delete_test = "`packages/core/src/db/soft-delete.int.test.ts`"
+        assert soft_delete_test in text
+        bullet = text[text.index(soft_delete_test) : text.index("4. Drop the table")]
+        assert "`docs/TODO.md`" in bullet
         assert (project / "packages/core/src/db/soft-delete.int.test.ts").exists()
         assert "the three migrations" in text
 
