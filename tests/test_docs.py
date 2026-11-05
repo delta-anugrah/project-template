@@ -92,7 +92,7 @@ def test_api_docs_describe_better_auth_only_when_chosen(render):
         "`<AUTH_BASE_URL>/auth/callback/google`",
         "https://www.better-auth.com/docs",
         "SSO, passkeys and 2FA",
-        "`text/plain` body",
+        "plain-text body",
         "Better Auth's 4xx bodies",
         "never come from the client",
         "`AUTH_COOKIE_DOMAIN`",

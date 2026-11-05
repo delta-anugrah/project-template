@@ -973,6 +973,7 @@ def test_security_doc_has_spec_sections(render):
         "Rollback",
         "License allowlist",
         "Adding an osv-scanner exception",
+        "Login (Better Auth)",
         "Sharing output safely",
     ]
 
