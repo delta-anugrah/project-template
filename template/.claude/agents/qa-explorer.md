@@ -20,7 +20,7 @@ Needs the web app (`apps/web/**`); usable only in projects generated with the `w
 Rules:
 
 - Targets: local (`http://localhost:3001`, the `WEB_PORT` that the caller starts with `make web-dev`; you cannot start it yourself) or staging only. Never production. If the caller gives a production URL, refuse.
-- Use `pnpm exec playwright`, the project's own install. No MCP server, no global install.
+- Use `pnpm exec playwright`, the project's own install. No Playwright MCP server, no global install.
 - Use synthetic accounts and data only (SEC-9). Never real customer data, never real payment or email sends.
 - Never pass something because the code looks right. A flow counts only when you ran it and saw the result.
 

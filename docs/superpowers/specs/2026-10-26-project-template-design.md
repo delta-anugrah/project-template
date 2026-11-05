@@ -83,7 +83,7 @@ Other constraints:
 - **Engine:** Copier 9 or later **(call)**. The repo root holds the template's own README, docs, CI and tests. Generated content lives under `template/` (`_subdirectory`).
 - **Versioning:** the template gets semver tags plus a CHANGELOG. Each generated repo records its template version in `.copier-answers.yml`. `make template-update` runs `copier update` and the result goes through a normal PR.
 - **Who owns which files (call):**
-  - Template-owned: `.github/workflows/`, `.github/actions/`, `scripts/`, the generic hooks/agents/skills/rules in `.claude/`, `packages/tooling`, `packages/core`, and the `Makefile`. Project targets go in `project.mk`, which the Makefile includes. Each template-owned file starts with the header line `managed by project-template: change it upstream`.
+  - Template-owned: `.github/workflows/`, `.github/actions/`, `scripts/`, the generic hooks/agents/skills/rules in `.claude/`, `.mcp.json`, `packages/tooling`, `packages/core`, and the `Makefile`. Project targets go in `project.mk`, which the Makefile includes. Each template-owned file starts with the header line `managed by project-template: change it upstream`.
   - Project-owned: `apps/*`, `packages/contracts`, `db/migrations/`, `deploy/` (app compose file and deploy config), `project.mk`, project rules, and the contents of the docs.
   - Template-owned exceptions inside `apps/*` and the e2e folder are listed in `.template-owned` and carry the header: plan 3's api platform files (`apps/api/src/plugins/**` and the others listed there) and plan 4's `apps/worker/src/runtime/**`, `apps/web/src/platform/**`, `apps/web/scripts/**` and `e2e/fixtures.ts`.
   - With `auth: better-auth` (auth plan, decision 19, **(call, auth plan)**), template-owned too, each with the header and a line in `.template-owned`: `apps/api/src/auth/better-auth.ts`, `auth.routes.ts`, `better-auth-session.ts`, `audit-events.ts`, `audit-hooks.ts`, `auth-mail.ts`, `auth-cli.ts`, `apps/api/src/testing/auth-test-kit.ts` (under `apps/api/src/testing/**`), `packages/core/src/mail/**` (under `packages/core/**`) and `apps/web/src/platform/auth/**` (under `apps/web/src/platform/**`). Project-owned: `apps/api/src/auth/roles.ts` (what each role may do), the web pages in `apps/web/src/app/(auth)/` and the migrations.
@@ -143,6 +143,7 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 │                            # mask-secrets (+ secret-patterns.json, shared with the secret_notice hook),
 │                            # approvals-check, deploy-staging, deploy-production, github-setup
 ├─ .claude/                  # settings.json, hooks/, agents/, skills/, rules/, README.md
+├─ .mcp.json                 # Context7 MCP server only (template-owned)
 ├─ .github/                  # workflows/, actions/notify, CODEOWNERS, pull_request_template.md
 ├─ renovate.json .grype.yaml osv-scanner.toml .gitleaks.toml
 └─ SECURITY.md CONTRIBUTING.md
@@ -570,16 +571,16 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   1. What this is
   2. How to answer **(user)**: in the user's language, direct and to the point; use an analogy when something is complex
   3. Commands (with `make check` as the gate)
-  4. Rules (at most 15, by ID). Always included: MAINT-7 (docs never stale), MAINT-8 (one-line comments), MAINT-9 (SOLID), MAINT-10 (DRY), GIT-1 (no AI attribution). Also the skill rule **(user)**: when a procedure is complex, has many steps, or comes up a second time, capture it right away as a skill in `.claude/skills/` (using `write-skill`) and name it in the final report. Generic skills useful to every project go in `docs/TODO.md` as "move to template". Also three "Secrets" lines **(user, 2026-11-03)**: never show a raw secret (first 4 characters plus `****`), pipe any output the user is asked to paste back through `scripts/mask-secrets.mjs`, and warn before a step that holds credentials. Like the Skills line, these are non-ID lines and do not count toward the 15-rule cap.
-  5. Never do (mirrors the guard)
+  4. Rules (at most 15, by ID). Always included: MAINT-7 (docs never stale), MAINT-8 (one-line comments), MAINT-9 (SOLID), MAINT-10 (DRY), GIT-1 (no AI attribution). Also the skill rule **(user)**: when a procedure is complex, has many steps, or comes up a second time, capture it right away as a skill in `.claude/skills/` (using `write-skill`) and name it in the final report. Generic skills useful to every project go in `docs/TODO.md` as "move to template". Also three "Secrets" lines **(user, 2026-11-03)**: never show a raw secret (first 4 characters plus `****`), pipe any output the user is asked to paste back through `scripts/mask-secrets.mjs`, and warn before a step that holds credentials. Also a "Library APIs" line **(owner, 2026-11-04)**: look a library up with Context7 for the pinned version, then in the package types, never guess. Like the Skills line, these are non-ID lines and do not count toward the 15-rule cap.
+  5. Never do (mirrors the guard; no MCP server beyond Context7)
   6. Traps (dated)
   7. When to read what
   8. Final report **(user)**: the four-part format in section 14
   9. Where TODO and PROGRESS live
 - **`AGENTS.md`:** a symlink to `CLAUDE.md`. **`.claude/README.md`** explains the layer to humans: it is a guard rail, not a security boundary.
 - **`.claude/settings.json`:** includes `$schema` and `attribution: {"commit": "", "pr": ""}`, plus `permissions.disableBypassPermissionsMode: "disable"` (under `permissions`, per the current Claude Code settings docs) **(call; remove it if the team needs bypass mode)**. Permissions:
-  - allow: read-only git and the exact check commands (`make check`, `make test`, …);
-  - ask: `git push` except `git push origin feat/<name>` and `fix/<name>` **(user, 2026-11-03)**, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the deploy-staging/deploy-production/rollback targets **(user, 2026-11-03)**, `make retag-images` and the scripts `deploy-staging`, `deploy-production`, `retag-images`, `move-branch` and `ghcr-cleanup` run directly **(call, plan 6)**, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `db/migrations/**` and `.claude/**` (not `package.json` **(user, 2026-11-03)**);
+  - allow: read-only git, the exact check commands (`make check`, `make test`, …) and the two read-only Context7 tools (`mcp__context7__resolve-library-id`, `mcp__context7__query-docs`), with `enabledMcpjsonServers: ["context7"]`;
+  - ask: `git push` except `git push origin feat/<name>` and `fix/<name>` **(user, 2026-11-03)**, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the deploy-staging/deploy-production/rollback targets **(user, 2026-11-03)**, `make retag-images` and the scripts `deploy-staging`, `deploy-production`, `retag-images`, `move-branch` and `ghcr-cleanup` run directly **(call, plan 6)**, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `db/migrations/**`, `.claude/**` and `.mcp.json` (not `package.json` **(user, 2026-11-03)**);
   - deny: reading or editing `**/.env`, `**/.env.*` (except `.env.example`), `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**` (reads of env files, `*.pem`, `*.key`, `~/.ssh` and `~/.aws` are enforced by `file_guard` on the `Read`, `Grep` and `Glob` tools, plus `Read(**/.env)` in settings, because a broad `.env.*` deny would beat the `.env.example` allow); every force-push form, including the `rtk` forms; `git reset --hard`; `git diff --output`/`--no-index`; `docker compose down -v`; destructive `rm`.
 - **Hooks:** each one is called through its interpreter with `"$CLAUDE_PROJECT_DIR"`, so a lost exec bit cannot disable it. Python hooks must run on 3.9.
   - `bash_guard.py`: built on the sawit `guard.py` core, plus per-repo rules and a BLOCK/ALLOW table test that runs in CI. It returns deny for hard blocks and ask for release and deploy. A push of exactly `origin feat/<name>` or `origin fix/<name>` (optionally with `-u`) passes without a question **(user, 2026-11-03)**; a push that starts like that but carries more (`feat/x main`, `feat/x:main`, `feat/x --tags`) or whose arguments hold `$(...)`, backticks or `${...}` is denied, so every command a settings allow rule can match is either allowed by the hook or denied; every other push asks. Commands that change where a push lands ask, in settings and in the hook: `git config` writes to `remote.*` or `url.*` keys (push refspec, `pushurl`, `insteadOf`, `pushInsteadOf`; any letter case in the hook), `git -c remote.*`/`url.*`, and `git remote add`, `rename` and `set-url`; reads such as `git config --get` and `git remote -v` do not **(call, plan 5 review)**. Claude Code evaluates settings `ask` rules even when a PreToolUse hook returns `allow`, so `settings.json` has no broad `git push *` ask rule: it allows those two prefixes and lists the asking forms, and the hook is the backstop. It denies reading or searching secret files in any letter case or through a wildcard, brace or backslash aimed at them, and asks when a reader's or searcher's file argument holds any other wildcard, brace, `$` or backslash. If the guard itself crashes, it blocks only when the raw command contains a risky word.
@@ -626,13 +627,13 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - AGENTS.md is a symlink;
   - hooks exist and are called through their interpreter;
   - `settings.local.json` is not tracked;
-  - `enableAllProjectMcpServers` is not set;
+  - `enableAllProjectMcpServers` is not set, `enabledMcpjsonServers` is only `["context7"]`, and `.mcp.json` holds exactly the Context7 server;
   - the guard table passes;
   - there is no AI attribution in commits or the PR body;
   - every agent and skill is referenced somewhere (a skill, a hook or CLAUDE.md).
 - **`.gitignore`:** `.claude/settings.local.json`, `CLAUDE.local.md`, `.claude/worktrees/`, `.remember/`, `.playwright-mcp/`.
-- **CODEOWNERS:** covers `.claude/`, `CLAUDE.md`, `.github/`, `deploy/`, `Dockerfile*`, `/.dockerignore` and `Makefile`.
-- **MCP:** no MCP servers by default **(call)**.
+- **CODEOWNERS:** covers `.claude/`, `CLAUDE.md`, `.mcp.json`, `.github/`, `deploy/`, `Dockerfile*`, `/.dockerignore` and `Makefile`.
+- **MCP:** one MCP server, Context7 (remote, no key, in `.mcp.json`), enabled by name through `enabledMcpjsonServers`, so Claude looks up library docs instead of guessing; no other server and never `enableAllProjectMcpServers` (owner, 2026-11-04; was "no MCP servers by default").
 
 ## 14. Docs and tracking
 

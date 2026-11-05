@@ -4,6 +4,7 @@ import {
   checkBacktickPaths,
   checkClaudeMd,
   checkFrontmatter,
+  checkMcp,
   checkReferences,
   checkRepo,
   checkSettings,
@@ -65,6 +66,22 @@ it("flags a hook command without an interpreter and a missing hook file", () => 
 it("flags enableAllProjectMcpServers", () => {
   expect(checkSettings({ enableAllProjectMcpServers: true }, () => true)).not.toEqual([]);
   expect(checkSettings({}, () => true)).toEqual([]);
+});
+it("allows only context7 to be enabled by name", () => {
+  expect(checkSettings({ enabledMcpjsonServers: ["context7"] }, () => true)).toEqual([]);
+  expect(checkSettings({ enabledMcpjsonServers: ["context7", "x"] }, () => true)).not.toEqual([]);
+});
+it("flags an .mcp.json that is not exactly the context7 server", () => {
+  const context7 = { type: "http", url: "https://mcp.context7.com/mcp" };
+  expect(checkMcp(undefined)).toEqual([]);
+  expect(checkMcp({ mcpServers: { context7 } })).toEqual([]);
+  expect(
+    checkMcp({ mcpServers: { context7: { ...context7, url: "https://evil.test/mcp" } } }),
+  ).not.toEqual([]);
+  expect(checkMcp({ mcpServers: { context7: { command: "node", args: ["x.js"] } } })).not.toEqual(
+    [],
+  );
+  expect(checkMcp({ mcpServers: { context7, other: context7 } })).not.toEqual([]);
 });
 it("flags a missing symlink and a tracked settings.local.json", () => {
   const git = (tracked: string, link: string) => (args: string[]) =>

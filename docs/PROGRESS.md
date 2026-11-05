@@ -2,7 +2,7 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
-## 2026-11-05 · template · Auth plan done: login with Better Auth and soft delete, release prep for v0.7.0 (no PR yet)
+## 2026-11-05 · template · Auth plan done: login with Better Auth and soft delete, release prep for v0.7.0 (PR #16)
 
 **1. Result**
 - Auth plan tasks 1 to 11 are on `feat/plan-auth`: the `auth` setup question (`better-auth` or `none`, default `better-auth` with an api), Better Auth inside the api under `/auth/*` with its tables in the Postgres schema `auth`, email and password, Google (both keys or neither, no implicit linking), organizations as tenants, `betterAuthSessionResolver`, the project-owned `roles.ts`, the auth audit events, core's `Mailer` and Mailpit in compose, and the web pages (sign-in, sign-up, forgot and reset password, account) with an e2e spec.
@@ -12,6 +12,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 
 **2. Tests**
 - `make test`: 684 passed, 7 failed on the first run (a table row typo, three backticked tokens the doc-link check read as paths, the security heading list); all fixed, the affected files rerun: 131 passed.
+- After merging `main` (Context7, PR #14) into the branch: `uv run pytest tests/test_claude_layer.py tests/test_docs.py`: 73 passed.
 - `make lint`, `make ai-lint` in full and api-only: pass. Not run: `make test-integration` (several sets, 12 minutes each), template CI e2e.
 
 **3. Needed from dev**
@@ -29,6 +30,25 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - Calls (decisions 2 to 26 of the plan and rulings 1 to 14), all written in the spec marked "(call, auth plan)": tenant is a Better Auth organization, tables in schema `auth`, no implicit Google linking, origin and CSRF checks forced on, `AUTH_BASE_URL` is an origin, the personal-organization heal is create-only, and `AuthProvider` lives in the `(auth)` route group.
 - Call (ruling 6): `MIT-0` joins the license allowlist instead of an `osv-scanner.toml` override, which would not reach projects that add Better Auth later.
 - Call (ruling 5): an existing project must answer `auth` before `make template-update --defaults`, because the default is `better-auth` with an api (CHANGELOG upgrade note).
+
+## 2026-11-04 · template · Context7 MCP in generated repos (PR #14)
+
+**1. Result**
+- Generated repos ship `.mcp.json` with one server, Context7, enabled by name in `.claude/settings.json`; `CLAUDE.md` tells Claude to look library APIs up there for the pinned version instead of guessing.
+- `make ai-lint` fails when `.mcp.json` is not exactly the Context7 server or `enabledMcpjsonServers` names anything else (`checkMcp`, `checkSettings`), and `.claude/settings.json` asks before an edit to `.mcp.json`.
+- Docs: `README.md`, `CHANGELOG.md`, spec section 13 and the repo tree, template `.claude/README.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/DOCS-MAP.md`, `CODEOWNERS`.
+
+**2. Tests**
+- `uv run pytest tests/test_claude_layer.py tests/test_docs.py` (includes `test_context7_is_the_only_mcp_server` and the CODEOWNERS check), vitest `scripts/ai-lint.test.ts` in a rendered `full` (19 passed); full `make test` runs in template CI on the PR.
+
+**3. Needed from dev**
+- Nothing.
+
+**4. Next**
+- Plan 7.
+
+**Decisions**
+- Spec section 13 "no MCP servers by default" becomes "Context7 only" (owner, 2026-11-04).
 
 ## 2026-11-04 · template · Plan 6 done: release to GHCR, release prep for v0.6.0 (no PR yet)
 

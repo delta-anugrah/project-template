@@ -151,6 +151,7 @@ def test_other_docs_describe_better_auth_only_when_chosen(render):
 def test_codeowners_lists_maintainers(render):
     path = render(answers_set="full") / ".github/CODEOWNERS"
     assert path.read_text().splitlines()[0] == "* @alice @bob"
+    assert "/.mcp.json @alice @bob" in path.read_text().splitlines()
 
 
 def test_pr_template_has_verification_table(render):

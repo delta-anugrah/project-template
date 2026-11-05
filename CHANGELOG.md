@@ -13,6 +13,7 @@
 - Template-owned with the header and a line in `.template-owned`: `apps/api/src/auth/better-auth.ts`, `auth.routes.ts`, `better-auth-session.ts`, `audit-events.ts`, `audit-hooks.ts`, `auth-mail.ts`, `auth-cli.ts`, `apps/api/src/testing/auth-test-kit.ts`, `packages/core/src/mail/**` and `apps/web/src/platform/auth/**`. Project-owned: `roles.ts`, the web pages and the migrations.
 - The osv-scanner license allowlist gains `MIT-0` (nodemailer uses it), in `scripts/check-osv.mjs` and `docs/security.md`, instead of a package override.
 - Docs: new "Login with Better Auth" and "Soft delete" sections in `docs/api.md`, a Better Auth section in `docs/security.md`, DATA-9 and the PROD-1 exception in `docs/CODING-STANDARD.md`, a Login section in the README, auth rows in `docs/DOCS-MAP.md`, and the `remove-example` skill also covers `roles.ts` and the soft-delete migration.
+- Context7: the new template-owned `.mcp.json` adds one remote MCP server, Context7 (`https://mcp.context7.com/mcp`, no key), and `.claude/settings.json` enables only it (`enabledMcpjsonServers`) and allows its two read-only tools. `CLAUDE.md` tells Claude to look a library up there for the pinned version when unsure, then in the package's types, and never to guess. Any other MCP server is still not allowed: `make ai-lint` fails when `.mcp.json` is not exactly the Context7 server or `enabledMcpjsonServers` names anything else, and `.claude/settings.json` asks before an edit to `.mcp.json`. `CODEOWNERS` and `docs/DOCS-MAP.md` cover `.mcp.json`.
 
 Upgrade notes:
 
@@ -22,6 +23,7 @@ Upgrade notes:
 - The orders example has a new permission, `orders:delete`. With `better-auth`, `roles.ts` gives it to `owner` and `admin`; with dev sessions, add it to `x-dev-permissions` (the Postman `local` environment already has it).
 - `MIT-0` is now an allowed license for `make audit`.
 - A new project's `.grype.yaml` starts with an ignore for CVE-2026-109518 (`apt` and `libapt-pkg7.0` 3.0.3 in the Node base image, no fixed image yet) that expires on 2026-11-12, so `make check-grype-ignores` fails after that date until the entry goes; delete it when Renovate bumps the base digest. Existing projects keep their own `.grype.yaml` and need the same entry, with their own owner, if their `make scan` fails on it.
+- `copier update` adds `.mcp.json` and changes `.claude/settings.json`, `CLAUDE.md` and `CODEOWNERS`; Claude Code may ask once to approve the project server. `.mcp.json` is now template-owned: a project with its own `.mcp.json` merges it by hand, and `make ai-lint` (part of `make check`) now fails while it holds any other server: keep other servers in local scope.
 
 ## v0.6.0 (2026-11-05)
 

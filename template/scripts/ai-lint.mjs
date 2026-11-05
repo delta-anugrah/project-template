@@ -14,6 +14,8 @@ const UNQUOTED_COLON = /^\s*[\w-]+: [^"'[{|>].*: /m;
 const HOOK_COMMAND = /^(python3|node) "\$CLAUDE_PROJECT_DIR\/([^"]+)"$/;
 const SKILL_FILE = /^\.claude\/skills\/([^/]+)\/SKILL\.md$/;
 const SETTINGS_FILE = ".claude/settings.json";
+const MCP_FILE = ".mcp.json";
+const ALLOWED_MCP = { context7: { type: "http", url: "https://mcp.context7.com/mcp" } };
 const PATH_GROUP = 2;
 const SKILL_FOLDER_INDEX = 2;
 const SYMLINK_MODE = "120000";
@@ -112,10 +114,24 @@ export function checkSettings(settings, exists) {
     isMapping(settings) && "enableAllProjectMcpServers" in settings
       ? [".claude/settings.json: enableAllProjectMcpServers is not allowed"]
       : [];
+  const enabled = isMapping(settings) ? settings["enabledMcpjsonServers"] : undefined;
+  if (enabled !== undefined && JSON.stringify(enabled) !== JSON.stringify(Object.keys(ALLOWED_MCP)))
+    errors.push(
+      `${SETTINGS_FILE}: enabledMcpjsonServers must be ${JSON.stringify(Object.keys(ALLOWED_MCP))}`,
+    );
   return [
     ...errors,
     ...hookCommands(settings).flatMap((c) => checkHookCommand(SETTINGS_FILE, c, exists)),
   ];
+}
+
+/** @param {unknown} mcp the parsed .mcp.json, or undefined when absent @returns {string[]} */
+export function checkMcp(mcp) {
+  if (mcp === undefined) return [];
+  const servers = isMapping(mcp) ? mcp["mcpServers"] : undefined;
+  return JSON.stringify(servers) === JSON.stringify(ALLOWED_MCP)
+    ? []
+    : [`${MCP_FILE}: mcpServers must be exactly ${JSON.stringify(ALLOWED_MCP)}`];
 }
 
 /** @typedef {(args: string[]) => { status: number | null; stdout: string }} Git */
@@ -221,7 +237,8 @@ function lintFiles() {
     if (file !== "CLAUDE.md" && file !== ".claude/README.md")
       errors.push(...checkFrontmatter(file, read(file), existsSync));
   }
-  errors.push(...checkSettings(JSON.parse(read(".claude/settings.json")), existsSync));
+  errors.push(...checkSettings(JSON.parse(read(SETTINGS_FILE)), existsSync));
+  errors.push(...checkMcp(existsSync(MCP_FILE) ? JSON.parse(read(MCP_FILE)) : undefined));
   const skillFiles = skills.filter((file) => file.endsWith("SKILL.md"));
   const docs = [
     { file: "CLAUDE.md", text: claude },
