@@ -1,5 +1,5 @@
 # The project owns this file: project-template never updates it after the first render. Add one [[PackageOverrides]] per exception, each with a reason.
-# make audit reads it. Use license.override for a license the registry data lacks, and [[IgnoredVulns]] (id, reason) only for a finding with no fix.
+# make audit reads it. Use license.override for a license the registry data lacks, and an expiring [[IgnoredVulns]] (id, reason, ignoreUntil) for a finding with no fix or one you cannot take within the SLA; it needs the owner's approval.
 # An entry for a package the project does not use is harmless.
 
 # dbmate publishes one package per platform; the registry data for some of them has no license, but all are MIT.

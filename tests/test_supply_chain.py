@@ -420,8 +420,15 @@ def test_security_doc_has_spec_sections(render):
     ):
         assert gone not in text, gone
     assert "make scan" not in text
-    assert "osv-scanner.toml" in section("Handling a scan finding")
-    assert "osv-scanner.toml" in section("Adding an osv-scanner exception")
+    handling = section("Handling a scan finding")
+    exception = section("Adding an osv-scanner exception")
+    for part in (handling, exception):
+        assert "osv-scanner.toml" in part
+        assert "[[IgnoredVulns]]" in part and "ignoreUntil" in part
+    # One path for a fixable and an unfixable finding: no text may say a fixable finding is not ignored.
+    assert "is not ignored" not in text
+    assert "no fix exists yet or a fix exists" in exception
+    assert "ignoreUntil" in (project / "osv-scanner.toml").read_text()
     assert "[[PackageOverrides]]" in section("Adding an osv-scanner exception")
 
 

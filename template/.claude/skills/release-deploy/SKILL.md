@@ -87,7 +87,7 @@ template/make/supply-chain.mk   (the GRYPE pin and the scan-image target)
 template/make/docker.mk.jinja   (the scan target, which runs scan-image over every built image)
 ```
 
-The project owned .grype.yaml (copier.yml listed it under skip-if-exists), so do the same when you bring it back. The scan-image and scan targets, the ignore check in `make check` and the docs/security.md section on expiring ignores went with them.
+The project owned .grype.yaml (copier.yml listed it under skip-if-exists), so do the same when you bring it back. The scan-image and scan targets, the ignore check in `make check` and the docs/security.md section on expiring ignores went with them. Meanwhile dependency findings keep an expiring path: an owner-approved `[[IgnoredVulns]]` entry with `ignoreUntil` in osv-scanner.toml.
 
 1. Pin the Grype image in a make file, with its digest. Add a scan target for one image and one that scans every image the build target tagged.
 2. The gate fails on a high or critical finding that has a fix (only-fixed, fail-on high). A finding without a fix does not fail it.

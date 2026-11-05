@@ -32,8 +32,8 @@ The clock starts when a scan or an alert shows a finding that has a fix. A findi
 
 1. Read the finding: the CVE id, the package, the installed and the fixed version. `make audit` prints them.
 2. Fix it first: merge the Renovate pull request, or raise the package yourself. The base image digest in the template-owned `Dockerfile` moves through a Renovate pull request or upstream in project-template, not by hand.
-3. If a fix exists but you cannot take it within the SLA, ask the owner. Only with the owner's approval add an exception to `osv-scanner.toml` (see "Adding an osv-scanner exception"), with an `ignoreUntil` date no later than the SLA date.
-4. When the fix ships, delete the exception in the same pull request.
+3. If you cannot take the fix within the SLA, or no fix exists yet, ask the owner. Only with the owner's approval add an expiring `[[IgnoredVulns]]` entry to `osv-scanner.toml` (see "Adding an osv-scanner exception"), with an `ignoreUntil` date no later than the SLA date.
+4. When the fix ships, delete the entry in the same pull request.
 
 ## License allowlist
 
@@ -69,7 +69,16 @@ license.override = ["MIT"]
 reason = "MIT per the project repository; the registry data has no license"
 ```
 
-For a vulnerability that has no fix yet, use `[[IgnoredVulns]]` with an `id` and a `reason`; add `ignoreUntil` with a date so it does not stay forever. A finding that has a fix is not ignored: take the fix.
+For a vulnerability, `[[IgnoredVulns]]` is the one path, whether no fix exists yet or a fix exists that you cannot take within the SLA. It needs the owner's approval, an `id`, a `reason` and an `ignoreUntil` date no later than the SLA date, so it never stays forever:
+
+```toml
+[[IgnoredVulns]]
+id = "GHSA-xxxx-xxxx-xxxx"
+ignoreUntil = 2027-01-31
+reason = "owner=@alice; the fix needs a major upgrade that lands in the next sprint"
+```
+
+Take the fix first when you can. Delete the entry in the pull request that ships the fix, and renew it only with a new approval from the owner.
 
 {%- if auth == 'better-auth' %}
 
