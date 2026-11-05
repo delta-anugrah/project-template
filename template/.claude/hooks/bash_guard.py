@@ -47,9 +47,11 @@ _FEEDS = re.compile(r"(?:^|[\s;&|(])(?:(?:\S*/)?(?:ba|z|da)?sh|ssh)\b")
 _HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([\w.-]+)\2")
 _SEPARATORS = re.compile(r"[;&|()<>\n`]")
 
+# rg's -g takes its value glued, also at the end of a short-flag cluster (-uug.env).
+SHORT_GLOB = r"-[A-Za-z]*?g"
 # Case-insensitive: macOS file systems open .ENV as .env.
 SECRET = (
-    r"(?i:(?<![^\s/=])(?:\.env(?!\.(?:example|sample|template)(?![\w.-]))(?:\.[\w-]+)*(?![\w.-])"
+    r"(?i:(?:(?<![^\s/=])|(?<!\S)" + SHORT_GLOB + r")(?:\.env(?!\.(?:example|sample|template)(?![\w.-]))(?:\.[\w-]+)*(?![\w.-])"
     r"|\.(?:ssh|aws)(?:/|(?![\w.-]))|[\w.-]*\.(?:pem|key)(?![\w.-])))"
 )
 READER = r"(?:cat|less|more|head|tail|bat|batcat|nl|tac|xxd|od|strings|base64|jq|sort|uniq|cp|source|\.)\s"
@@ -340,12 +342,12 @@ def expanded_args(command: str) -> list[str]:
     return [w for w in words if EXPANDS.search(w)]
 
 
-FILTER_OPTION = r"--(?:include|exclude-dir|exclude|glob|iglob)"
+FILTER_OPTION = long_option("include", "exclude", "exclude-dir", "glob", "iglob")
 GLUED_FILTER = re.compile(FILTER_OPTION + r"=(.*)")
 NAME_SEARCH = re.compile(START + r"(?:grep|egrep|fgrep|rg)\s")
 # Read from the raw command, so a quoted value is judged as the tool gets it; a value cut short only makes it fail.
 FILTER_VALUE = re.compile(
-    r"(?<!\S)(?:" + FILTER_OPTION + r"|-g)(?:=|\s+)((?:'[^']*'|\"[^\"]*\"|[^\s'\";&|()<>`])+)"
+    r"(?<!\S)(?:" + FILTER_OPTION + r"(?:=|\s+)|" + SHORT_GLOB + r"\s*)((?:'[^']*'|\"[^\"]*\"|[^\s'\";&|()<>`])+)"
 )
 
 
@@ -366,7 +368,8 @@ def file_wildcards(command: str) -> list[str]:
         m = GLUED_FILTER.fullmatch(word)
         return bool(m) and name_filter_is_safe(m.group(1))
 
-    return [w for w in expanded_args(command) if not safe(w)] + unsafe_filters(command)
+    unsafe = unsafe_filters(command)
+    return [w for w in expanded_args(command) if unsafe or not safe(w)] + unsafe
 
 
 def unescape(word: str) -> str:

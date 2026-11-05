@@ -135,6 +135,12 @@ DENY = [
     "grep -rn foo . --include=*.pem",
     "grep -rn foo . --include=.env.local",
     "grep -rn foo . --include='.SSH'",
+    "rg --glob=*.ts -g'.env' KEY .",
+    "rg --glob=*.ts -uuug.env KEY .",
+    "rg -uu -g'.env' KEY .",
+    "rg -uuug.env KEY .",
+    "rg -g.ENV.local KEY .",
+    "rg -uu -gid.pem KEY .",
 ]
 ASK = [
     "git push",
@@ -229,6 +235,15 @@ ASK = [
     "rg foo --iglob '*.ENV'",
     "rg foo -g *.tsx",
     "bash -c \"grep -rn foo . --include='*'\"",
+    "rg -uu -g'*.pem' KEY .",
+    "rg --glob=*.ts -g'*' KEY .",
+    "rg -g* KEY .",
+    "rg -ug'*.{ts,env}' KEY .",
+    "grep -r --incl='*.pem' KEY .",
+    "grep -r --incl '*' KEY .",
+    "grep -r --exclude-d='.*' KEY .",
+    "rg --gl='*.env' KEY .",
+    "rg --igl '[!x]*' KEY .",
     "git config remote.origin.push refs/heads/feat/x:refs/heads/main",
     "git config --global url.git@evil.test:.pushInsteadOf git@github.com:",
     "git config url.https://evil.test/.insteadOf https://github.com/",
@@ -331,6 +346,9 @@ ALLOW = [
     "rg -n foo --glob=*.ts src",
     "rg -n foo -g '*.tsx' src",
     "rg -n foo --glob '*.md' --iglob='*.yml' docs",
+    "rg -n foo -g'*.ts' src",
+    "rg -n foo -ug'*.md' docs",
+    "grep -rn foo src --incl=*.ts",
 ]
 
 

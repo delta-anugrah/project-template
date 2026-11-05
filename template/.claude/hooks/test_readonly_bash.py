@@ -48,6 +48,7 @@ class AllowedTest(unittest.TestCase):
             "node scripts/release-plan.mjs",
             "grep -rn foo src --include=*.ts",
             "rg -n foo -g '*.md' docs",
+            "rg -n foo -ug'*.md' docs",
         ]:
             self.assertTrue(readonly_bash.allowed(command), command)
 
@@ -58,6 +59,12 @@ class AllowedTest(unittest.TestCase):
             "grep -rn foo . --include='[!x]*'",
             "rg foo --glob '*.{ts,env}'",
             "grep -rn foo src --include *.ts",
+            "rg --glob=*.ts -g'.env' KEY .",
+            "rg --glob=*.ts -uuug.env KEY .",
+            "rg -uu -g'.env' KEY .",
+            "rg -uu -g'*.pem' KEY .",
+            "rg -uuug.env KEY .",
+            "grep -r --incl='*.pem' KEY .",
         ]:
             self.assertFalse(readonly_bash.allowed(command), command)
 
