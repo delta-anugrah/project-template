@@ -46,8 +46,27 @@ class AllowedTest(unittest.TestCase):
             "grep -rn 'a.*b' src",
             "ls src/*.ts",
             "node scripts/release-plan.mjs",
+            "grep -rn foo src --include=*.ts",
+            "rg -n foo -g '*.md' docs",
+            "rg -n foo -ug'*.md' docs",
         ]:
             self.assertTrue(readonly_bash.allowed(command), command)
+
+    def test_name_filters_that_could_match_a_secret_are_refused(self) -> None:
+        for command in [
+            "grep -rn foo . --include=*.env",
+            "grep -rn foo . --include='*'",
+            "grep -rn foo . --include='[!x]*'",
+            "rg foo --glob '*.{ts,env}'",
+            "grep -rn foo src --include *.ts",
+            "rg --glob=*.ts -g'.env' KEY .",
+            "rg --glob=*.ts -uuug.env KEY .",
+            "rg -uu -g'.env' KEY .",
+            "rg -uu -g'*.pem' KEY .",
+            "rg -uuug.env KEY .",
+            "grep -r --incl='*.pem' KEY .",
+        ]:
+            self.assertFalse(readonly_bash.allowed(command), command)
 
     def test_release_gate_may_preview_notes(self) -> None:
         for command in [

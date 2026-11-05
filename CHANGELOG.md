@@ -14,6 +14,7 @@
 - The osv-scanner license allowlist gains `MIT-0` (nodemailer uses it), in `scripts/check-osv.mjs` and `docs/security.md`, instead of a package override.
 - Docs: new "Login with Better Auth" and "Soft delete" sections in `docs/api.md`, a Better Auth section in `docs/security.md`, DATA-9 and the PROD-1 exception in `docs/CODING-STANDARD.md`, a Login section in the README, auth rows in `docs/DOCS-MAP.md`, and the `remove-example` skill also covers `roles.ts` and the soft-delete migration.
 - Context7: the new template-owned `.mcp.json` adds one remote MCP server, Context7 (`https://mcp.context7.com/mcp`, no key), and `.claude/settings.json` enables only it (`enabledMcpjsonServers`) and allows its two read-only tools. `CLAUDE.md` tells Claude to look a library up there for the pinned version when unsure, then in the package's types, and never to guess. Any other MCP server is still not allowed: `make ai-lint` fails when `.mcp.json` is not exactly the Context7 server or `enabledMcpjsonServers` names anything else, and `.claude/settings.json` asks before an edit to `.mcp.json`. `CODEOWNERS` and `docs/DOCS-MAP.md` cover `.mcp.json`.
+- `bash_guard` lets a grep or rg name filter through without a question when it is `*.<ext>` with a common code or text extension or a plain non-secret name (`--include=*.ts`, `-g '*.md'`, `--exclude-dir=node_modules`); any other filter asks, now also when it is quoted (`--include='*.env'`, `[!x]*`, `{a,b}`, `?`, `$X`), and `readonly_bash` refuses the same filters.
 
 Upgrade notes:
 

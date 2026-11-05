@@ -78,6 +78,24 @@ def glob_targets_secret(pattern: str) -> bool:
     return any(BRACE.search(word) or _glob_aims_at_secret(word) for word in words)
 
 
+# grep and rg globs differ from the shell's (a leading * matches a dot), so only `*.<ext>` and plain names pass.
+FILTER_EXTENSIONS = frozenset(
+    "ts tsx js jsx mjs cjs mts cts json jsonc md mdx txt csv xml yml yaml toml css scss html svg vue astro "
+    "sql prisma py sh go rs java kt rb php map lock snap".split()
+)
+_STAR_EXT = re.compile(r"\*((?:\.[a-z0-9]+)+)", re.ASCII)
+_LITERAL = re.compile(r"[a-z0-9_.-]+", re.ASCII)
+
+
+def name_filter_is_safe(value: str) -> bool:
+    value = value.lower()
+    star = _STAR_EXT.fullmatch(value)
+    if star:
+        exts = star.group(1).split(".")[1:]
+        return exts[-1] in FILTER_EXTENSIONS and not {"env", "pem", "key"} & set(exts)
+    return bool(_LITERAL.fullmatch(value)) and not is_secret_name(value) and value not in SECRET_DIRS
+
+
 def project_dir(event: dict) -> pathlib.Path:
     root = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
     return pathlib.Path(root) if root else pathlib.Path.cwd()
