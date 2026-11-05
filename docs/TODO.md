@@ -87,6 +87,10 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 - [ ] Auth: split the config so the worker does not need `AUTH_SECRET` (every process that loads the config needs it today)
 - [ ] Auth: CSRF hardening for unsafe methods on cookie sessions, refusing a foreign `Origin` on the app's own routes (not exploitable today: JSON bodies and the `Idempotency-Key` header force a preflight)
 - [ ] Auth: move `AuthProvider` and the session refresh into the root layout without making a TSX file `.jinja` (a conditional file pair), so the cookie is renewed on every page (Ruling 14)
+- [ ] Auth: quote the organization and inviter names in the invitation mail, since both are user-chosen text placed next to a link
+- [ ] Auth: prune `auth."rateLimit"` rows with a periodic job (database rate-limit storage keeps one row per IP and path)
+- [ ] Auth: audit rate-limited sign-ins (429) and stop counting malformed bodies as `sign_in_failed` (DATA-8 brute-force visibility)
+- [ ] Auth tests: drop the sleeps in `settle()`, share the `post` wrapper and `AuthRows` type, and read the Mailpit ports from env in e2e
 - [ ] Soft delete: a retention job under the migrator role that purges rows deleted long ago (the app role cannot hard-delete)
 - [ ] P8 Server deploy (phase 2, `v0.10.0` proposed): `deploy/`, compose policy, `infra` pinned tag, throwaway-server test, rollback, scan-deployed, restore-drill, 🚀 DEPLOY Discord notify, `make logs`, runbooks
 - [ ] P9 DigitalOcean final check (phase 2, `v1.0.0`)
