@@ -31,14 +31,6 @@
       "matchStrings": ["(?:^|\\n)ARG PNPM_VERSION=(?<currentValue>\\S+)"],
       "depNameTemplate": "pnpm",
       "datasourceTemplate": "npm"
-    },
-    {
-      "customType": "regex",
-      "description": "The Renovate version the renovate workflow runs",
-      "managerFilePatterns": ["/(^|/)\\.github/workflows/renovate\\.yml$/"],
-      "matchStrings": ["renovate-version: (?<currentValue>\\d+\\.\\d+\\.\\d+)"],
-      "depNameTemplate": "ghcr.io/renovatebot/renovate",
-      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

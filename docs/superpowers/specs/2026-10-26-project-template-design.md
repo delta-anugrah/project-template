@@ -99,11 +99,11 @@ Copier questions. `new-project` first asks the setup mode **(user)**: **quick** 
 3. `database`: `postgres` or `none`; default `postgres` when `api` or `worker` is chosen, else `none`. `worker` requires `postgres`.
 4. `auth` (asked right after `database`): `better-auth` (email and password, users in your Postgres **(owner, slim-down)**) or `none`; default `better-auth` when `api` is chosen, else `none`; `better-auth` needs `api` and `postgres`. Quick mode takes the default **(call, auth plan)**. With `none` the render is today's, with one accepted deviation: `firstOf` (the helper that tries dev sessions, then cookies) is rendered for `none` too, so `session.ts`, `auth.test.ts` and `docs/api.md` are not byte-for-byte what they were.
 5. `github_owner`, `github_repo`, `visibility` (private or public). `new-project` defaults the owner to the gh login and the repo to the folder name, and checks both before Copier runs.
-6. `github_plan`: `free`, `pro`, `team` or `enterprise`. **This is asked first (user).** The default comes from auto-detection: `gh api orgs/<owner> --jq .plan.name` for an org, or `gh api user --jq .plan.name` for a personal account. The owner must confirm the value. A public repo on Free is treated like paid.
-7. `maintainers`: GitHub handles, used for CODEOWNERS and ruleset bypass lists; default the owner (quick mode: the gh login). `required_approvals` defaults to 0 on Free and 1 on paid plans.
-8. `domains`: staging and production. Empty by default, meaning "decide later" **(user)**.
-9. `deploy_target`: `later` (default, "not decided yet"), `do-droplet`, `aws-ec2` or `gcp-gce`. While it is `later` or a domain is empty, `make doctor` prints an INFO line that points to `make configure`. All three use the same adapter; only the docs differ (firewall, database product names).
-10. `notifications`: a Discord webhook, yes or no.
+6. `github_plan` **(owner, slim-down: leaves with release and deploy; the `release-deploy` skill asks it instead, and the question returns with the opt-in release option in phase 2)**: `free`, `pro`, `team` or `enterprise`. **This is asked first (user).** The default comes from auto-detection: `gh api orgs/<owner> --jq .plan.name` for an org, or `gh api user --jq .plan.name` for a personal account. The owner must confirm the value. A public repo on Free is treated like paid.
+7. `maintainers`: GitHub handles, used for CODEOWNERS and ruleset bypass lists; default the owner (quick mode: the gh login). `required_approvals` defaults to 0 on Free and 1 on paid plans **(owner, slim-down: `required_approvals` leaves with release and deploy; `maintainers` stays)**.
+8. `domains` **(owner, slim-down: leaves with release and deploy)**: staging and production. Empty by default, meaning "decide later" **(user)**.
+9. `deploy_target` **(owner, slim-down: leaves with release and deploy)**: `later` (default, "not decided yet"), `do-droplet`, `aws-ec2` or `gcp-gce`. While it is `later` or a domain is empty, `make doctor` prints an INFO line that points to `make configure`. All three use the same adapter; only the docs differ (firewall, database product names).
+10. `notifications` **(owner, slim-down: leaves with release and deploy)**: a Discord webhook, yes or no.
 11. `default_locale`: `id` or `en`, asked only when `web` is chosen.
 
 The first Claude session in a generated repo runs the `kickoff` skill. It re-confirms the GitHub plan, runs `make doctor`, and fills `docs/TODO.md` with the setup steps that are left.
@@ -404,10 +404,10 @@ Targets:
 | Tests | `test`, `test-integration`, `e2e`, `load`, `smoke`, `deploy-test` (phase 2) |
 | Build | `build`, `web-build`, `api-docs` |
 | Database | `db-up`, `db-migrate`, `db-new-migration NAME=`, `db-reset` (local only, guarded) |
-| Release | `deploy-staging`, `deploy-production` (optional `V=`) **(user, 2026-11-03)**; phase 2: `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
-| Repo | `github-setup`, `template-update` |
+| Release **(owner, slim-down: removed from the template; the `release-deploy` skill points at tag `v0.7.0`)** | `deploy-staging`, `deploy-production` (optional `V=`) **(user, 2026-11-03)**; phase 2: `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
+| Repo | `github-setup`, `template-update` (stays as a local target; its workflow and skill are gone **(owner, slim-down)**) |
 
-Release commands **(user, 2026-11-03)**:
+Release commands **(user, 2026-11-03; owner, slim-down: removed from the generated project in v0.8.0. The `release-deploy` skill keeps the rules and the setup steps and points at the tag `v0.7.0` as reference code, or at main commit `0ff2d66` until that tag exists. They return as an opt-in Copier question when the server deploy, phase 2, starts)**:
 
 - `make deploy-staging` (was `make promote-staging`) builds the images through `_image.yml` and moves the `staging` ref.
 - `make deploy-production` (was `make release V=`) needs no `V=`. It reads the latest GitHub Release, shows the commits since then, and suggests the next semver from the Conventional Commits. Enter accepts the suggestion, then a y/N prompt confirms. `V=` stays optional for non-interactive runs. Production retags the same image digest, with no rebuild.
@@ -416,6 +416,8 @@ Release commands **(user, 2026-11-03)**:
 - In phase 1 `make deploy-production` dispatches `release.yml` on every plan, Free included **(call, plan 6)**. The local Free-plan release in section 15 exists to keep the prod SSH key off GitHub; phase 1 has no key, so `scripts/release` ships with the server deploy (plan 8).
 - Release mode **(call, plan 6)**, one function used locally and in `release.yml`: `normal` when `origin/main` is an ancestor of `origin/staging` (the target is the staging HEAD and `main` fast-forwards to it); `hotfix` when it is not and the `main` HEAD carries no `v*` tag (the target is the `main` HEAD, which `release.yml` verifies, runs e2e on and builds first, with no branch move); otherwise `blocked`, with the message in section 10. The post-deploy image smoke of a hotfix arrives with the server deploy (phase 2); template CI keeps smoking the images.
 ## 10. Branch flow
+
+**(owner, slim-down: the staging and main moves, the approvals checks, the hotfix back-merge and the `flow-guard` job left the generated project in v0.8.0; they live in the `release-deploy` skill. `dev` stays the default branch and every PR goes into it.)**
 
 The flow is dev → staging → main **(user)**.
 
@@ -449,6 +451,8 @@ The scripts check before moving any ref:
 
 ## 11. CI/CD and deploy
 
+**(owner, slim-down: only `ci.yml`, `_verify.yml`, `pr-lint.yml` and `e2e.yml` remain in the generated project. `_image.yml`, `promote.yml`, `release.yml`, `backmerge.yml`, `eol.yml`, `renovate.yml`, `ghcr-cleanup.yml` and `template-update.yml`, their scripts, `make/release.mk` and `cliff.toml` are removed and kept as reference in tag `v0.7.0`. The Renovate GitHub App reads `renovate.json`. `e2e.yml` loses its `workflow_call` and runs on PRs and nightly only. The rows below that name a removed workflow are history until the opt-in release option returns.)**
+
 Every workflow:
 
 - pins actions to a SHA with a version comment;
@@ -464,10 +468,10 @@ Every workflow:
 | `_verify.yml` | reusable | gitleaks over the commit range (`make secrets-scan`), then `make ci` with a Postgres service; uploads reports |
 | `ci.yml` | PR into dev/main, push to dev | `_verify` |
 | `_image.yml` | `workflow_call` (inputs `sha` and `name`; plan 6 calls it) + dispatch; never on push | `check-grype-ignores`, then one matrix leg per image target, `linux/amd64` only: pushes `ghcr.io/<owner>/<repo>/<target>:sha-<40>` with SBOM + max provenance, Grype scans the pushed digest, and the `digests` output is one JSON object of target to digest (each leg uploads its digest as the artifact `digest-<name>-<target>`, so two callers in one run do not collide) |
-| `e2e.yml` (if web) | `workflow_call` with an optional input `sha` (callers: `promote.yml` always, with the promoted SHA, and `release.yml` for a hotfix only; plan 6); nightly 02:00 UTC on dev; PRs into dev/main that touch `apps/web/**`, `e2e/**`, `playwright.config.ts`, `packages/core/**` or `pnpm-lock.yaml` | `make e2e`; uploads the traces on failure |
+| `e2e.yml` (if web) | **(owner, slim-down: no `workflow_call`)** `workflow_call` with an optional input `sha` (callers: `promote.yml` always, with the promoted SHA, and `release.yml` for a hotfix only; plan 6); nightly 02:00 UTC on dev; PRs into dev/main that touch `apps/web/**`, `e2e/**`, `playwright.config.ts`, `packages/core/**` or `pnpm-lock.yaml` | `make e2e`; uploads the traces on failure |
 | `promote.yml` | dispatch (`make deploy-staging`) **(user, 2026-11-03)** | Resolves the SHA (dev HEAD by default) → runs the checks → builds images once through `_image.yml` (`sha-<40>` with SBOM + provenance attestations) → Grype scans by digest → moves the `staging` ref. Phase 2 adds: deploys staging → smoke → records the deployed digests → notify |
 | `release.yml` | dispatch (`make deploy-production`; `V=` is optional only for the make target, the workflow input `version` is required) **(user, 2026-11-03)** | Checks the release mode (section 9) and the version (above the latest release, no GitHub Release yet, not tagged at another commit; a hotfix does not need `main` to be an ancestor of `staging`) → runs the checks → moves the `main` ref (normal releases) → tags `vX.Y.Z` → retags the digest (`imagetools create`, no rebuild) → creates a GitHub Release. Phase 2 adds: staging is healthy on that SHA → deploys prod → smoke through the public URL → notify. A hotfix SHA builds and scans its image first. On Free plans the same steps run locally through `scripts/release` (section 15). Release notes **(user: every new feature and fix is listed)**: git-cliff over the commits since the previous tag, skipping merge commits. They are grouped as Breaking changes, Features, Fixes, Security, Performance and Other, and each line links its PR. Upgrade notes follow: env vars added or removed in `.env.example`, and migrations added under `db/migrations/`. The notes go into the annotated tag and the GitHub Release. The release fails if a commit in the range isn't a Conventional Commit, or if the notes are empty. `make release-notes V=` previews them, and `release-gate` checks them against the PRs merged since the last tag |
-| `pr-lint.yml` | PR opened, edited, synchronized or reopened | `scripts/check-pr.mjs` on the PR title and body, both passed through `env:`; `check-docs-impact`; job `flow-guard`: a PR base must be `dev`, or `main` for `hotfix/*` (here, not in `ci.yml`, so retargeting a PR re-runs it; check name `pr-lint / flow-guard`) |
+| `pr-lint.yml` | PR opened, edited, synchronized or reopened | `scripts/check-pr.mjs` on the PR title and body, both passed through `env:`; `check-docs-impact`; job `flow-guard` **(owner, slim-down: removed)**: a PR base must be `dev`, or `main` for `hotfix/*` (here, not in `ci.yml`, so retargeting a PR re-runs it; check name `pr-lint / flow-guard`) |
 | `rollback.yml` | dispatch | Env, version and typed confirmation → checks the image exists → rolls back with no migrations → smoke |
 | `backmerge.yml` | push to main that is not a fast-forward | Opens a PR `main → dev` **(call, plan 6)** titled `chore: back-merge main into dev`, exactly when the `main` HEAD is not an ancestor of `dev` and no open PR `main → dev` exists. In git terms this is "a push that is not a fast-forward": after a normal release `main` equals a staging commit that `dev` already holds. It uses the App token and skips with a notice without the App secrets |
 | `scan-deployed.yml` | daily 01:17 UTC + dispatch | Grype on the recorded deployed digests; one issue per environment is opened or updated, labelled `security` |
@@ -595,7 +599,7 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - `rule-reviewer`: opus, diffs against the fetched base, ends with an EVIDENCE CHECK.
   - `security-reviewer`: has a diff mode and a full-audit mode, plus the bypass classes from leak-hunter.
   - `qa-runner`: reports RAN / NOT RUN / VERDICT.
-  - `release-gate`: answers GO / NO-GO and never tags.
+  - `release-gate` **(owner, slim-down: removed with the release flow; reference in tag `v0.7.0`)**: answers GO / NO-GO and never tags.
   - `docs-sync`: checks every doc against the code using `docs/DOCS-MAP.md`. It runs before each release and monthly. The caller (the release flow) runs it and passes the result to `release-gate`, which answers NO-GO without it, because subagents cannot start subagents.
   - `db-reviewer` **(user)**: reviews migrations, queries, transactions, race conditions and idempotency against the DATA rules. It is triggered by changes under `db/` or in repositories.
   - `qa-explorer` **(user)**: black-box QA through the browser (Playwright) on local or staging, never on prod. It reports findings as P0 to P3 and writes NOT EXECUTED for anything it couldn't run. It never passes something only from reading code.
@@ -606,7 +610,7 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - `kickoff`: user-invoked, for the first session.
   - `verify`: quick or full.
   - `pre-pr`.
-  - `release`: user-invoked only. Ships in plan 6, with the release flow **(owner decision 2026-10-27)**.
+  - `release` **(owner, slim-down: replaced by `release-deploy`, a user-invoked guide with the rules, the questions to ask, the setup steps and the Grype notes; `template-update` is gone too)**: user-invoked only. Ships in plan 6, with the release flow **(owner decision 2026-10-27)**.
   - `handoff`: writes the PROGRESS entry, then prints the new-session prompt. The prompt names the plan/task/step, the branch, what is done, the exact next step, open questions, and the files to read first. In the new session, `session_brief` injects the same entry, so the prompt stays short.
   - `write-adr`.
   - `new-module`: scaffolds from `.tpl` templates.

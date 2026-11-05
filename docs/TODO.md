@@ -4,6 +4,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
+- [ ] Slim-down (v0.8.0, owner): release and deploy left the generated project (task 2). The `release-deploy` skill keeps the rules and points at tag `v0.7.0` (the owner creates it; until then the code is on `main` at `0ff2d66`). Phase 2 turns it into an opt-in Copier question; the real-GitHub checks listed under P7 below apply to that rebuilt flow, not to the template today
 - [ ] Auth plan (`v0.7.0`): all 12 tasks done, PR #16 open; merge and the `v0.7.0` tag wait for the owner, plus the manual checks in the PR (real Google sign-in, real SMTP in staging)
 - [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`), including the real-GitHub checks plan 6 deferred (roadmap, "Notes carried forward from plan 6"): `gh workflow run` dispatch and run id lookup, App-token ref moves under the rulesets, the annotated tag and `gh release create`, the GHCR retag keeping the digest, the cross-run download of `staging-digests-<sha>` and its expiry, and the real check-run name `verify / verify`
   - [ ] P7 Guards: `bash_guard` allows `gh api -X POST/PUT/DELETE` and `gh api --method PATCH` without asking (pre-existing, found in plan 6); this bypasses the deploy ask, for example `gh api --method PATCH repos/<o>/<r>/git/refs/heads/main` moves `main` and a POST to a workflow's dispatches starts a release
@@ -64,9 +65,6 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 
 Found in the plan 5 task reviews; none blocks a generated project today.
 
-- [ ] P7: the Grype registry auth and the digest merge in `_image.yml` need a real GitHub run (sandbox repo)
-- [ ] Owner decision: `ghcr-cleanup.yml` never deletes untagged versions (attestation and platform children), so they pile up
-- [ ] Template CI does not exercise `eol.yml` or `ghcr-cleanup.yml` beyond the render tests
 - [ ] Docker: the deps-stage manifest `find` is untested on a real project tree; `.npmrc` and `patches/` do not reach the deps stage; no test asserts the absence of `chown -R`
 - [ ] Worker: the heartbeat stops first during shutdown, so it goes stale during a drain longer than 30 s (consider stopping it last); the `heartbeat.ts` mention is asserted only in the README
 - [ ] Smoke: `imageConfig` says "run make build first" for any `docker inspect` failure
@@ -98,5 +96,4 @@ Found in the plan 5 task reviews; none blocks a generated project today.
 - [ ] P9 DigitalOcean final check (phase 2, `v1.0.0`)
 - [ ] Future plans in the roadmap's "Later" section: edge mode and multi-language
 - [ ] After phase 1 and 2 (owner): split repos (`repo_layout: monorepo | split`; a Next.js frontend repo and a TypeScript or Python/FastAPI backend repo; the backend's committed OpenAPI file is the contract, and the frontend repo still gets `PUBLIC_API_URL`, the CSP `connect-src` and a generated client) and language per component (Python first). Until then the focus is the TypeScript monorepo
-- [ ] Flaky test: `flow-guard` exited with git status 128 once in a test run; capture output next time
 - [ ] Flaky test: prettier/eslint failed once in a test run and passed on rerun; capture output next time

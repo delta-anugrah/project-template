@@ -125,10 +125,7 @@ def test_template_update_refreshes_the_lockfile(render):
     project = render(answers_set="web-only")
     recipe = make(project, "-n", "template-update").stdout.splitlines()
     assert recipe[-1].strip() == "pnpm install --no-frozen-lockfile"
-    skill = (project / ".claude/skills/template-update/SKILL.md").read_text()
-    assert "2. Run `make template-update`" in skill
-    assert 'COPIER_ARGS="--data auth=none"' in skill
-    assert "4. Run `make check`." in skill
+    assert not (project / ".claude/skills/template-update").exists()
 
 
 def test_update_keeps_project_extension_files(tmp_path):

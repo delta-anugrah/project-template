@@ -73,8 +73,9 @@ def test_settings_allows_work_branch_pushes_and_asks_for_the_rest(render):
     assert not any(r.startswith("Bash(git push") and "feat" in r for r in ask)
     for form in ("", " --all*", " --mirror*", " --tags*", " origin HEAD*"):
         assert f"Bash(git push{form})" in ask
-    for branch in ("dev", "staging", "main"):
+    for branch in ("dev", "main"):
         assert f"Bash(git push origin {branch}*)" in ask
+    assert "Bash(git push origin staging*)" not in ask
     force = [
         "Bash(git push --force *)",
         "Bash(git push -f *)",
@@ -129,36 +130,29 @@ def test_context7_is_the_only_mcp_server(render):
     assert ".mcp.json" in (project / ".template-owned").read_text().splitlines()
 
 
-def test_settings_asks_before_the_release_commands(render):
+def test_settings_hold_no_release_or_deploy_rules(render):
     s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
-    ask = s["permissions"]["ask"]
-    assert "Bash(make deploy-staging*)" in ask
-    assert "Bash(make deploy-production*)" in ask
+    rules = [r for kind in ("allow", "ask") for r in s["permissions"][kind]]
+    for word in ("deploy", "retag", "rollback", "ghcr", "move-branch", "staging"):
+        assert not any(word in r for r in rules), word
+    assert "Bash(make release *)" not in rules
+    assert "Bash(gh release *)" in s["permissions"]["ask"]
 
 
 HOOKS = ROOT / "template/.claude/hooks"
 # Every CLI script must be in a set, so a new one is never read-only-allowed by default.
 READ_ONLY_SCRIPTS = {
     "ai-lint",
-    "approvals-check",
     "check-attribution",
     "check-comments",
     "check-doc-links",
     "check-docs-impact",
     "check-env-example",
-    "check-eol",
     "check-grype-ignores",
     "check-osv",
     "check-pr",
     "check-workflows",
-    "ci-status",
-    "collect-image-digests",
-    "github-release",
     "mask-secrets",
-    "release-notes",  # writes only the git-ignored .release folder
-    "release-plan",
-    "staging-digests",
-    "template-version",
 }
 LOCAL_ONLY_SCRIPTS = {
     "smoke-image"
@@ -178,38 +172,27 @@ def _hook_modules():
     return bash_guard, readonly_bash
 
 
-def _bash_guard():
-    return _hook_modules()[0]
-
-
-def test_every_cli_script_is_read_only_or_guarded():
+def test_every_cli_script_is_read_only_or_local_only():
     bash_guard, readonly_bash = _hook_modules()
     cli = {
         p.stem
         for p in (ROOT / "template/scripts").glob("*.mjs")
         if CLI_ENTRY.search(p.read_text())
     }
-    guarded = set(bash_guard.DEPLOY_SCRIPTS)
-    assert not guarded & READ_ONLY_SCRIPTS
-    assert not LOCAL_ONLY_SCRIPTS & (guarded | READ_ONLY_SCRIPTS)
-    assert cli == guarded | READ_ONLY_SCRIPTS | LOCAL_ONLY_SCRIPTS
+    assert not LOCAL_ONLY_SCRIPTS & READ_ONLY_SCRIPTS
+    assert cli == READ_ONLY_SCRIPTS | LOCAL_ONLY_SCRIPTS
     for name in sorted(READ_ONLY_SCRIPTS):
         assert readonly_bash.allowed(f"node scripts/{name}.mjs"), name
         assert bash_guard.classify(f"node scripts/{name}.mjs")[0] == "allow", name
-    for name in sorted(guarded):
-        assert not readonly_bash.allowed(f"node scripts/{name}.mjs"), name
-        assert bash_guard.classify(f"node scripts/{name}.mjs")[0] == "ask", name
     for name in sorted(LOCAL_ONLY_SCRIPTS):
         assert not readonly_bash.allowed(f"node scripts/{name}.mjs"), name
+        assert bash_guard.classify(f"node scripts/{name}.mjs")[0] == "allow", name
 
 
-def test_settings_ask_for_direct_deploy_scripts(render):
-    s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
-    ask = s["permissions"]["ask"]
-    assert "Bash(make retag-images*)" in ask
-    for name in _bash_guard().DEPLOY_SCRIPTS:
-        assert f"Bash(node scripts/{name}.mjs*)" in ask
-    assert not any("deploy" in r or "retag" in r for r in s["permissions"]["allow"])
+def test_bash_guard_has_no_deploy_rule(render):
+    guard = (render(answers_set="full") / ".claude/hooks/bash_guard.py").read_text()
+    for word in ("DEPLOY_SCRIPTS", "DEPLOY_ASK", "deploy-production", "ghcr-cleanup"):
+        assert word not in guard, word
 
 
 def test_settings_denies_reading_env_files_at_any_depth(render):
@@ -299,7 +282,6 @@ AGENTS = [
     "rule-reviewer",
     "security-reviewer",
     "qa-runner",
-    "release-gate",
     "docs-sync",
     "db-reviewer",
     "qa-explorer",
@@ -355,13 +337,12 @@ SKILLS = {
     "handoff",
     "write-adr",
     "new-module",
-    "template-update",
     "write-skill",
     "new-migration",
     "remove-example",
-    "release",
+    "release-deploy",
 }
-SIDE_EFFECTS = {"kickoff", "template-update", "remove-example", "release"}
+SIDE_EFFECTS = {"kickoff", "remove-example", "release-deploy"}
 MODULE_TEMPLATES = {
     "package.json.tpl",
     "tsconfig.json.tpl",
@@ -434,75 +415,49 @@ def test_db_and_api_rules_name_soft_delete(render):
     assert "soft delete" in (rules / "api.md").read_text()
 
 
-def test_release_skill_runs_docs_sync_before_release_gate(render):
-    text = (render(answers_set="full") / ".claude/skills/release/SKILL.md").read_text()
-    body = text.split("---\n")[2]
-    assert "docs-sync" in body and "release-gate" in body
-    assert body.index("docs-sync") < body.index("make release-notes")
-    assert body.index("make release-notes") < body.index("release-gate")
-    assert body.index("release-gate") < body.index("make deploy-production")
-    assert "git fetch origin --tags" in body
-    assert "make deploy-production V=" in body
-    assert "docs/PROGRESS.md" in body
-    meta = _frontmatter(render(answers_set="full") / ".claude/skills/release/SKILL.md")
+RELEASE_REFERENCE_PATHS = [
+    "template/.github/workflows/release",
+    "template/.github/workflows/promote",
+    "template/.github/workflows/backmerge",
+    "template/.github/workflows/_image",
+    "template/.github/workflows/ghcr-cleanup",
+    "template/.github/workflows/eol",
+    "template/scripts/",
+    "template/make/release.mk.jinja",
+    "template/cliff.toml.jinja",
+]
+
+
+def test_release_deploy_skill_is_a_guide(render):
+    path = render(answers_set="full") / ".claude/skills/release-deploy/SKILL.md"
+    meta = _frontmatter(path)
+    assert meta["name"] == "release-deploy"
     assert meta["disable-model-invocation"] is True
-    assert "production" in meta["description"]
+    assert "release" in meta["description"] and "deploy" in meta["description"]
+    body = path.read_text().split("---\n")[2]
+    assert "v0.7.0" in body and "0ff2d66" in body
+    for reference in RELEASE_REFERENCE_PATHS:
+        assert reference in body, reference
+    for section in ("Rules", "Questions to ask", "Setup steps", "Grype"):
+        assert f"\n## {section}\n" in body, section
+    assert ".template-owned" in body
+    assert "opt-in" in body
 
 
-def test_release_skill_stops_on_no_go_and_asks_the_owner(render):
-    body = (
-        (render(answers_set="full") / ".claude/skills/release/SKILL.md")
-        .read_text()
-        .split("---\n")[2]
-    )
-    assert "NO-GO" in body and "GO" in body
-    assert body.index("NO-GO") < body.index("make deploy-production")
-    assert "yes" in body.lower()
-    assert "make deploy-staging" in body
-
-
-def test_release_gate_is_no_go_without_docs_sync(render):
-    text = (render(answers_set="full") / ".claude/agents/release-gate.md").read_text()
-    assert 'NO-GO with "docs-sync not run"' in text
-    assert "DOCS-SYNC:" in text and '"not run"' in text
-
-
-def test_release_gate_checks_staging_ancestry_and_missing_prs(render):
-    text = (render(answers_set="full") / ".claude/agents/release-gate.md").read_text()
-    assert "git merge-base --is-ancestor origin/main origin/staging" in text
-    assert "node scripts/release-plan.mjs" in text
-    assert "hotfix" in text
-    assert "gh pr list --state merged --base dev" in text
-    assert "gh pr list --state merged --base main" in text
-    assert "merged:>=" in text
-    assert "make release-notes" in text
-    assert "origin/dev" not in text
-
-
-def test_release_gate_commands_pass_the_read_only_hook(render):
-    # The commands the agent is told to run must be allowed for it.
-    project = render(answers_set="full")
-    hooks = project / ".claude/hooks"
-    code = (
-        "import sys; sys.path.insert(0, sys.argv[1]); import readonly_bash;"
-        "sys.exit(0 if all(readonly_bash.allowed(c) for c in sys.argv[2:]) else 1)"
-    )
-    result = run(
-        [
-            sys.executable,
-            "-c",
-            code,
-            str(hooks),
-            "git fetch origin --tags",
-            "git merge-base --is-ancestor origin/main origin/staging",
-            "node scripts/release-plan.mjs",
-            "make release-notes V=1.2.0",
-            'gh pr list --state merged --base dev --search "merged:>=2026-10-01"',
-            "gh release view v1.0.0",
-        ],
-        cwd=project,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+@pytest.mark.parametrize("answers_set", ["full", "api-only", "web-only", "free"])
+def test_release_machinery_is_not_rendered(render, answers_set):
+    project = render(answers_set=answers_set)
+    for rel in (
+        "cliff.toml",
+        "make/release.mk",
+        "scripts/release-plan.mjs",
+        "scripts/deploy-production.mjs",
+        "scripts/flow-guard.sh",
+        ".claude/agents/release-gate.md",
+        ".claude/skills/release",
+        ".claude/skills/template-update",
+    ):
+        assert not (project / rel).exists(), rel
 
 
 def test_remove_example_skill_lists_the_orders_files(render):

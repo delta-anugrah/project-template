@@ -4,27 +4,21 @@
 
 How this repo keeps its dependencies and images safe, and what to do when a scan complains. The report channel for a vulnerability is in [SECURITY.md](../SECURITY.md).
 
-Today the flow ends at an image in GHCR. Deploy comes in phase 2, so everything marked "arrives with deploy (phase 2)" is planned and does not run yet.
+Release and deploy are not set up in this project yet: the `release-deploy` skill adds them, with the release flow, the image registry and the end-of-life check. Today the flow ends at a merge into `dev`.
 
 ## Flow
 
 1. Renovate opens a pull request for a dependency update.
 2. CI runs `make ci`: checks, `make audit` (osv-scanner) and the secrets scan.
 3. A person reviews the pull request and merges it into `dev`.
-4. `.github/workflows/_image.yml` builds the images into `ghcr.io/{{ github_owner }}/{{ github_repo }}/<target>:sha-<40-character sha>` ({% for t in image_targets %}`{{ t }}`{% if not loop.last %}, {% endif %}{% endfor %}) with an SBOM and provenance from BuildKit, and Grype scans every pushed digest. A finding at or above the gate fails the build. A merge into `dev` builds no image: a manual dispatch or `.github/workflows/promote.yml` starts `.github/workflows/_image.yml`.
-5. Staging: `make deploy-staging` runs `.github/workflows/promote.yml`, which checks CI and the approvals, builds the images through `.github/workflows/_image.yml`, records their digests and moves the `staging` branch. The deploy to a staging server arrives with deploy (phase 2).
-6. Production: `make deploy-production` suggests the next version and runs `.github/workflows/release.yml`, which moves `main` (normal releases only), creates the tag, retags the scanned digests as `v<x.y.z>` without a rebuild (the digests that passed staging; for a hotfix on `main`, the images it verified and built fresh first) and creates the GitHub Release, in that order. The deploy to a production server arrives with deploy (phase 2).
 
-Renovate runs as a GitHub App. Set the repository secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY`; without them `.github/workflows/renovate.yml` skips with a notice and no Renovate pull request appears, and `.github/workflows/promote.yml` and `.github/workflows/release.yml` fail in their first job, before any image is built. `.github/workflows/backmerge.yml` skips with a notice without them, so open the `main` into `dev` pull request by hand after a hotfix. `.github/workflows/template-update.yml` reads the template's tags with the optional secret `TEMPLATE_READ_TOKEN` and skips with a notice without it.
+Renovate runs as the hosted Renovate GitHub App: install it on the repository, and it reads `renovate.json`. Without the app no Renovate pull request appears.
 
 ## Intervals
 
 - CVE fixes: immediately. Renovate raises a pull request labelled `security` the moment an advisory has a fix, outside its weekly schedule and without the 3-day hold.
 - Dependency updates: weekly, on Monday before 9am (Asia/Jakarta). Minor and patch updates are grouped per manager and held for 3 days after release.
 - Major updates: monthly. A major waits for approval on the Renovate Dependency Dashboard, so look at the dashboard once a month.
-- End of life: monthly. `.github/workflows/eol.yml` checks Node.js, PostgreSQL and the Debian base on the 1st and opens one issue labelled `eol` per product that is past end of life or within 90 days of it. If you close an issue while the product is still inside that window, the workflow opens a new issue next month.
-- Scan of the deployed images: daily, arrives with deploy (phase 2).
-- Old images: weekly. `.github/workflows/ghcr-cleanup.yml` keeps every `v*` image and the newest 20 `sha-*` images per target. It only prints what it would delete until you set the repository variable `GHCR_CLEANUP_APPLY` to `true`. It never deletes untagged versions, which are the attestation and platform children of an image, so they can pile up.
 
 ## SLA
 
@@ -36,7 +30,7 @@ The clock starts when a scan or an alert shows a finding that has a fix. A findi
 
 ## Handling a scan finding
 
-1. Read the finding: the CVE id, the package, the installed and the fixed version. `make audit` (dependencies), `make scan` (the local images) and the Grype step of `.github/workflows/_image.yml` print them.
+1. Read the finding: the CVE id, the package, the installed and the fixed version. `make audit` (dependencies) and `make scan` (the local images) print them.
 2. Fix it first: merge the Renovate pull request, or raise the package yourself. The base image digest in the template-owned `Dockerfile` moves through a Renovate pull request or upstream in project-template, not by hand.
 3. If a fix exists but you cannot take it within the SLA, add an expiring ignore (next section). It needs the owner's approval.
 4. When the fix ships, delete the ignore entry in the same pull request.
@@ -56,10 +50,6 @@ ignore:
 - Pick an expiry that is no later than the SLA date of the finding.
 - `make check-grype-ignores` (part of `make check`) fails when an entry has no valid reason, names an impossible date, or is past its date. The day itself still passes; dates count in UTC.
 - Renew an entry only with a new approval from the owner.
-
-## Rollback
-
-Rollback arrives with deploy (phase 2). The plan is to deploy the previous release image again by its digest. `.github/workflows/ghcr-cleanup.yml` never deletes a `v*` image, so the releases stay available. Until deploy exists nothing is running from this repo, so fix forward with a new commit.
 
 ## License allowlist
 

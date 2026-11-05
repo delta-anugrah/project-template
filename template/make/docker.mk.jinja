@@ -2,7 +2,7 @@
 
 .PHONY: build up down smoke scan
 
-# One image per target in the Dockerfile; _image.yml and later make files (up, smoke, scan) read the same copier list.
+# One image per target in the Dockerfile; build, up, smoke and scan read the same copier list.
 IMAGE_TARGETS = {{ image_targets | join(' ') }}
 IMAGE_PREFIX = {{ project_slug }}
 APP_VERSION ?= 0.0.0

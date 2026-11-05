@@ -503,13 +503,16 @@ def test_docs_name_the_bind_host_and_the_make_up_release(render):
 def test_docs_name_the_ci_gates_and_the_renovate_app(render):
     project = render(answers_set="full")
     readme = (project / "README.md").read_text()
-    for fact in ("RENOVATE_APP_ID", "RENOVATE_APP_PRIVATE_KEY", "`make audit`"):
-        assert fact in readme, fact
+    assert "hosted Renovate GitHub App" in readme
+    for gone in ("RENOVATE_APP_ID", "RENOVATE_APP_PRIVATE_KEY"):
+        assert gone not in readme, gone
+    assert "`make audit`" in readme
     assert "`make secrets-scan RANGE=<a>..<b>`" in readme
     assert "`make check-renovate`" in readme
     contributing = (project / "CONTRIBUTING.md").read_text()
     assert "secrets with gitleaks (`make secrets-scan`)" in contributing
-    assert ".github/workflows/ghcr-cleanup.yml" in contributing
+    assert "ghcr-cleanup" not in contributing
+    assert "Renovate GitHub App" in contributing
     assert (
         "pulls the renovate, osv-scanner, actionlint and zizmor images" in contributing
     )

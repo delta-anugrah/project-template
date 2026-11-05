@@ -18,7 +18,7 @@ configure: ## Change the project answers (components, domains, deploy target, ..
 	copier update --trust --vcs-ref=:current: $(COPIER_ARGS)
 	pnpm install --no-frozen-lockfile
 
-# Run on a clean branch off dev; resolve the .rej files by hand afterwards (see the template-update skill).
+# Run on a clean branch off dev; resolve the .rej files by hand afterwards.
 template-update: ## Pull the newest template version in, then refresh the dependencies
 	copier update --trust --defaults --conflict rej $(COPIER_ARGS)
 	pnpm install --no-frozen-lockfile
