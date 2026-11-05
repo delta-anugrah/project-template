@@ -17,6 +17,13 @@ apps/api/src/openapi-document.ts
 apps/api/src/auth/policy.ts
 apps/api/src/auth/permit.ts
 apps/api/src/auth/tenant.ts
+apps/api/src/auth/better-auth.ts
+apps/api/src/auth/auth.routes.ts
+apps/api/src/auth/better-auth-session.ts
+apps/api/src/auth/audit-events.ts
+apps/api/src/auth/audit-hooks.ts
+apps/api/src/auth/auth-mail.ts
+apps/api/src/auth/auth-cli.ts
 apps/api/src/route-coverage.int.test.ts
 apps/worker/src/runtime/**
 apps/web/src/platform/**

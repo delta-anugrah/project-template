@@ -126,6 +126,44 @@ def test_google_placeholder_key_is_named_once(render):
     assert "a placeholder google key in prod is named once" in test
 
 
+def covers(line, path):
+    """True when a `.template-owned` line (an exact path or a `dir/**` glob) names path."""
+    if line.startswith("!"):
+        return False
+    if line.endswith("/**"):
+        return path.startswith(line[:-2])
+    return line == path
+
+
+def test_better_auth_files_are_template_owned(render):
+    project = render(answers_set="full")
+    owned = (project / ".template-owned").read_text().splitlines()
+    templated = [
+        *(f"{AUTH_DIR}/{name}" for name in TEMPLATE_OWNED_AUTH_FILES),
+        "apps/api/src/testing/auth-test-kit.ts",
+        *(
+            str(p.relative_to(project))
+            for p in (project / "packages/core/src/mail").iterdir()
+        ),
+        *(
+            str(p.relative_to(project))
+            for p in (project / "apps/web/src/platform/auth").iterdir()
+        ),
+    ]
+    assert len(templated) > len(TEMPLATE_OWNED_AUTH_FILES) + 5
+    for path in templated:
+        assert any(covers(line, path) for line in owned), path
+        assert (project / path).read_text().startswith(TEMPLATE_HEADER), path
+    for path in (f"{AUTH_DIR}/roles.ts", f"{AUTH_DIR}/better-auth.test.ts"):
+        assert not any(covers(line, path) for line in owned), path
+    for page in (project / "apps/web/src/app").glob("(auth)/**/*.tsx"):
+        path = str(page.relative_to(project))
+        assert not any(covers(line, path) for line in owned), path
+    for migration in (project / "db/migrations").iterdir():
+        path = str(migration.relative_to(project))
+        assert not any(covers(line, path) for line in owned), path
+
+
 def test_env_example_lists_auth_keys(render):
     project = render(answers_set="full")
     full = (project / ".env.example").read_text()
