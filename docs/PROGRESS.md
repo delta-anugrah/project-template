@@ -2,7 +2,23 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
-## 2026-11-06 · template · Slim-down done, v0.8.0 prepared (branch feat/slim-down)
+## 2026-11-06 · template · Tags v0.7.0 and v0.8.0 released (tags v0.7.0, v0.8.0)
+
+**1. Result**
+- Tags `v0.7.0` (0ff2d66, PR #16) and `v0.8.0` (a7af086, PR #17) with GitHub Releases, on `origin` and `personal`.
+- The owner approved the expiring osv-scanner ignore for GHSA-g3hv-75wg-m249 (until 2026-12-04); its reason says so.
+- The upgrade test now renders from tag `v0.7.0`; the `release-deploy` and `load-test` skills and the template README drop the "until the tag exists" wording; CHANGELOG headings carry the date.
+
+**2. Tests**
+- `uv run pytest tests/test_upgrade.py tests/test_docs.py tests/test_supply_chain.py tests/test_claude_layer.py -m "not integration"`: 142 passed. `make lint`: pass.
+
+**3. Needed from dev**
+- [ ] Renew or drop the GHSA-g3hv-75wg-m249 ignore by 2026-12-04.
+
+**4. Next**
+- P7 GitHub setup, mirror, acceptance (`v0.9.0`).
+
+## 2026-11-06 · template · Slim-down done, v0.8.0 prepared (PR #17)
 
 **1. Result**
 - The generated project keeps only what a local-first project uses: release and deploy (workflows, scripts, `make/release.mk`, `cliff.toml`) moved into the `release-deploy` skill, Grype and the k6 load tests left (the `load-test` skill keeps how to add them back), six deploy questions left Copier, and `packages/core/src/http/` left.
@@ -17,8 +33,8 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - Not run: template CI e2e (CI only), the real-GitHub checks (the release flow left the template).
 
 **3. Needed from dev**
-- [ ] Approve the expiring osv-scanner ignore for GHSA-g3hv-75wg-m249 (until 2026-12-04), or drop it and accept red `make audit` until eslint ships the fix.
-- [ ] Create tag `v0.7.0` at `0ff2d66` so the upgrade test and the `release-deploy` skill can point at it, then approve the push, PR, squash merge and the `v0.8.0` tag.
+- [x] Approve the expiring osv-scanner ignore for GHSA-g3hv-75wg-m249 (approved 2026-11-06).
+- [x] Create tags `v0.7.0` and `v0.8.0` (done 2026-11-06).
 
 **4. Next**
 - Final whole-branch review, then push and PR (assignee `marcoabelz`, reviewer `supportusahaai`).

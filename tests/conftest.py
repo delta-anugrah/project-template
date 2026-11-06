@@ -107,7 +107,7 @@ def tagged_template_repo(dst, tag):
 
 
 def tag_at(repo, tag, ref):
-    """Makes `tag` point at `ref`; a clone already carries the tag once the owner has created it."""
+    """Makes `tag` point at `ref`; a clone already carries the tag when it exists upstream."""
     existing = git(
         repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"
     )

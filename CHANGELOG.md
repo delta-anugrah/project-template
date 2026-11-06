@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.8.0 (unreleased)
+## v0.8.0 (2026-11-06)
 
 A slim-down: the generated project keeps only what a local-first project uses. Release and deploy machinery, Grype and the k6 load tests become skills; checks use standard tools. v0.7.0 below stays as released history, and this entry lists what v0.8.0 removes from it.
 
@@ -27,7 +27,7 @@ Upgrade notes:
 - Renew or drop the `[[IgnoredVulns]]` entry for GHSA-g3hv-75wg-m249 in `.config/osv-scanner.toml` by 2026-12-04.
 - Branch protection: require the `pr-lint` check (commitlint on the PR title) instead of `pr-lint / flow-guard`, and install the Renovate GitHub App if you used the self-hosted workflow (it needed `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY`, which are no longer used).
 
-## v0.7.0 (unreleased)
+## v0.7.0 (2026-11-06)
 
 - New setup question `auth`, asked right after `database`: `better-auth` (email and password, Google, users in your Postgres) or `none`. The default is `better-auth` when you build an api, else `none`; `better-auth` needs the api and postgres. Quick mode takes the default and `new-project` prints the answer.
 - Login with Better Auth (answer `better-auth`): the api serves it under `/auth/*` (public, rate-limited, hidden from OpenAPI), with its tables in the Postgres schema `auth`. Email and password with a verified email, 12 to 128 character passwords, one-hour verify and reset links, a reset that ends every session, and answers that do not reveal whether an address has an account. Google sign-in turns on when both Google keys are set; accounts are never linked implicitly. Better Auth's own rate limits run in every environment and are stored in the database.

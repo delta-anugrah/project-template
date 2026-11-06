@@ -14,7 +14,7 @@ Nothing here runs by itself. Do the steps with the owner, one at a time, and ask
 
 ## Reference code
 
-The old code is in the project-template repo at the tag v0.7.0. The owner creates that tag; until it exists, the same code is on the template's main branch at commit 0ff2d66. Copy from these paths in that checkout:
+The old code is in the project-template repo at the tag v0.7.0 (commit 0ff2d66 on main). Copy from these paths in that checkout:
 
 ```text
 template/.github/workflows/release.yml.jinja

@@ -19,8 +19,8 @@ from conftest import (
     update_after_edits,
 )
 
-# The v0.7.0 squash merge on main; it becomes "v0.7.0" once the owner approves the tag.
-V0_7_REF = "0ff2d66"
+# The v0.7.0 tag, the squash merge 0ff2d66 on main.
+V0_7_REF = "v0.7.0"
 EXTENSION_FILES = (
     "packages/core/src/config/project-schema.ts",
     "packages/core/src/errors/project-codes.ts",
@@ -158,7 +158,8 @@ def root_clone_with_tag(tmp_path, monkeypatch, tag, ref):
     result = run(["git", "clone", "--quiet", str(conftest.ROOT), str(src)])
     assert result.returncode == 0, result.stderr
     init_repo_config(src)
-    git_ok(src, "tag", tag, ref)
+    # -f because the clone already carries the real tag.
+    git_ok(src, "tag", "-f", tag, ref)
     # An uncommitted file, so the helper has a working tree to commit on top of the tag.
     (src / "uncommitted.txt").write_text("x\n")
     monkeypatch.setattr(conftest, "ROOT", src)
@@ -176,7 +177,7 @@ def test_old_tagged_repo_accepts_a_tag_the_owner_already_created(tmp_path, monke
 def test_old_tagged_repo_refuses_a_tag_that_points_elsewhere(tmp_path, monkeypatch):
     root_clone_with_tag(tmp_path, monkeypatch, "v0.7.0", "HEAD")
     with pytest.raises(AssertionError, match="tag v0.7.0 exists at"):
-        old_tagged_template_repo(tmp_path / "tpl", "v0.7.0", V0_7_REF)
+        old_tagged_template_repo(tmp_path / "tpl", "v0.7.0", "0ff2d66")
 
 
 def no_rejects(project):
