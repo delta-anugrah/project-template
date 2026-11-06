@@ -7,7 +7,7 @@
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2026-12-04
-reason = "dev tooling only (eslint); no fix reachable in the eslint 10 line; owner approval needed to keep it past the date"
+reason = "dev tooling only (eslint); no fix reachable in the eslint 10 line; template owner approved it on 2026-11-06 until the date; renew or drop it then"
 
 # dbmate publishes one package per platform; the registry data for some of them has no license, but all are MIT.
 [[PackageOverrides]]

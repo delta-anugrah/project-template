@@ -411,7 +411,7 @@ Targets:
 | Release **(owner, slim-down: removed from the template; the `release-deploy` skill points at tag `v0.7.0`)** | `deploy-staging`, `deploy-production` (optional `V=`) **(user, 2026-11-03)**; phase 2: `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
 | Repo | `github-setup`, `template-update` (stays as a local target; its workflow and skill are gone **(owner, slim-down)**) |
 
-Release commands **(user, 2026-11-03; owner, slim-down: removed from the generated project in v0.8.0. The `release-deploy` skill keeps the rules and the setup steps and points at the tag `v0.7.0` as reference code, or at main commit `0ff2d66` until that tag exists. They return as an opt-in Copier question when the server deploy, phase 2, starts)**:
+Release commands **(user, 2026-11-03; owner, slim-down: removed from the generated project in v0.8.0. The `release-deploy` skill keeps the rules and the setup steps and points at the tag `v0.7.0` (commit `0ff2d66` on main) as reference code. They return as an opt-in Copier question when the server deploy, phase 2, starts)**:
 
 - `make deploy-staging` (was `make promote-staging`) builds the images through `_image.yml` and moves the `staging` ref.
 - `make deploy-production` (was `make release V=`) needs no `V=`. It reads the latest GitHub Release, shows the commits since then, and suggests the next semver from the Conventional Commits. Enter accepts the suggestion, then a y/N prompt confirms. `V=` stays optional for non-interactive runs. Production retags the same image digest, with no rebuild.
