@@ -58,25 +58,34 @@ def test_commitlint_rejects_ai_attribution(setup_project):
     assert clean.returncode == 0, clean.stdout + clean.stderr
 
 
-AUTO_HEADERS = [
+GIT_MERGE_HEADERS = [
+    "Merge branch 'x'",
     "Merge branch 'x' into dev",
+    "Merge remote-tracking branch 'origin/dev' into feat/x",
+]
+REJECTED_HEADERS = [
     'Revert "feat: add a module"',
     "fixup! feat: add a module",
     "squash! feat: add a module",
     "Automatic merge of x into dev",
+    "Merge pull request #1 from a/b",
+    "Merge branch x",
 ]
+TRAILER = "Co-Authored-By: Claude <noreply@anthropic.com>"
 
 
 def test_commitlint_has_no_default_ignores(setup_project):
-    # commitlint skips every rule for these headers unless defaultIgnores is off.
-    for header in AUTO_HEADERS:
-        rejected = commitlint(setup_project, f"{header}\n")
-        assert rejected.returncode != 0, header
-    trailer = "Co-Authored-By: Claude <noreply@anthropic.com>"
-    for header in AUTO_HEADERS:
-        rejected = commitlint(setup_project, f"{header}\n\n{trailer}\n")
+    # Devs merge dev into their branch, so git's own merge headers pass...
+    for header in GIT_MERGE_HEADERS:
+        passed = commitlint(setup_project, f"{header}\n")
+        assert passed.returncode == 0, header + passed.stdout + passed.stderr
+    # ...but never with AI attribution, and no other auto header skips the rules.
+    for header in [*GIT_MERGE_HEADERS, *REJECTED_HEADERS]:
+        rejected = commitlint(setup_project, f"{header}\n\n{TRAILER}\n")
         assert rejected.returncode != 0, header
         assert "no-ai-attribution" in rejected.stdout + rejected.stderr, header
+    for header in REJECTED_HEADERS:
+        assert commitlint(setup_project, f"{header}\n").returncode != 0, header
 
 
 def test_commitlint_caps_the_header_at_72_characters(setup_project):
