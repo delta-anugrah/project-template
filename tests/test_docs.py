@@ -287,6 +287,22 @@ def test_docs_map_covers_supply_chain_files(render):
         assert "docs/security.md" in row.group("docs"), area
 
 
+def test_docs_map_covers_tool_config_files(render):
+    text = (render(answers_set="full") / "docs/DOCS-MAP.md").read_text()
+    expected = {
+        ".config/gitleaks.toml": ("README.md", "CONTRIBUTING.md"),
+        "package.json": ("CONTRIBUTING.md", "docs/CODING-STANDARD.md"),
+        "commitlint.config.mjs": ("CONTRIBUTING.md", "docs/CODING-STANDARD.md"),
+    }
+    for area, docs in expected.items():
+        row = re.search(
+            rf"^\| `{re.escape(area)}`\s+\|(?P<docs>.*)\|$", text, re.MULTILINE
+        )
+        assert row, area
+        for doc in docs:
+            assert f"`{doc}`" in row.group("docs"), (area, doc)
+
+
 def test_readme_points_release_and_deploy_to_the_skill(render):
     text = (render(answers_set="full") / "README.md").read_text()
     section = text.split("## Release", 1)[1].split("\n## ", 1)[0]
@@ -306,6 +322,14 @@ def test_readme_points_release_and_deploy_to_the_skill(render):
         "promote.yml",
     ):
         assert gone not in text, gone
+
+
+def test_readme_treats_gh_as_optional_and_has_no_retag_wording(render):
+    text = (render(answers_set="full") / "README.md").read_text()
+    assert "Install Docker, gh," not in text
+    assert "`gh` is optional" in text
+    assert "promotable by retag" not in text
+    assert "one image serves every environment" in text
 
 
 def test_contributing_and_claude_md_do_not_document_a_release_flow(render):

@@ -189,6 +189,13 @@ def test_bash_guard_has_no_deploy_rule(render):
         assert word not in guard, word
 
 
+def test_ci_cd_rule_does_not_scope_a_deploy_folder(render):
+    text = (render(answers_set="full") / ".claude/rules/ci-cd.md").read_text()
+    assert "deploy/**" not in text
+    assert "# CI and build rules" in text
+    assert "deploy" not in text.lower()
+
+
 def test_settings_denies_reading_env_files_at_any_depth(render):
     s = json.loads((render(answers_set="full") / ".claude/settings.json").read_text())
     assert "Read(**/.env)" in s["permissions"]["deny"]
@@ -430,7 +437,7 @@ RELEASE_KEPT_FILE_EDITS = [
     "flow-guard",
     ".claude/hooks/bash_guard.py",
     ".claude/settings.json",
-    "renovate.json",
+    ".github/renovate.json",
     "customManager",
     "make/release.mk",
     "Makefile",
