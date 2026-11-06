@@ -28,21 +28,12 @@ it("exempts reusable workflow call jobs from timeout-minutes", () => {
     "name: t\non: push\npermissions: {}\njobs:\n  verify:\n    uses: ./.github/workflows/_verify.yml\n";
   expect(checkWorkflow(text, "t.yml")).toEqual([]);
 });
-it("requires a full commit SHA", () => {
-  const steps =
-    "      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n";
-  expect(check(workflow({ steps }))).toContain("pin to a full commit SHA");
-});
-it("requires a version comment", () => {
-  const steps = CHECKOUT.replace(" # v7.0.1", "");
-  expect(check(workflow({ steps }))).toContain("version comment");
-});
-it("requires persist-credentials false on checkout", () => {
-  const steps = `      - uses: actions/checkout@${SHA} # v7.0.1\n`;
-  expect(check(workflow({ steps }))).toContain("persist-credentials");
-});
-it("rejects pull_request_target", () => {
-  expect(check(workflow({ on: "on: pull_request_target\n" }))).toContain("pull_request_target");
+it("leaves pins, credentials and triggers to zizmor", () => {
+  const unpinned = "      - uses: actions/checkout@v4\n";
+  expect(check(workflow({ steps: unpinned }))).toBe("");
+  expect(check(workflow({ on: "on: pull_request_target\n" }))).toBe("");
+  const noPersist = `      - uses: actions/checkout@${SHA} # v7.0.1\n`;
+  expect(check(workflow({ steps: noPersist }))).toBe("");
 });
 it("requires top-level permissions to be exactly an empty map", () => {
   expect(check(workflow({ permissions: "permissions: write-all\n" }))).toContain(

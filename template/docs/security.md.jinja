@@ -22,7 +22,7 @@ Renovate runs as the hosted Renovate GitHub App: install it on the repository, a
 
 ## SLA
 
-The clock starts when a scan or an alert shows a finding that has a fix. A finding without a fix does not fail a gate.
+The clock starts when a scan or an alert shows a finding. Any finding fails `make audit`, with or without a fix; the only way past it is an owner-approved, expiring `[[IgnoredVulns]]` entry in `osv-scanner.toml`.
 
 - Critical: 48h
 - High: 7d
@@ -53,7 +53,7 @@ The clock starts when a scan or an alert shows a finding that has a fix. A findi
 - MPL-2.0
 - LGPL-3.0-or-later
 
-LGPL-3.0-or-later is there because Next's optional `sharp` ships libvips under it. The list lives in `scripts/check-osv.mjs`.
+LGPL-3.0-or-later is there because Next's optional `sharp` ships libvips under it. The list lives in `make/supply-chain.mk` (`OSV_LICENSES`), which `make audit` hands to osv-scanner as `--licenses`.
 
 ## Adding an osv-scanner exception
 

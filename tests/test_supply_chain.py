@@ -1,3 +1,4 @@
+import datetime
 import json
 import re
 import tomllib
@@ -196,23 +197,18 @@ def test_check_renovate_runs_the_pinned_strict_validator(render):
     assert "docker run --rm" in recipe and ":/repo" in recipe
 
 
-def test_ci_runs_check_renovate_and_audit_after_check(render):
+def test_ci_runs_audit_after_check_and_leaves_the_renovate_image_out(render):
     project = render(answers_set="full")
     ci = next(
         line
         for line in (project / "Makefile").read_text().splitlines()
         if line.startswith("ci:")
     )
-    assert ci.split("##")[0].split() == [
-        "ci:",
-        "check",
-        "check-renovate",
-        "audit",
-    ]
+    assert ci.split("##")[0].split() == ["ci:", "check", "audit"]
     dry = make(project, "-n", "ci").stdout
-    assert "renovate-config-validator" in dry
-    assert "scripts/check-osv.mjs" in dry
-    # check stays Docker-free; the validator needs Docker so it belongs to ci only.
+    assert "osv-scanner" in dry
+    # The validator pulls a 1 GB image: it stays a manual target, outside check and ci.
+    assert "renovate" not in dry.replace(str(project), "")
     assert "renovate-config-validator" not in make(project, "-n", "check").stdout
     assert "osv-scanner" not in make(project, "-n", "check").stdout
 
@@ -247,33 +243,40 @@ def make_lines(project):
     return (project / "make/supply-chain.mk").read_text().splitlines()
 
 
-def test_audit_runs_the_pinned_osv_scanner_into_the_judge(render):
+def audit_licenses(project):
+    """The allowlist `make audit` hands to osv-scanner, in order."""
+    recipe = make(project, "-n", "audit").stdout
+    (flag,) = re.findall(r"--licenses=(\S+)", recipe)
+    return flag.split(",")
+
+
+def test_osv_uses_native_license_flag(render):
     project = render(answers_set="full")
     assert any(OSV_PIN.match(line) for line in make_lines(project))
     recipe = make(project, "-n", "audit").stdout
     assert "docker run --rm" in recipe and ":/repo:ro" in recipe
     assert (
-        "scan source --lockfile pnpm-lock.yaml --format json"
-        " --config osv-scanner.toml --licenses --all-packages"
+        "scan source --lockfile pnpm-lock.yaml --config osv-scanner.toml --licenses="
     ) in recipe
-    assert recipe.strip().endswith("| node scripts/check-osv.mjs")
+    # osv-scanner judges alone: its exit code is the gate, with no JSON report and no pipe.
+    assert "check-osv" not in recipe and "|" not in recipe
+    assert "--format json" not in recipe and "--all-packages" not in recipe
+    assert "MIT-0" not in audit_licenses(project)
+    assert audit_licenses(project)[:2] == ["MIT", "ISC"]
 
 
 def test_audit_joins_ci_and_leaves_check_free_of_docker(render):
     project = render(answers_set="full")
-    assert "check-osv" not in make(project, "-n", "check").stdout
-    assert "check-osv" in make(project, "-n", "ci").stdout
+    assert "osv-scanner" not in make(project, "-n", "check").stdout
+    assert "osv-scanner" in make(project, "-n", "ci").stdout
 
 
-def test_secrets_scan_needs_a_range(render):
-    project = render(answers_set="full")
-    refused = make(project, "secrets-scan")
-    assert refused.returncode != 0
-    assert "RANGE" in refused.stderr
-    blank = make(project, "secrets-scan", "RANGE=")
-    assert blank.returncode != 0
-    recipe = make(project, "-n", "secrets-scan", "RANGE=aaa..bbb").stdout
-    assert 'gitleaks git --log-opts="aaa..bbb" --redact --no-banner' in recipe
+def test_secrets_scan_recipe_reads_the_shas_from_the_environment(render):
+    recipe = (render(answers_set="full") / "make/supply-chain.mk").read_text()
+    # Quoted env vars, never make expansion, so a sha cannot inject shell text.
+    assert '"$$BASE_SHA^{commit}"' in recipe and "$${HEAD_SHA:-HEAD}" in recipe
+    assert "$(BASE_SHA)" not in recipe and "$(HEAD_SHA)" not in recipe
+    assert "RANGE" not in recipe
 
 
 def test_osv_config_is_project_data(render):
@@ -284,11 +287,19 @@ def test_osv_config_is_project_data(render):
     text = (project / "osv-scanner.toml").read_text()
     assert HEADER not in text
     assert "project owns" in text.splitlines()[0]
-    overrides = tomllib.loads(text)["PackageOverrides"]
+    config = tomllib.loads(text)
+    overrides = config["PackageOverrides"]
     assert overrides
     for override in overrides:
         assert override["reason"] and override["ecosystem"] == "npm"
         assert override["license"]["override"]
+    # Any finding fails the audit, so a shipped exception must carry a reason and an expiry date.
+    for ignored in config.get("IgnoredVulns", []):
+        assert ignored["id"] and ignored["reason"]
+        assert isinstance(ignored["ignoreUntil"], datetime.date)
+    comments = " ".join(line for line in text.splitlines() if line.startswith("#"))
+    assert "[[IgnoredVulns]]" in comments and "ignoreUntil" in comments
+    assert "owner" in comments and "any" in comments.lower()
 
 
 def gitleaks_action(project):
@@ -327,7 +338,7 @@ def test_gitleaks_version_matches_template_ci(render):
 def test_audit_files_render_in_every_set(render, answers_set):
     project = render(answers_set=answers_set)
     assert (project / "osv-scanner.toml").is_file()
-    assert (project / "scripts/check-osv.mjs").is_file()
+    assert not (project / "scripts/check-osv.mjs").exists()
     assert (project / ".github/actions/setup-gitleaks/action.yml").is_file()
 
 
@@ -428,14 +439,18 @@ def test_security_doc_has_spec_sections(render):
     # One path for a fixable and an unfixable finding: no text may say a fixable finding is not ignored.
     assert "is not ignored" not in text
     assert "no fix exists yet or a fix exists" in exception
-    assert "ignoreUntil" in (project / "osv-scanner.toml").read_text()
     assert "[[PackageOverrides]]" in section("Adding an osv-scanner exception")
+    # osv-scanner fails on any finding, with or without a fix; the one way past is an expiring exception.
+    assert "does not fail a gate" not in text
+    sla = section("SLA")
+    assert "Any finding fails `make audit`" in sla and "with or without a fix" in sla
+    assert "owner" in sla and "[[IgnoredVulns]]" in sla
 
 
 def test_security_doc_license_list_is_the_one_the_gate_uses(render):
     project = render(answers_set="full")
-    script = "import('./scripts/check-osv.mjs').then((m) => console.log(JSON.stringify(m.LICENSE_ALLOWLIST)))"
-    allowed = json.loads(run(["node", "-e", script], cwd=project).stdout)
+    allowed = audit_licenses(project)
+    assert "`OSV_LICENSES`" in (project / "docs/security.md").read_text()
     listed = re.findall(
         r"^- (\S+)$",
         (project / "docs/security.md")

@@ -102,10 +102,14 @@ class AllowedTest(unittest.TestCase):
 
     def test_read_only_scripts_stay_allowed(self) -> None:
         for command in [
-            "node scripts/check-osv.mjs",
+            "node scripts/check-doc-links.mjs",
             "node scripts/ai-lint.mjs",
         ]:
             self.assertTrue(readonly_bash.allowed(command), command)
+
+    def test_removed_make_targets_are_denied(self) -> None:
+        for command in ["make check-comments", "make check check-comments"]:
+            self.assertFalse(readonly_bash.allowed(command), command)
 
     def test_everything_else_is_denied(self) -> None:
         for command in [

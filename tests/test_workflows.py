@@ -1,8 +1,9 @@
+import os
 import re
 
 import pytest
 import yaml
-from conftest import TEMPLATE_ROOT, git_ok, init_repo, run
+from conftest import TEMPLATE_ROOT, git_ok, init_repo, make, run
 
 # A conditional file name such as `{% if 'web' in components %}e2e.yml{% endif %}`.
 CONDITIONAL_NAME = re.compile(r"^\{%.*?%\}(?P<name>.+?)\{%.*?%\}$")
@@ -23,15 +24,64 @@ def test_pr_lint_checks_the_title_and_never_the_branch_flow(render):
     assert "edited" in lint[True]["pull_request"]["types"]
 
 
-def test_check_pr_uses_the_shared_parser(render):
+def test_pr_lint_checks_the_title_with_commitlint(render):
     project = render(answers_set="full")
-    script = (project / "scripts" / "check-pr.mjs").read_text()
-    assert 'import { CONVENTIONAL_TITLE } from "./conventional.mjs";' in script
-    assert "build|chore" not in script
-    assert "new RegExp" not in script
-    shared = (project / "scripts" / "conventional.mjs").read_text()
-    assert shared.count("export const CONVENTIONAL_TITLE") == 1
-    assert "parseCommit" not in shared
+    flow = yaml.safe_load((project / ".github/workflows/pr-lint.yml").read_text())
+    job = flow["jobs"]["pr-lint"]
+    # The title reaches the shell through env, never inline in the script.
+    assert job["env"] == {"PR_TITLE": "${{ github.event.pull_request.title }}"}
+    runs = [step["run"] for step in job["steps"] if "run" in step]
+    assert 'echo "$PR_TITLE" | pnpm exec commitlint' in runs
+    assert runs.index("pnpm install --frozen-lockfile --ignore-scripts") < runs.index(
+        'echo "$PR_TITLE" | pnpm exec commitlint'
+    )
+    assert not any("${{" in run for run in runs)
+    assert job["permissions"] == {"contents": "read"}
+    for gone in ("check-pr", "check-docs-impact", "PR_BODY", "gh api"):
+        assert gone not in (project / ".github/workflows/pr-lint.yml").read_text()
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "check-attribution",
+        "check-comments",
+        "check-docs-impact",
+        "check-pr",
+        "check-osv",
+        "conventional",
+    ],
+)
+def test_standard_tools_replace_the_custom_check_scripts(render, script):
+    scripts = render(answers_set="full") / "scripts"
+    assert not (scripts / f"{script}.mjs").exists()
+    assert not (scripts / f"{script}.test.ts").exists()
+    assert not (scripts / "secrets-range.sh").exists()
+
+
+def test_kept_scripts_hold_only_what_no_standard_tool_covers(render):
+    scripts = render(answers_set="full") / "scripts"
+    policy = (scripts / "check-workflows.mjs").read_text()
+    for covered_by_zizmor in (
+        "persist-credentials",
+        "pull_request_target",
+        "[0-9a-f]{40}",
+    ):
+        assert covered_by_zizmor not in policy, covered_by_zizmor
+    for kept in ("timeout-minutes", "cancel-in-progress", "must be exactly {}"):
+        assert kept in policy, kept
+    lint = (scripts / "ai-lint.mjs").read_text()
+    for gone in ("attribution", "AI_LINT_BASE", "PR_BODY", "check-attribution"):
+        assert gone.lower() not in lint.lower(), gone
+
+
+def test_commitlint_config_owns_the_attribution_rule(render):
+    project = render(answers_set="full")
+    text = (project / "commitlint.config.mjs").read_text()
+    assert "no-ai-attribution" in text and '"header-max-length"' in text
+    assert (project / ".husky/commit-msg").read_text().splitlines()[1:] == [
+        'pnpm exec commitlint --edit "$1"'
+    ]
 
 
 @pytest.mark.integration
@@ -58,14 +108,13 @@ def test_verify_scans_the_commit_range_for_secrets(render):
     )
     # Event values reach the shell through env, never inline in the script.
     assert "${{" not in scan["run"]
-    assert 'bash scripts/secrets-range.sh "$BASE_SHA" "$HEAD_SHA"' in scan["run"]
+    assert scan["run"] == "make secrets-scan"
 
 
 @pytest.fixture
-def commits(tmp_path):
-    """A repo of three commits, oldest first."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
+def commits(render):
+    """A rendered project that is a repo of three commits, oldest first."""
+    repo = render(answers_set="full")
     init_repo(repo)
     shas = []
     for n in range(3):
@@ -84,6 +133,17 @@ def commits(tmp_path):
     return repo, shas
 
 
+def fake_gitleaks(tmp_path):
+    """A PATH with a gitleaks that only logs its arguments; returns the log file and the PATH."""
+    log = tmp_path / "gitleaks.log"
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    fake = bin_dir / "gitleaks"
+    fake.write_text(f'#!/bin/bash\necho "$*" >> "{log}"\n')
+    fake.chmod(0o755)
+    return log, f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
 @pytest.mark.parametrize(
     "case,expect",
     [
@@ -94,7 +154,7 @@ def commits(tmp_path):
         ("force-pushed away", "{c2}"),
     ],
 )
-def test_secrets_range_falls_back_to_the_head(render, commits, case, expect):
+def test_secrets_scan_falls_back_to_the_head(commits, tmp_path, case, expect):
     repo, (c0, c1, c2) = commits
     bases = {
         "pull request": c0,
@@ -103,10 +163,24 @@ def test_secrets_range_falls_back_to_the_head(render, commits, case, expect):
         "empty before": "",
         "force-pushed away": "a" * 40,
     }
-    script = render(answers_set="full") / "scripts/secrets-range.sh"
-    result = run(["bash", str(script), bases[case], c2], cwd=repo)
+    log, path = fake_gitleaks(tmp_path)
+    # CI hands the shas over as env vars, which make reads as variables.
+    env = {"PATH": path, "BASE_SHA": bases[case], "HEAD_SHA": c2}
+    result = make(repo, "secrets-scan", extra_env=env)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == expect.format(c0=c0, c1=c1, c2=c2)
+    assert log.read_text().strip() == (
+        f"git --log-opts={expect.format(c0=c0, c1=c1, c2=c2)} --redact --no-banner"
+    )
+
+
+def test_secrets_scan_without_shas_scans_the_history_up_to_head(commits, tmp_path):
+    repo, _ = commits
+    log, path = fake_gitleaks(tmp_path)
+    result = make(
+        repo, "secrets-scan", extra_env={"PATH": path}, drop=("BASE_SHA", "HEAD_SHA")
+    )
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().strip() == "git --log-opts=HEAD --redact --no-banner"
 
 
 def test_workflows_are_template_owned(render):
@@ -137,10 +211,10 @@ def test_rendered_workflow_files_match_template_sources(render):
         assert rendered.read_bytes() == path.read_bytes(), path.name
 
 
-def test_verify_workflow_gives_ai_lint_the_commit_history(render):
+def test_verify_workflow_has_the_full_history_and_no_ai_lint_base(render):
     text = (render(answers_set="full") / ".github/workflows/_verify.yml").read_text()
     assert "fetch-depth: 0" in text
-    assert "AI_LINT_BASE: origin/${{ github.base_ref || 'dev' }}" in text
+    assert "AI_LINT_BASE" not in text
 
 
 def test_every_workflow_follows_policy(render):

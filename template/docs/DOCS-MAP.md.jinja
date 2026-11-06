@@ -1,6 +1,6 @@
 # Docs map
 
-Maps each code area to the docs it affects (MAINT-7). A PR that touches an area must also touch one of its docs, or say `- Docs: not needed: <reason>` in the PR body. A doc entry ending in `/` means any file under that folder. Add a row for every new area.
+Maps each code area to the docs it affects (MAINT-7). A change that touches an area should also touch one of its docs, or say `- Docs: not needed: <reason>` in the PR body; the `docs_guard` hook, the `docs-sync` agent and reviewers use this map. A doc entry ending in `/` means any file under that folder. Add a row for every new area.
 
 | Code area (glob)               | Docs to update                         |
 | ------------------------------ | -------------------------------------- |

@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor configure template-update setup dev start format check-format fmt fmt-check lint typecheck test test-hooks mask dup-check check-docs check-comments check-workflows check-env-example ai-lint lint-workflows check ci
+.PHONY: help doctor configure template-update setup dev start format check-format fmt fmt-check lint typecheck test test-hooks mask dup-check check-docs check-workflows check-env-example ai-lint lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -68,9 +68,6 @@ dup-check: ## Find duplicated code
 check-docs: ## Check doc links and rule IDs
 	node scripts/check-doc-links.mjs
 
-check-comments: ## Check comments (one line, no dead code)
-	node scripts/check-comments.mjs
-
 ACTIONLINT = rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 ZIZMOR = ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9
 
@@ -97,9 +94,9 @@ lint-workflows:
 	@echo "make lint-workflows is renamed: use make check-workflows" >&2
 	@$(MAKE) --no-print-directory check-workflows
 
-check: check-format lint typecheck test dup-check check-docs check-comments check-workflows check-env-example ai-lint ## Run every check
+check: check-format lint typecheck test dup-check check-docs check-workflows check-env-example ai-lint ## Run every check
 
-ci: check check-renovate audit ## Run what CI runs
+ci: check audit ## Run what CI runs
 
 -include make/*.mk
 -include project.mk

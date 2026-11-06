@@ -143,13 +143,8 @@ HOOKS = ROOT / "template/.claude/hooks"
 # Every CLI script must be in a set, so a new one is never read-only-allowed by default.
 READ_ONLY_SCRIPTS = {
     "ai-lint",
-    "check-attribution",
-    "check-comments",
     "check-doc-links",
-    "check-docs-impact",
     "check-env-example",
-    "check-osv",
-    "check-pr",
     "check-workflows",
     "mask-secrets",
 }
@@ -587,7 +582,6 @@ def test_remove_example_skill_names_the_matches_that_stay(render):
         "apps/api/src/auth/policy.ts",
         "packages/core/src/logger/logger.test.ts",
         "packages/tooling/eslint.test.mjs",
-        "scripts/check-pr.test.ts",
         "scripts/gen-postman.mjs",
         "scripts/gen-postman.test.ts",
         "make/db.mk",

@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import {
-  checkAttribution,
   checkBacktickPaths,
   checkClaudeMd,
   checkFrontmatter,
@@ -130,12 +129,6 @@ it("falls back to the working-tree symlink when AGENTS.md is untracked", () => {
   const git = () => ({ status: 0, stdout: "" });
   expect(checkRepo(git, () => "CLAUDE.md")).toEqual([]);
   expect(checkRepo(git, () => null)).not.toEqual([]);
-});
-it("flags AI attribution in commit messages and the PR body", () => {
-  const trailer = "Co-Authored-By: Claude <noreply@anthropic.com>";
-  expect(checkAttribution(`feat: x\n\n${trailer}\n`, "")).not.toEqual([]);
-  expect(checkAttribution("feat: x\n", trailer)).not.toEqual([]);
-  expect(checkAttribution("feat: x\n", "")).toEqual([]);
 });
 it("reports hook tests that fail", () => {
   expect(runHookTests(() => ({ status: 1, stdout: "", stderr: "boom" }))).not.toEqual([]);

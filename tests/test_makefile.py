@@ -208,6 +208,16 @@ def test_ci_no_longer_lists_lint_workflows_and_help_text_is_new(render):
     assert not [line for line in help_lines if line.startswith("lint-workflows\t")]
 
 
+def test_check_no_longer_has_the_comment_check(render):
+    project = render(answers_set="full")
+    text = (project / "Makefile").read_text()
+    assert "check-comments" not in text
+    assert run(["make", "-n", "check-comments"], cwd=project).returncode != 0
+    help_targets = [line.split("\t")[0] for line in make(project, "help").splitlines()]
+    assert "check-comments" not in help_targets
+    assert "check-comments" not in make(project, "-n", "check")
+
+
 def test_lint_workflows_alias_prints_rename(render, tmp_path):
     project = render(answers_set="full")
     bin_dir, log = fake_bin(tmp_path, docker=docker_script(True), node="exit 0")

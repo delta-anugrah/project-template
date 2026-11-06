@@ -3,19 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const USES = /^\s*(?:-\s+)?uses:\s*(?<ref>\S+)(?<rest>.*)$/;
-const PINNED = /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-f]{40}$/;
+// zizmor covers pins, credentials and triggers; this covers the three rules it has no audit for.
 const EXPRESSION = /\$\{\{.*?\}\}/g;
 const JOB_KEY = /^ {2}[\w-]+:\s*$/;
-
-/** @param {string[]} lines @param {number} start @returns {string} */
-function stepBlock(lines, start) {
-  const indent = (lines[start] ?? "").search(/\S/);
-  const end = lines.findIndex(
-    (line, i) => i > start && /^\s*- /.test(line) && line.search(/\S/) <= indent,
-  );
-  return lines.slice(start, end === -1 ? undefined : end).join("\n");
-}
 
 /** @param {string[]} lines @returns {string[][]} */
 function jobBlocks(lines) {
@@ -24,25 +14,6 @@ function jobBlocks(lines) {
   const body = lines.slice(first + 1);
   const starts = body.flatMap((line, i) => (JOB_KEY.test(line) ? [i] : []));
   return starts.map((from, n) => body.slice(from, starts[n + 1]));
-}
-
-/** @param {string[]} lines @param {string} file @returns {string[]} */
-function checkUses(lines, file) {
-  return lines.flatMap((line, i) => {
-    const match = USES.exec(line);
-    const { ref, rest = "" } = match?.groups ?? {};
-    if (ref === undefined || ref.startsWith("./")) return [];
-    if (!PINNED.test(ref)) return [`${file}: ${ref} must pin to a full commit SHA`];
-    const found = [];
-    if (!/#\s*v\d/.test(rest)) found.push(`${file}: ${ref} needs a version comment (# vX.Y.Z)`);
-    if (
-      ref.startsWith("actions/checkout@") &&
-      !/persist-credentials:\s*false/.test(stepBlock(lines, i))
-    ) {
-      found.push(`${file}: actions/checkout needs persist-credentials: false`);
-    }
-    return found;
-  });
 }
 
 /** @param {string[]} code @param {string} file @returns {string[]} */
@@ -68,16 +39,13 @@ export function checkWorkflow(text, file) {
   const lines = text.split("\n");
   const code = lines.filter((line) => !line.trimStart().startsWith("#"));
   const found = checkTopLevel(code, file);
-  if (code.some((line) => /\bpull_request_target\b/.test(line))) {
-    found.push(`${file}: pull_request_target is not allowed`);
-  }
   for (const job of jobBlocks(lines)) {
     const isCall = job.some((line) => /^ {4}uses:/.test(line));
     if (!isCall && !job.some((line) => /^ {4}timeout-minutes:/.test(line))) {
       found.push(`${file}: job ${(job[0] ?? "").trim().replace(/:$/, "")} needs timeout-minutes`);
     }
   }
-  return [...found, ...checkUses(lines, file)];
+  return found;
 }
 
 /** @param {string} dir */

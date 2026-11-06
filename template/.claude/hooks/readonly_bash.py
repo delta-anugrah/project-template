@@ -11,7 +11,7 @@ from hooklib import pre_tool, read_event
 
 END = r"(?=\s|$)"
 LAST = r"\s*$"
-TARGETS = "check|test|lint|typecheck|ai-lint|test-hooks|check-docs|check-comments|check-format|check-workflows|check-env-example|doctor"
+TARGETS = "check|test|lint|typecheck|ai-lint|test-hooks|check-docs|check-format|check-workflows|check-env-example|doctor"
 MAKE_TARGET = r"(?:" + TARGETS + r")"
 # smoke-image starts containers: the generic `node scripts/*.mjs` allow must not reach it.
 SIDE_EFFECT_SCRIPTS = "smoke-image"

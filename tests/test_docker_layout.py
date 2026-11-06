@@ -282,17 +282,25 @@ def test_make_build_defaults_git_sha_to_head(render):
 
 
 @pytest.mark.parametrize(
-    ("answers_set", "api_url", "proxy"),
-    [("full", True, True), ("web-only", False, True), ("worker-only", False, False)],
+    ("answers_set", "api_url", "claude_proxy", "readme_proxy"),
+    [
+        ("full", True, True, True),
+        ("web-only", False, True, False),
+        ("worker-only", False, False, False),
+    ],
 )
-def test_docs_name_the_image_settings(render, answers_set, api_url, proxy):
+def test_docs_name_the_image_settings(
+    render, answers_set, api_url, claude_proxy, readme_proxy
+):
     project = render(answers_set=answers_set)
     readme = (project / "README.md").read_text()
     claude = (project / "CLAUDE.md").read_text()
     for text in (readme, claude):
         assert "NEXT_PUBLIC_API_URL" not in text
         assert ("reads `PUBLIC_API_URL` at runtime" in text) == api_url
-        assert ("set `TRUST_PROXY` to the number of proxies" in text) == proxy
+    # Only the api has rate limits that key on the client address.
+    assert ("set `TRUST_PROXY` to the number of proxies" in claude) == claude_proxy
+    assert ("set `TRUST_PROXY` to the number of proxies" in readme) == readme_proxy
     if "worker" in answers_set or answers_set == "full":
         assert (
             "`apps/worker/src/healthcheck.ts`" in readme
@@ -503,12 +511,12 @@ def test_docs_name_the_ci_gates_and_the_renovate_app(render):
     for gone in ("RENOVATE_APP_ID", "RENOVATE_APP_PRIVATE_KEY"):
         assert gone not in readme, gone
     assert "`make audit`" in readme
-    assert "`make secrets-scan RANGE=<a>..<b>`" in readme
-    assert "`make check-renovate`" in readme
+    assert "`make secrets-scan`" in readme and "BASE_SHA" in readme
+    assert "RANGE" not in readme
+    assert "`make check-renovate`" in readme and "not part of `make ci`" in readme
     contributing = (project / "CONTRIBUTING.md").read_text()
     assert "secrets with gitleaks (`make secrets-scan`)" in contributing
     assert "ghcr-cleanup" not in contributing
     assert "Renovate GitHub App" in contributing
-    assert (
-        "pulls the renovate, osv-scanner, actionlint and zizmor images" in contributing
-    )
+    assert "pulls the osv-scanner, actionlint and zizmor images" in contributing
+    assert "renovate image" not in contributing

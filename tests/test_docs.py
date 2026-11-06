@@ -200,13 +200,66 @@ def test_docs_of_every_answer_set_cite_only_rendered_paths(render, answers_set):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_generated_scripts_obey_comment_rule(render):
+@pytest.mark.parametrize(
+    ("answers_set", "has_web"),
+    [("full", True), ("web-only", True), ("api-only", False), ("worker-only", False)],
+)
+def test_sec8_names_the_client_errors_exception_only_with_web(
+    render, answers_set, has_web
+):
+    row = standard_row(render(answers_set=answers_set), "SEC-8")
+    if has_web:
+        exception = row.rstrip(" |").rsplit("|", 1)[1]
+        for part in ("`POST /client-errors`", "4096 bytes", "one log line", "hosted"):
+            assert part in exception, part
+    else:
+        assert row.endswith("| None |") and "client-errors" not in row
+
+
+def test_rules_cite_the_standard_tools_not_the_deleted_scripts(render):
     project = render(answers_set="full")
-    result = run(
-        ["node", "scripts/check-comments.mjs", "scripts", ".claude/hooks"], cwd=project
+    for rule in ("MAINT-7", "MAINT-8", "PROD-5", "GIT-1"):
+        row = standard_row(project, rule)
+        for gone in (
+            "check-docs-impact",
+            "check-comments",
+            "check-attribution",
+            "check-pr",
+        ):
+            assert gone not in row, (rule, gone)
+    assert "no-ai-attribution" in standard_row(project, "GIT-1")
+    assert "check-doc-links" in standard_row(project, "MAINT-7")
+    assert "rule-reviewer" in standard_row(project, "MAINT-8")
+    docs_map = (project / "docs/DOCS-MAP.md").read_text()
+    assert "must also touch" not in docs_map
+
+
+@pytest.mark.parametrize("answers_set", ["full", "free"])
+def test_no_rendered_file_cites_a_deleted_check(render, answers_set):
+    project = render(answers_set=answers_set)
+    gone = (
+        "check-pr",
+        "check-osv",
+        "check-docs-impact",
+        "check-attribution",
+        "check-comments",
+        "secrets-range",
+        "conventional.mjs",
+        "AI_LINT_BASE",
+        "RANGE=",
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "checked" in result.stdout and "checked 0 " not in result.stdout
+    hits = [
+        f"{path.relative_to(project)}: {word}"
+        for path in sorted(project.rglob("*"))
+        if path.is_file()
+        and not path.is_symlink()
+        and ".git" not in path.parts
+        # The hook test names the removed target to prove the hook denies it.
+        and path.name != "test_readonly_bash.py"
+        for word in gone
+        if word in path.read_text(errors="ignore")
+    ]
+    assert hits == []
 
 
 def test_docs_map_has_plan_one_rows(render):
