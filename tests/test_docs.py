@@ -306,7 +306,7 @@ def test_docs_map_covers_tool_config_files(render):
 def test_readme_points_release_and_deploy_to_the_skill(render):
     text = (render(answers_set="full") / "README.md").read_text()
     section = text.split("## Release", 1)[1].split("\n## ", 1)[0]
-    assert "`release-deploy`" in section and "v0.7.0" in section
+    assert "the slash command /release-deploy" in section and "v0.7.0" in section
     assert "make template-update" in text
     # The raw commit hash stays in the skill, never in the generated README.
     assert "0ff2d66" not in text
@@ -352,3 +352,41 @@ def test_docs_map_has_no_release_rows(render):
     text = (render(answers_set="full") / "docs/DOCS-MAP.md").read_text()
     for area in ("make/release.mk", "cliff.toml"):
         assert f"`{area}`" not in text, area
+
+
+@pytest.mark.parametrize(
+    ("answers_set", "has_web"),
+    [("full", True), ("web-only", True), ("api-only", False), ("worker-only", False)],
+)
+def test_prod2_names_the_unscrubbed_client_errors_message_only_with_web(
+    render, answers_set, has_web
+):
+    row = standard_row(render(answers_set=answers_set), "PROD-2")
+    if has_web:
+        exception = row.rstrip(" |").rsplit("|", 1)[1]
+        for part in ("`POST /client-errors`", "500 characters", "no scrubbing"):
+            assert part in exception, part
+    else:
+        assert row.endswith("| None |") and "no scrubbing" not in row
+
+
+def test_security_invitation_needs_the_invite_id_and_verification_before_live(render):
+    text = (render(answers_set="full") / "docs/security.md").read_text()
+    assert (
+        "whoever signs up with the invited address and holds the invitation id" in text
+    )
+    assert "Add email verification before going live" in text
+    assert "can be accepted by whoever signs up with the invited address (" not in text
+
+
+def test_user_only_skills_are_run_by_slash_command_in_the_docs(render):
+    project = render(answers_set="full")
+    readme = (project / "README.md").read_text()
+    assert "run the slash command /load-test" in readme
+    assert "run the slash command /release-deploy" in readme
+    assert "as the slash command /release-deploy" in (project / "CLAUDE.md").read_text()
+    for name in ("README.md", "CLAUDE.md", "CONTRIBUTING.md", "docs/security.md"):
+        text = (project / name).read_text()
+        assert not re.search(
+            r"ask (Claude )?for the `(load-test|release-deploy)`", text
+        )

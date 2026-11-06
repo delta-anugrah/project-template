@@ -30,7 +30,7 @@ Run `make configure` to change your answers later, for example to add a componen
 
 ## Release
 
-This project has no release or deploy machinery yet. When you need it, ask Claude for the `release-deploy` skill: it keeps the rules, the questions to ask and the setup steps, and points at the template tag v0.7.0 as reference code (until the template owner creates that tag, the skill names where the same code lives).
+This project has no release or deploy machinery yet. When you need it, run the slash command /release-deploy: it keeps the rules, the questions to ask and the setup steps, and points at the template tag v0.7.0 as reference code (until the template owner creates that tag, the skill names where the same code lives).
 {%- if database == 'postgres' %}
 
 ## Database
@@ -57,7 +57,7 @@ This project has no release or deploy machinery yet. When you need it, ask Claud
 
 ## API
 
-Run `make dev` to start the local Postgres and the api in watch mode{% if 'web' in components %} (and the web app){% endif %}; `make api-dev` starts only the api (`API_PORT`, default 3000). `GET /health` answers once it runs. `docs/api.md` covers the error shape, request IDs, logs, health and security settings. `apps/api/src/modules/orders/` is the example module (create with `Idempotency-Key`, a tenant-scoped get, a cursor-paginated list); copy its shape for new modules, and `docs/api.md` explains it. Run `make api-docs` after a route or schema change: it regenerates `packages/contracts/openapi.json`, the Postman v3 collection in `postman/collections/` and the TypeScript types in `packages/contracts/src/api-types.gen.ts` (open the repo folder in Postman and pick an environment from `postman/environments/`; `baseUrl` defaults to `http://localhost:3000`). `make check` fails when they are stale. There are no load tests yet: ask Claude for the `load-test` skill when you want k6 scripts for the api.
+Run `make dev` to start the local Postgres and the api in watch mode{% if 'web' in components %} (and the web app){% endif %}; `make api-dev` starts only the api (`API_PORT`, default 3000). `GET /health` answers once it runs. `docs/api.md` covers the error shape, request IDs, logs, health and security settings. `apps/api/src/modules/orders/` is the example module (create with `Idempotency-Key`, a tenant-scoped get, a cursor-paginated list); copy its shape for new modules, and `docs/api.md` explains it. Run `make api-docs` after a route or schema change: it regenerates `packages/contracts/openapi.json`, the Postman v3 collection in `postman/collections/` and the TypeScript types in `packages/contracts/src/api-types.gen.ts` (open the repo folder in Postman and pick an environment from `postman/environments/`; `baseUrl` defaults to `http://localhost:3000`). `make check` fails when they are stale. There are no load tests yet: run the slash command /load-test when you want k6 scripts for the api.
 {%- if auth == 'better-auth' %}
 
 ### Login

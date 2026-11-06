@@ -128,7 +128,7 @@ describe("loadConfig", () => {
     ]);
   });
 {%- endif %}
-{%- if 'api' in components or 'web' in components %}
+{%- if 'api' in components %}
   it("TRUST_PROXY defaults to 0 and rejects 6 and -1", () => {
     expect(loadConfig(MINIMAL_ENV).TRUST_PROXY).toBe(0);
     expect(loadConfig({ ...MINIMAL_ENV, TRUST_PROXY: "5" }).TRUST_PROXY).toBe(5);

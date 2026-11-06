@@ -1,5 +1,6 @@
 import re
 
+import conftest
 import copier
 import pytest
 import yaml
@@ -7,7 +8,9 @@ from conftest import (
     REMOVED_ANSWERS,
     commit_all,
     git,
+    git_ok,
     init_repo,
+    init_repo_config,
     load_answers,
     make,
     old_tagged_template_repo,
@@ -147,6 +150,33 @@ def test_update_from_v0_7_drops_removed_answers_and_files(tmp_path):
     for old_file in (".github/workflows/release.yml", ".grype.yaml"):
         assert not (proj / old_file).exists(), old_file
     assert no_rejects(proj) == []
+
+
+def root_clone_with_tag(tmp_path, monkeypatch, tag, ref):
+    """Stands in for this repo after the owner created `tag`: a clone that carries it."""
+    src = tmp_path / "root"
+    result = run(["git", "clone", "--quiet", str(conftest.ROOT), str(src)])
+    assert result.returncode == 0, result.stderr
+    init_repo_config(src)
+    git_ok(src, "tag", tag, ref)
+    # An uncommitted file, so the helper has a working tree to commit on top of the tag.
+    (src / "uncommitted.txt").write_text("x\n")
+    monkeypatch.setattr(conftest, "ROOT", src)
+
+
+def test_old_tagged_repo_accepts_a_tag_the_owner_already_created(tmp_path, monkeypatch):
+    root_clone_with_tag(tmp_path, monkeypatch, "v0.7.0", V0_7_REF)
+    dst = old_tagged_template_repo(tmp_path / "tpl", "v0.7.0", V0_7_REF)
+    tagged = git_ok(dst, "rev-parse", "v0.7.0^{commit}").stdout.strip()
+    wanted = git_ok(dst, "rev-parse", f"{V0_7_REF}^{{commit}}").stdout.strip()
+    assert tagged == wanted
+    assert git_ok(dst, "rev-parse", "HEAD").stdout.strip() != tagged
+
+
+def test_old_tagged_repo_refuses_a_tag_that_points_elsewhere(tmp_path, monkeypatch):
+    root_clone_with_tag(tmp_path, monkeypatch, "v0.7.0", "HEAD")
+    with pytest.raises(AssertionError, match="tag v0.7.0 exists at"):
+        old_tagged_template_repo(tmp_path / "tpl", "v0.7.0", V0_7_REF)
 
 
 def no_rejects(project):

@@ -105,13 +105,26 @@ def tagged_template_repo(dst, tag):
     return dst
 
 
+def tag_at(repo, tag, ref):
+    """Makes `tag` point at `ref`; a clone already carries the tag once the owner has created it."""
+    existing = git(
+        repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"
+    )
+    if existing.returncode != 0:
+        git_ok(repo, "tag", tag, ref)
+        return
+    wanted = git_ok(repo, "rev-parse", f"{ref}^{{commit}}").stdout.strip()
+    found = existing.stdout.strip()
+    assert found == wanted, f"tag {tag} exists at {found} but the test needs {wanted}"
+
+
 def old_tagged_template_repo(dst, tag, ref):
     """A clone of this repo where `tag` points at `ref` and the working tree sits on top as a new commit."""
     git_ok(ROOT, "rev-parse", "--verify", f"{ref}^{{commit}}")
     result = run(["git", "clone", "--quiet", str(ROOT), str(dst)])
     assert result.returncode == 0, result.stderr
     init_repo_config(dst)
-    git_ok(dst, "tag", tag, ref)
+    tag_at(dst, tag, ref)
     git_ok(dst, "rm", "-rq", "--", ".")
     shutil.copytree(
         ROOT,

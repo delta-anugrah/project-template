@@ -44,7 +44,7 @@
 - `make build`: build every app image as `{{ project_slug }}-<target>:local` from the `Dockerfile` (needs Docker); `APP_VERSION` and `GIT_SHA` label it{% if 'web' in components and 'api' in components %}; the web image reads `PUBLIC_API_URL` at runtime, so set it where the container runs, not at build time{% endif %}{% if 'api' in components %}; behind a reverse proxy set `TRUST_PROXY` to the number of proxies, only when the app is reachable only through them{% endif %}.
 - `make up`, `make down`, `make smoke`: run the whole stack from the images in Docker (compose profile `full`), stop it, and smoke-test every built image (non-root, no package manager, healthy, right release).
 - `make template-update`: pull the newest template version in (`copier update --trust --defaults --conflict rej`, then `pnpm install --no-frozen-lockfile`); run it on a clean branch off dev and resolve the reject files (.rej) by hand.
-- Release and deploy are not part of this repo yet: ask for the `release-deploy` skill when the owner wants them.
+- Release and deploy are not part of this repo yet: the owner runs the `release-deploy` skill as the slash command /release-deploy when they want them (it is user-invoked only, so do not try to start it yourself).
 - `make help`: list every target.
 
 ## 4. Rules
