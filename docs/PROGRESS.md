@@ -12,7 +12,7 @@ Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / ta
 - Docs: `CHANGELOG.md` (v0.8.0 with upgrade notes), spec (slim-down note and sections 4, 5, 6.6, 7, 8, 9, 11, 12, 13, 14, 15, 18), roadmap (new row and notes), `README.md`, `docs/TODO.md`, template `README.md`, `docs/DOCS-MAP.md` (rows for `package.json`, `commitlint.config.mjs`, gitleaks) and `.claude/rules/ci-cd.md`.
 
 **2. Tests**
-- `make lint`: pass. `make test`: 599 passed in 1:01:27.
+- `make lint`: pass. `make test`: 599 passed in 1:01:27 locally; template CI after the final fixes: see PR #17.
 - `make test-integration ANSWERS=`: full 10 passed (15:40), free 1 passed (2:37), api-only 4 passed (3:38), web-only 5 passed (3:32), worker-only 4 passed (2:39), other 17 passed (14:30).
 - Not run: template CI e2e (CI only), the real-GitHub checks (the release flow left the template).
 
