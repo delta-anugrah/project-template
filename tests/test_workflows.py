@@ -31,9 +31,11 @@ def test_pr_lint_checks_the_title_with_commitlint(render):
     # The title reaches the shell through env, never inline in the script.
     assert job["env"] == {"PR_TITLE": "${{ github.event.pull_request.title }}"}
     runs = [step["run"] for step in job["steps"] if "run" in step]
-    assert 'echo "$PR_TITLE" | pnpm exec commitlint' in runs
+    # printf, not echo: a title such as "-n x" must not read as an echo option.
+    lint = "printf '%s\\n' \"$PR_TITLE\" | pnpm exec commitlint"
+    assert lint in runs
     assert runs.index("pnpm install --frozen-lockfile --ignore-scripts") < runs.index(
-        'echo "$PR_TITLE" | pnpm exec commitlint'
+        lint
     )
     assert not any("${{" in run for run in runs)
     assert job["permissions"] == {"contents": "read"}

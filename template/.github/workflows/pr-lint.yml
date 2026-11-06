@@ -29,4 +29,4 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: echo "$PR_TITLE" | pnpm exec commitlint
+      - run: printf '%s\n' "$PR_TITLE" | pnpm exec commitlint

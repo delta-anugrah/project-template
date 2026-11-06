@@ -16,6 +16,8 @@ function noAiAttribution({ raw }) {
 
 export default {
   extends: ["@commitlint/config-conventional"],
+  // Without this, Merge, Revert, fixup! and squash! headers skip every rule, the attribution rule too.
+  defaultIgnores: false,
   plugins: [{ rules: { "no-ai-attribution": noAiAttribution } }],
   rules: {
     "no-ai-attribution": [ERROR, "always"],

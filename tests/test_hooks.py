@@ -58,6 +58,27 @@ def test_commitlint_rejects_ai_attribution(setup_project):
     assert clean.returncode == 0, clean.stdout + clean.stderr
 
 
+AUTO_HEADERS = [
+    "Merge branch 'x' into dev",
+    'Revert "feat: add a module"',
+    "fixup! feat: add a module",
+    "squash! feat: add a module",
+    "Automatic merge of x into dev",
+]
+
+
+def test_commitlint_has_no_default_ignores(setup_project):
+    # commitlint skips every rule for these headers unless defaultIgnores is off.
+    for header in AUTO_HEADERS:
+        rejected = commitlint(setup_project, f"{header}\n")
+        assert rejected.returncode != 0, header
+    trailer = "Co-Authored-By: Claude <noreply@anthropic.com>"
+    for header in AUTO_HEADERS:
+        rejected = commitlint(setup_project, f"{header}\n\n{trailer}\n")
+        assert rejected.returncode != 0, header
+        assert "no-ai-attribution" in rejected.stdout + rejected.stderr, header
+
+
 def test_commitlint_caps_the_header_at_72_characters(setup_project):
     result = commitlint(setup_project, "feat: " + "x" * 67)
     assert result.returncode != 0

@@ -282,25 +282,18 @@ def test_make_build_defaults_git_sha_to_head(render):
 
 
 @pytest.mark.parametrize(
-    ("answers_set", "api_url", "claude_proxy", "readme_proxy"),
-    [
-        ("full", True, True, True),
-        ("web-only", False, True, False),
-        ("worker-only", False, False, False),
-    ],
+    ("answers_set", "api_url", "proxy"),
+    [("full", True, True), ("web-only", False, False), ("worker-only", False, False)],
 )
-def test_docs_name_the_image_settings(
-    render, answers_set, api_url, claude_proxy, readme_proxy
-):
+def test_docs_name_the_image_settings(render, answers_set, api_url, proxy):
     project = render(answers_set=answers_set)
     readme = (project / "README.md").read_text()
     claude = (project / "CLAUDE.md").read_text()
     for text in (readme, claude):
         assert "NEXT_PUBLIC_API_URL" not in text
         assert ("reads `PUBLIC_API_URL` at runtime" in text) == api_url
-    # Only the api has rate limits that key on the client address.
-    assert ("set `TRUST_PROXY` to the number of proxies" in claude) == claude_proxy
-    assert ("set `TRUST_PROXY` to the number of proxies" in readme) == readme_proxy
+        # Only the api reads TRUST_PROXY, for its rate limits.
+        assert ("set `TRUST_PROXY` to the number of proxies" in text) == proxy
     if "worker" in answers_set or answers_set == "full":
         assert (
             "`apps/worker/src/healthcheck.ts`" in readme
@@ -513,7 +506,7 @@ def test_docs_name_the_ci_gates_and_the_renovate_app(render):
     assert "`make audit`" in readme
     assert "`make secrets-scan`" in readme and "BASE_SHA" in readme
     assert "RANGE" not in readme
-    assert "`make check-renovate`" in readme and "not part of `make ci`" in readme
+    assert "check-renovate" not in readme
     contributing = (project / "CONTRIBUTING.md").read_text()
     assert "secrets with gitleaks (`make secrets-scan`)" in contributing
     assert "ghcr-cleanup" not in contributing

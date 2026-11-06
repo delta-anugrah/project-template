@@ -1,4 +1,4 @@
-# The project owns this file: project-template never updates it after the first render. Add one [[PackageOverrides]] per exception, each with a reason.
+# The project owns this file: project-template never updates it after the first render. Every entry needs a reason.
 # make audit reads it, and osv-scanner fails on any finding. The one way past a vulnerability is an expiring [[IgnoredVulns]] entry (id, reason, ignoreUntil) with the owner's approval, for a finding with no fix or one you cannot take within the SLA.
 # Use license.override for a license the registry data lacks.
 # An entry for a package the project does not use is harmless.

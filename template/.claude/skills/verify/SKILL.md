@@ -17,7 +17,6 @@ Run from the repo root and read the output before claiming anything.
 
 - `make ci` needs Docker. If Docker is not running, run `make check` instead and list `make audit` as NOT RUN with that reason. Without Docker `make check` also skips actionlint and zizmor (it prints a notice and still passes), so list those as NOT RUN too.
 - `make secrets-scan` (CI runs it before `make ci`; it scans the whole history up to HEAD unless `BASE_SHA` is set) runs outside `make ci`; list it as NOT RUN unless you ran it.
-- `make check-renovate` is not part of `make ci` (its image is over 1 GB). Run it only when `renovate.json` changed, and list it as NOT RUN then if Docker is not running.
 - If a check fails, fix the cause and rerun from the failed step. Never disable a test, add a lint ignore or loosen a type to get green.
 - A test that already failed before your change: prove it on a clean checkout (for example a scratch `git worktree`), then tell the user. Never use plain `git stash`: it is shared by every worktree and session.
 

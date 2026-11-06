@@ -8,9 +8,6 @@ import yaml
 from conftest import ROOT, make, run
 
 HEADER = "# managed by project-template: change it upstream"
-IMAGE_PIN = re.compile(
-    r"^RENOVATE = ghcr\.io/renovatebot/renovate:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$"
-)
 OSV_PIN = re.compile(
     r"^OSV_SCANNER = ghcr\.io/google/osv-scanner:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$"
 )
@@ -142,7 +139,8 @@ def test_renovate_reads_every_image_pin_in_the_make_files(render, answers_set):
         ]
         assert js_match_all(pattern, text) == expected, path.name
     pins = "".join(p.read_text() for p in make_files(project))
-    assert len(PINNED_IMAGE.findall(pins)) >= 4
+    # actionlint, zizmor and osv-scanner are the pins every set holds.
+    assert len(PINNED_IMAGE.findall(pins)) >= 3
     assert not js_match_all(pattern, "IMAGE_PREFIX = demo-shop\n")
 
 
@@ -187,14 +185,26 @@ def test_renovate_files_are_template_owned(render):
     assert text.splitlines()[0] == HEADER
 
 
-def test_check_renovate_runs_the_pinned_strict_validator(render):
-    project = render(answers_set="full")
-    text = (project / "make/supply-chain.mk").read_text()
-    assert any(IMAGE_PIN.match(line) for line in text.splitlines())
-    recipe = make(project, "-n", "check-renovate").stdout
-    assert "--entrypoint renovate-config-validator" in recipe
-    assert recipe.strip().endswith("--strict renovate.json")
-    assert "docker run --rm" in recipe and ":/repo" in recipe
+@pytest.mark.parametrize("answers_set", ["full", "free", "web-only"])
+def test_no_check_renovate_target_or_renovate_image(render, answers_set):
+    project = render(answers_set=answers_set)
+    assert make(project, "-n", "check-renovate").returncode != 0
+    assert not any(line.startswith("RENOVATE =") for line in make_lines(project)), (
+        "the renovate image pin is gone"
+    )
+    help_targets = [
+        line.split("\t")[0] for line in make(project, "help").stdout.splitlines()
+    ]
+    assert "check-renovate" not in help_targets
+    mentions = [
+        str(path.relative_to(project))
+        for path in sorted(project.rglob("*"))
+        if path.is_file()
+        and not path.is_symlink()
+        and ".git" not in path.relative_to(project).parts
+        and "check-renovate" in path.read_text(errors="ignore")
+    ]
+    assert mentions == []
 
 
 def test_ci_runs_audit_after_check_and_leaves_the_renovate_image_out(render):
@@ -207,9 +217,7 @@ def test_ci_runs_audit_after_check_and_leaves_the_renovate_image_out(render):
     assert ci.split("##")[0].split() == ["ci:", "check", "audit"]
     dry = make(project, "-n", "ci").stdout
     assert "osv-scanner" in dry
-    # The validator pulls a 1 GB image: it stays a manual target, outside check and ci.
     assert "renovate" not in dry.replace(str(project), "")
-    assert "renovate-config-validator" not in make(project, "-n", "check").stdout
     assert "osv-scanner" not in make(project, "-n", "check").stdout
 
 
@@ -219,18 +227,6 @@ def test_renovate_files_render_in_every_set(render, answers_set):
     assert (project / "renovate.json").is_file()
     assert not (project / ".github/workflows/renovate.yml").exists()
     assert (project / "make/supply-chain.mk").is_file()
-
-
-@pytest.mark.integration
-def test_check_renovate_accepts_the_config_and_rejects_a_bad_one(render):
-    project = render(answers_set="free")
-    ok = make(project, "check-renovate")
-    assert ok.returncode == 0, ok.stdout + ok.stderr
-    config = renovate_config(project)
-    config["notARenovateKey"] = True
-    (project / "renovate.json").write_text(json.dumps(config))
-    bad = make(project, "check-renovate")
-    assert bad.returncode != 0
 
 
 def test_renovate_groups_every_pnpm_pin_in_one_pr(render):
@@ -293,13 +289,18 @@ def test_osv_config_is_project_data(render):
     for override in overrides:
         assert override["reason"] and override["ecosystem"] == "npm"
         assert override["license"]["override"]
+        # An override only fixes a license; it never hides a package or its vulnerabilities.
+        assert not override.get("ignore")
+        assert not override.get("vulnerability", {}).get("ignore")
+        assert not override.get("license", {}).get("ignore")
     # Any finding fails the audit, so a shipped exception must carry a reason and an expiry date.
     for ignored in config.get("IgnoredVulns", []):
         assert ignored["id"] and ignored["reason"]
         assert isinstance(ignored["ignoreUntil"], datetime.date)
-    comments = " ".join(line for line in text.splitlines() if line.startswith("#"))
-    assert "[[IgnoredVulns]]" in comments and "ignoreUntil" in comments
-    assert "owner" in comments and "any" in comments.lower()
+    assert set(config) <= {"PackageOverrides", "IgnoredVulns"}
+    # Line 1 does not tell the project to hide vulnerabilities with PackageOverrides.
+    assert "[[PackageOverrides]]" not in text.splitlines()[0]
+    assert "osv-scanner fails on any finding" in text.splitlines()[1]
 
 
 def gitleaks_action(project):
