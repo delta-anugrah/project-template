@@ -10,6 +10,15 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEMPLATE_ROOT = ROOT
 ANSWERS_DIR = ROOT / "tests" / "answers"
+# The deploy questions v0.7.0 asked and the release-deploy skill asks now, with the values the old `full` set used.
+REMOVED_ANSWERS = {
+    "github_plan": "team",
+    "required_approvals": 1,
+    "domain_staging": "staging.example.test",
+    "domain_production": "app.example.test",
+    "deploy_target": "do-droplet",
+    "notifications_discord": False,
+}
 
 
 def run(cmd, cwd=None, env=None, stdin=None):
@@ -59,14 +68,18 @@ def git_ok(cwd, *args):
     return result
 
 
-def init_repo(cwd, branch="main"):
-    git_ok(cwd, "init", "-b", branch)
+def init_repo_config(cwd):
     # Background auto-maintenance can repack objects while copier clones the repo.
     git_ok(cwd, "config", "gc.auto", "0")
     git_ok(cwd, "config", "maintenance.auto", "false")
 
 
-def commit_all(cwd, message):
+def init_repo(cwd, branch="main"):
+    git_ok(cwd, "init", "-b", branch)
+    init_repo_config(cwd)
+
+
+def commit_all(cwd, message, *extra):
     git_ok(cwd, "add", "-A")
     git_ok(
         cwd,
@@ -76,6 +89,7 @@ def commit_all(cwd, message):
         "user.email=t@example.test",
         "commit",
         "--no-verify",
+        *extra,
         "-m",
         message,
     )
@@ -89,6 +103,39 @@ def tagged_template_repo(dst, tag):
     init_repo(dst)
     commit_all(dst, "init")
     git_ok(dst, "tag", tag)
+    return dst
+
+
+def tag_at(repo, tag, ref):
+    """Makes `tag` point at `ref`; a clone already carries the tag once the owner has created it."""
+    existing = git(
+        repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"
+    )
+    if existing.returncode != 0:
+        git_ok(repo, "tag", tag, ref)
+        return
+    wanted = git_ok(repo, "rev-parse", f"{ref}^{{commit}}").stdout.strip()
+    found = existing.stdout.strip()
+    assert found == wanted, f"tag {tag} exists at {found} but the test needs {wanted}"
+
+
+def old_tagged_template_repo(dst, tag, ref):
+    """A clone of this repo where `tag` points at `ref` and the working tree sits on top as a new commit."""
+    git_ok(ROOT, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    result = run(["git", "clone", "--quiet", str(ROOT), str(dst)])
+    assert result.returncode == 0, result.stderr
+    init_repo_config(dst)
+    tag_at(dst, tag, ref)
+    git_ok(dst, "rm", "-rq", "--", ".")
+    shutil.copytree(
+        ROOT,
+        dst,
+        symlinks=True,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns(*TEMPLATE_COPY_IGNORE),
+    )
+    # A clean CI checkout equals the cloned HEAD, so the commit may be empty.
+    commit_all(dst, "current working tree", "--allow-empty")
     return dst
 
 

@@ -28,11 +28,3 @@ def test_template_ci_passes_workflow_policy(setup_project):
     script = setup_project / "scripts/check-workflows.mjs"
     result = run(["node", str(script), str(ROOT / ".github/workflows")])
     assert result.returncode == 0, result.stdout + result.stderr
-
-
-@pytest.mark.integration
-def test_template_repo_follows_comment_rule(setup_project):
-    script = setup_project / "scripts/check-comments.mjs"
-    targets = [str(ROOT / "scripts"), str(ROOT / "tests")]
-    result = run(["node", str(script), *targets])
-    assert result.returncode == 0, result.stdout + result.stderr

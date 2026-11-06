@@ -2,7 +2,6 @@ import { defineConfig, devices } from "@playwright/test";
 import type { E2EOptions } from "./e2e/fixtures.ts";
 
 const OUTPUT_DIR = "e2e/.output";
-const WEB_LOG = `${OUTPUT_DIR}/web.log`;
 const SERVER_START_MS = 120_000;
 // eslint-disable-next-line no-restricted-properties -- make e2e passes the ports; the app's own config never reads them
 const { E2E_WEB_PORT{% if 'api' in components %}, E2E_API_PORT{% endif %} } = process.env;
@@ -13,28 +12,11 @@ const webPort = Number(E2E_WEB_PORT);
 {%- if 'api' in components %}
 const apiPort = Number(E2E_API_PORT);
 if (apiPort === webPort) throw new Error("E2E_API_PORT and E2E_WEB_PORT must differ");
-// The same build again without APP_ENV=test, on the next port that is neither of them.
-const outsideTestPort = webPort + 1 === apiPort ? apiPort + 1 : webPort + 1;
-{%- else %}
-// The same build again, one port up, without APP_ENV=test.
-const outsideTestPort = webPort + 1;
 {%- endif %}
 const baseURL = `http://127.0.0.1:${webPort}`;
-const outsideTestURL = `http://127.0.0.1:${outsideTestPort}`;
 {%- if 'api' in components %}
 const apiURL = `http://127.0.0.1:${apiPort}`;
 {%- endif %}
-
-/** One production web server (next start) on loopback; its output goes to a log file the specs can read. */
-function webServer(port: number, appEnv: string, log: string) {
-  return {
-    command: `mkdir -p ${OUTPUT_DIR} && pnpm --dir apps/web run start --hostname 127.0.0.1 > ${log} 2>&1`,
-    url: `http://127.0.0.1:${port}`,
-    env: { PORT: String(port), APP_ENV: appEnv },
-    reuseExistingServer: false,
-    timeout: SERVER_START_MS,
-  };
-}
 
 export default defineConfig<E2EOptions>({
   testDir: "e2e",
@@ -44,8 +26,6 @@ export default defineConfig<E2EOptions>({
   reporter: [["list"], ["html", { outputFolder: `${OUTPUT_DIR}/report`, open: "never" }]],
   use: {
     baseURL,
-    outsideTestURL,
-    webLog: WEB_LOG,
 {%- if 'api' in components %}
     apiURL,
 {%- endif %}
@@ -76,17 +56,21 @@ export default defineConfig<E2EOptions>({
         AUTH_DEV_SESSIONS: "true",
         API_CORS_ORIGINS: baseURL,
 {%- if auth == 'better-auth' %}
-        // The verify and reset links point at the api; Mailpit (make db-up) catches the mail.
         AUTH_SECRET: "e2e-secret-e2e-secret-e2e-secret-32",
         AUTH_BASE_URL: apiURL,
-        SMTP_URL: "smtp://127.0.0.1:1025",
 {%- endif %}
       },
       reuseExistingServer: false,
       timeout: SERVER_START_MS,
     },
 {%- endif %}
-    webServer(webPort, "test", WEB_LOG),
-    webServer(outsideTestPort, "local", `${OUTPUT_DIR}/web-outside-test.log`),
+    {
+      // One production web server (next start) on loopback; its output goes to a log file for debugging.
+      command: `mkdir -p ${OUTPUT_DIR} && pnpm --dir apps/web run start --hostname 127.0.0.1 > ${OUTPUT_DIR}/web.log 2>&1`,
+      url: baseURL,
+      env: { PORT: String(webPort), APP_ENV: "test" },
+      reuseExistingServer: false,
+      timeout: SERVER_START_MS,
+    },
   ],
 });

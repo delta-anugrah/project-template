@@ -1,16 +1,12 @@
 import {
-  AppError,
   createDatabase,
   createLogger,
   isUuid,
   loadConfig,
   type AppConfig,
   type Logger,
-  type Mailer,
-  type MailMessage,
 } from "@{{ project_slug }}/core";
-import { afterAll, describe, expect, it, vi } from "vitest";
-import { invitationMessage, MAIL_SUBJECTS } from "./auth-mail.js";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   buildAuthOptions,
   ORG_PERSONAL_NAME,
@@ -56,7 +52,6 @@ function depsWith(overrides: Partial<AppConfig> = {}, parts: Partial<AuthDeps> =
   return {
     config: { ...config, ...overrides },
     db,
-    mailer: { send: () => Promise.resolve() },
     logger: captureLogger().logger,
     audit: noAudit,
     ...parts,
@@ -77,20 +72,11 @@ describe("buildAuthOptions", () => {
     expect(options.telemetry).toEqual({ enabled: false });
   });
 
-  it("google is on only with both keys", () => {
-    expect(optionsWith().socialProviders).toEqual({});
-    const google = optionsWith({
-      AUTH_GOOGLE_CLIENT_ID: "sentinel-id",
-      AUTH_GOOGLE_CLIENT_SECRET: "sentinel-secret",
-    }).socialProviders;
-    expect(google).toEqual({
-      google: { clientId: "sentinel-id", clientSecret: "sentinel-secret" },
-    });
-    expect(optionsWith({ AUTH_GOOGLE_CLIENT_ID: "only-id" }).socialProviders).toEqual({});
-  });
-
-  it("account linking is off", () => {
-    expect(optionsWith().account.accountLinking.enabled).toBe(false);
+  it("email and password is the only way in", () => {
+    const options = optionsWith();
+    expect(options).not.toHaveProperty("socialProviders");
+    expect(options).not.toHaveProperty("emailVerification");
+    expect(options).not.toHaveProperty("account");
   });
 
   it("secure cookies in staging and prod only", () => {
@@ -116,9 +102,6 @@ describe("buildAuthOptions", () => {
       customRules: {
         "/sign-in/email": { window: 60, max: 5 },
         "/sign-up/email": { window: 60, max: 5 },
-        "/request-password-reset": { window: 60, max: 3 },
-        "/send-verification-email": { window: 60, max: 3 },
-        "/reset-password": { window: 60, max: 5 },
       },
     });
   });
@@ -140,20 +123,13 @@ describe("buildAuthOptions", () => {
     });
   });
 
-  it("email and password follow decision 11", () => {
-    const options = optionsWith();
-    expect(options.emailAndPassword).toMatchObject({
+  it("sign-up signs the user in at once without verification", () => {
+    expect(optionsWith().emailAndPassword).toEqual({
       enabled: true,
-      requireEmailVerification: true,
+      requireEmailVerification: false,
+      autoSignIn: true,
       minPasswordLength: 12,
       maxPasswordLength: 128,
-      revokeSessionsOnPasswordReset: true,
-      resetPasswordTokenExpiresIn: 3600,
-    });
-    expect(options.emailVerification).toMatchObject({
-      sendOnSignUp: true,
-      autoSignInAfterVerification: true,
-      expiresIn: 3600,
     });
   });
 
@@ -177,8 +153,8 @@ describe("buildAuthOptions", () => {
     const options = optionsWith();
     expect(options.hooks.before).toBeTypeOf("function");
     expect(options.hooks.after).toBeTypeOf("function");
-    expect(options.emailAndPassword.onPasswordReset).toBeTypeOf("function");
-    expect(options.plugins[0]?.options.sendInvitationEmail).toBeTypeOf("function");
+    expect(options.plugins[0]?.options).not.toHaveProperty("sendInvitationEmail");
+    expect(options.plugins[0]?.options.requireEmailVerificationOnInvitation).toBe(false);
     expect(Object.keys(options.plugins[0]?.options.organizationHooks ?? {}).sort()).toEqual([
       "afterAcceptInvitation",
       "afterAddMember",
@@ -207,77 +183,6 @@ describe("buildAuthOptions", () => {
     const [line] = capture.lines();
     expect(line).toMatchObject({ level: "error", msg: "Failed to create user" });
     expect(JSON.stringify(line)).not.toContain("taken@sentinel.test");
-  });
-});
-
-describe("auth mail", () => {
-  const user = {
-    id: "u1",
-    email: "owner@sentinel.test",
-    name: "Owner",
-    emailVerified: false,
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
-  };
-
-  it("sends the reset mail without waiting for it", async () => {
-    const sent: MailMessage[] = [];
-    let release = (): void => undefined;
-    const mailer: Mailer = {
-      send: (message) => {
-        sent.push(message);
-        return new Promise((resolve) => (release = resolve));
-      },
-    };
-    const options = buildAuthOptions(depsWith({}, { mailer }));
-    await options.emailAndPassword.sendResetPassword({ user, url: "https://x.test/r" });
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ to: user.email, subject: "Reset your password" });
-    expect(sent[0]?.text).toContain("https://x.test/r");
-    release();
-  });
-
-  it("sends the verification mail with its subject", async () => {
-    const send = vi.fn<Mailer["send"]>(() => Promise.resolve());
-    const options = buildAuthOptions(depsWith({}, { mailer: { send } }));
-    await options.emailVerification.sendVerificationEmail({ user, url: "https://x.test/v" });
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ to: user.email, subject: MAIL_SUBJECTS.verifyEmail }),
-    );
-  });
-
-  it("a failed mail logs MAIL_FAILED and no address", async () => {
-    const capture = captureLogger();
-    const mailer: Mailer = {
-      send: () => Promise.reject(new Error(`smtp refused ${user.email}`)),
-    };
-    const options = buildAuthOptions(depsWith({}, { mailer, logger: capture.logger }));
-    await options.emailVerification.sendVerificationEmail({ user, url: "https://x.test/v" });
-    await vi.waitFor(() => expect(capture.lines()).toHaveLength(1));
-    const [line] = capture.lines();
-    expect(line).toMatchObject({ level: "error", errorCode: "MAIL_FAILED" });
-    expect(JSON.stringify(line)).not.toContain(user.email);
-  });
-
-  it("keeps the mailer's own MAIL_FAILED error", async () => {
-    const capture = captureLogger();
-    const failure = new AppError("MAIL_FAILED", "the email could not be sent");
-    const mailer: Mailer = { send: () => Promise.reject(failure) };
-    const options = buildAuthOptions(depsWith({}, { mailer, logger: capture.logger }));
-    await options.emailVerification.sendVerificationEmail({ user, url: "https://x.test/v" });
-    await vi.waitFor(() => expect(capture.lines()).toHaveLength(1));
-    expect(capture.lines()[0]).toMatchObject({ errorCode: "MAIL_FAILED" });
-  });
-
-  it("names the organization in the invitation subject", () => {
-    const message = invitationMessage({
-      to: "guest@sentinel.test",
-      organization: "Acme",
-      inviter: "Owner",
-      invitationId: "inv-1",
-    });
-    expect(message.subject).toBe("You are invited to Acme");
-    expect(message.text).toContain("inv-1");
   });
 });
 

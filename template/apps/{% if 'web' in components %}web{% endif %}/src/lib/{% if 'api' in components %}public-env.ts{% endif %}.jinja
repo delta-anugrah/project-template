@@ -1,13 +1,6 @@
-import { {% if auth == 'better-auth' %}loadAuthGoogleEnabled, {% endif %}loadPublicApiUrl } from "@{{ project_slug }}/core";
+import { loadPublicApiUrl } from "@{{ project_slug }}/core";
 
 /** The api's public URL from PUBLIC_API_URL, read per request, so one build serves every environment. */
 export function publicApiUrl(): string {
   return loadPublicApiUrl();
 }
-{%- if auth == 'better-auth' %}
-
-/** Whether the sign-in pages show the Google button (AUTH_GOOGLE_ENABLED), read per request. */
-export function authGoogleEnabled(): boolean {
-  return loadAuthGoogleEnabled();
-}
-{%- endif %}

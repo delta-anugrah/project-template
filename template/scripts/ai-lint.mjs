@@ -4,7 +4,6 @@ import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse } from "yaml";
-import { findAttribution } from "./check-attribution.mjs";
 import { citedPaths } from "./check-doc-links.mjs";
 
 const MAX_CLAUDE_MD_LINES = 150;
@@ -19,7 +18,6 @@ const ALLOWED_MCP = { context7: { type: "http", url: "https://mcp.context7.com/m
 const PATH_GROUP = 2;
 const SKILL_FOLDER_INDEX = 2;
 const SYMLINK_MODE = "120000";
-const DEFAULT_BASE = "origin/dev";
 const TAIL_LINES = 20;
 const HOOK_TEST_ARGS = ["-m", "unittest", "discover", "-s", ".claude/hooks", "-p", "test_*.py"];
 
@@ -174,16 +172,6 @@ export function checkReferences(items, docs) {
     .map(({ name }) => `${name}: not referenced from CLAUDE.md, another skill or a hook`);
 }
 
-/** @param {string} messages @param {string} prBody @returns {string[]} */
-export function checkAttribution(messages, prBody) {
-  const errors = [];
-  const inCommits = findAttribution(messages);
-  if (inCommits !== null) errors.push(`commit messages: AI attribution: ${inCommits}`);
-  const inBody = findAttribution(prBody);
-  if (inBody !== null) errors.push(`PR body: AI attribution: ${inBody}`);
-  return errors;
-}
-
 /** @param {(cmd: string, args: string[]) => { status: number | null; stdout: string; stderr: string }} spawn @returns {string[]} */
 export function runHookTests(spawn) {
   const result = spawn("python3", HOOK_TEST_ARGS);
@@ -205,15 +193,6 @@ const realGit = (args) => {
   const result = spawnSync("git", args, { encoding: "utf8" });
   return { status: result.status, stdout: result.stdout ?? "" };
 };
-
-/** @param {Git} git @param {string} base @returns {string | null} */
-function commitMessages(git, base) {
-  if (git(["rev-parse", "--verify", "--quiet", base]).status !== 0) {
-    process.stdout.write(`NOT RUN: commit attribution (no ${base})\n`);
-    return null;
-  }
-  return git(["log", "--format=%B", `${base}..HEAD`]).stdout;
-}
 
 /** @param {string} file */
 const read = (file) => readFileSync(file, "utf8");
@@ -252,12 +231,6 @@ function lintFiles() {
   return errors;
 }
 
-/** @param {string} base @param {string} prBody @returns {string[]} */
-function lintGit(base, prBody) {
-  const messages = commitMessages(realGit, base);
-  return [...checkRepo(realGit), ...(messages === null ? [] : checkAttribution(messages, prBody))];
-}
-
 /** @returns {number} */
 function main() {
   /** @param {string} cmd @param {string[]} args */
@@ -265,9 +238,7 @@ function main() {
     const result = spawnSync(cmd, args, { encoding: "utf8" });
     return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
   };
-  // eslint-disable-next-line no-restricted-properties -- CLI entry reads the CI inputs
-  const { AI_LINT_BASE: base = DEFAULT_BASE, PR_BODY: prBody = "" } = process.env;
-  const errors = [...lintFiles(), ...lintGit(base, prBody), ...runHookTests(spawn)];
+  const errors = [...lintFiles(), ...checkRepo(realGit), ...runHookTests(spawn)];
   for (const error of errors) process.stderr.write(`ai-lint: ${error}\n`);
   if (errors.length === 0) process.stdout.write("ai-lint: ok\n");
   return errors.length === 0 ? 0 : 1;

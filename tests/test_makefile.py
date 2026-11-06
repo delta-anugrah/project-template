@@ -15,8 +15,25 @@ def make(project, *args):
 
 def test_help_lists_targets(render):
     out = make(render(answers_set="full"), "help")
-    for target in ("doctor", "setup", "check", "ci", "approvals-check", "ci-status"):
+    for target in ("doctor", "setup", "check", "ci", "template-update"):
         assert target in out
+
+
+def test_help_lists_no_release_targets(render):
+    help_targets = [
+        line.split("\t")[0]
+        for line in make(render(answers_set="full"), "help").splitlines()
+    ]
+    for gone in (
+        "approvals-check",
+        "ci-status",
+        "release-notes",
+        "changelog",
+        "deploy-staging",
+        "deploy-production",
+        "retag-images",
+    ):
+        assert gone not in help_targets, gone
 
 
 def test_all_targets_phony(render):
@@ -189,6 +206,16 @@ def test_ci_no_longer_lists_lint_workflows_and_help_text_is_new(render):
         in help_lines
     )
     assert not [line for line in help_lines if line.startswith("lint-workflows\t")]
+
+
+def test_check_no_longer_has_the_comment_check(render):
+    project = render(answers_set="full")
+    text = (project / "Makefile").read_text()
+    assert "check-comments" not in text
+    assert run(["make", "-n", "check-comments"], cwd=project).returncode != 0
+    help_targets = [line.split("\t")[0] for line in make(project, "help").splitlines()]
+    assert "check-comments" not in help_targets
+    assert "check-comments" not in make(project, "-n", "check")
 
 
 def test_lint_workflows_alias_prints_rename(render, tmp_path):

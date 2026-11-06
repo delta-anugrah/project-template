@@ -1,46 +1,89 @@
+import os
 import re
 
 import pytest
 import yaml
-from conftest import TEMPLATE_ROOT, git_ok, init_repo, render_project, run
+from conftest import TEMPLATE_ROOT, git_ok, init_repo, make, run
 
 # A conditional file name such as `{% if 'web' in components %}e2e.yml{% endif %}`.
 CONDITIONAL_NAME = re.compile(r"^\{%.*?%\}(?P<name>.+?)\{%.*?%\}$")
+LEAN_WORKFLOWS = {"ci.yml", "_verify.yml", "pr-lint.yml", "e2e.yml"}
 
 
-def test_rendered_workflows_keep_github_expressions(render):
-    lint = (render(answers_set="full") / ".github/workflows/pr-lint.yml").read_text()
-    assert "${{ github.base_ref }}" in lint and "${{ github.head_ref }}" in lint
-    yaml.safe_load(lint)
-
-
-def test_flow_guard_reruns_when_pr_is_retargeted(render):
+def test_only_lean_workflows_render(render):
     workflows = render(answers_set="full") / ".github/workflows"
-    lint = yaml.safe_load((workflows / "pr-lint.yml").read_text())
-    assert "flow-guard" in lint["jobs"]
+    assert {p.name for p in workflows.iterdir()} == LEAN_WORKFLOWS
+
+
+def test_pr_lint_checks_the_title_and_never_the_branch_flow(render):
+    text = (render(answers_set="full") / ".github/workflows/pr-lint.yml").read_text()
+    assert "${{ github.event.pull_request.title }}" in text
+    assert "github.base_ref" not in text and "github.head_ref" not in text
+    lint = yaml.safe_load(text)
+    assert list(lint["jobs"]) == ["pr-lint"]
     assert "edited" in lint[True]["pull_request"]["types"]
-    assert (
-        "flow-guard" not in yaml.safe_load((workflows / "ci.yml").read_text())["jobs"]
+
+
+def test_pr_lint_checks_the_title_with_commitlint(render):
+    project = render(answers_set="full")
+    flow = yaml.safe_load((project / ".github/workflows/pr-lint.yml").read_text())
+    job = flow["jobs"]["pr-lint"]
+    # The title reaches the shell through env, never inline in the script.
+    assert job["env"] == {"PR_TITLE": "${{ github.event.pull_request.title }}"}
+    runs = [step["run"] for step in job["steps"] if "run" in step]
+    # printf, not echo: a title such as "-n x" must not read as an echo option.
+    lint = "printf '%s\\n' \"$PR_TITLE\" | pnpm exec commitlint"
+    assert lint in runs
+    assert runs.index("pnpm install --frozen-lockfile --ignore-scripts") < runs.index(
+        lint
     )
+    assert not any("${{" in run for run in runs)
+    assert job["permissions"] == {"contents": "read"}
+    for gone in ("check-pr", "check-docs-impact", "PR_BODY", "gh api"):
+        assert gone not in (project / ".github/workflows/pr-lint.yml").read_text()
 
 
 @pytest.mark.parametrize(
-    "base,head,ok",
+    "script",
     [
-        ("dev", "feat/x", True),
-        ("dev", "main", True),
-        ("dev", "staging", False),
-        ("main", "hotfix/fix-login", True),
-        ("main", "feat/x", False),
-        ("staging", "dev", False),
+        "check-attribution",
+        "check-comments",
+        "check-docs-impact",
+        "check-pr",
+        "check-osv",
+        "conventional",
     ],
 )
-def test_flow_guard_rules(render, base, head, ok):
+def test_standard_tools_replace_the_custom_check_scripts(render, script):
+    scripts = render(answers_set="full") / "scripts"
+    assert not (scripts / f"{script}.mjs").exists()
+    assert not (scripts / f"{script}.test.ts").exists()
+    assert not (scripts / "secrets-range.sh").exists()
+
+
+def test_kept_scripts_hold_only_what_no_standard_tool_covers(render):
+    scripts = render(answers_set="full") / "scripts"
+    policy = (scripts / "check-workflows.mjs").read_text()
+    for covered_by_zizmor in (
+        "persist-credentials",
+        "pull_request_target",
+        "[0-9a-f]{40}",
+    ):
+        assert covered_by_zizmor not in policy, covered_by_zizmor
+    for kept in ("timeout-minutes", "cancel-in-progress", "must be exactly {}"):
+        assert kept in policy, kept
+    lint = (scripts / "ai-lint.mjs").read_text()
+    for gone in ("attribution", "AI_LINT_BASE", "PR_BODY", "check-attribution"):
+        assert gone.lower() not in lint.lower(), gone
+
+
+def test_commitlint_config_owns_the_attribution_rule(render):
     project = render(answers_set="full")
-    result = run(["bash", "scripts/flow-guard.sh", base, head], cwd=project)
-    assert (result.returncode == 0) == ok
-    if not ok:
-        assert f"PRs into {base} from {head} are not allowed" in result.stderr
+    text = (project / "commitlint.config.mjs").read_text()
+    assert "no-ai-attribution" in text and '"header-max-length"' in text
+    assert (project / ".husky/commit-msg").read_text().splitlines()[1:] == [
+        'pnpm exec commitlint --edit "$1"'
+    ]
 
 
 @pytest.mark.integration
@@ -67,14 +110,13 @@ def test_verify_scans_the_commit_range_for_secrets(render):
     )
     # Event values reach the shell through env, never inline in the script.
     assert "${{" not in scan["run"]
-    assert 'bash scripts/secrets-range.sh "$BASE_SHA" "$HEAD_SHA"' in scan["run"]
+    assert scan["run"] == "make secrets-scan"
 
 
 @pytest.fixture
-def commits(tmp_path):
-    """A repo of three commits, oldest first."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
+def commits(render):
+    """A rendered project that is a repo of three commits, oldest first."""
+    repo = render(answers_set="full")
     init_repo(repo)
     shas = []
     for n in range(3):
@@ -93,6 +135,17 @@ def commits(tmp_path):
     return repo, shas
 
 
+def fake_gitleaks(tmp_path):
+    """A PATH with a gitleaks that only logs its arguments; returns the log file and the PATH."""
+    log = tmp_path / "gitleaks.log"
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    fake = bin_dir / "gitleaks"
+    fake.write_text(f'#!/bin/bash\necho "$*" >> "{log}"\n')
+    fake.chmod(0o755)
+    return log, f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
 @pytest.mark.parametrize(
     "case,expect",
     [
@@ -103,7 +156,7 @@ def commits(tmp_path):
         ("force-pushed away", "{c2}"),
     ],
 )
-def test_secrets_range_falls_back_to_the_head(render, commits, case, expect):
+def test_secrets_scan_falls_back_to_the_head(commits, tmp_path, case, expect):
     repo, (c0, c1, c2) = commits
     bases = {
         "pull request": c0,
@@ -112,29 +165,32 @@ def test_secrets_range_falls_back_to_the_head(render, commits, case, expect):
         "empty before": "",
         "force-pushed away": "a" * 40,
     }
-    script = render(answers_set="full") / "scripts/secrets-range.sh"
-    result = run(["bash", str(script), bases[case], c2], cwd=repo)
+    log, path = fake_gitleaks(tmp_path)
+    # CI hands the shas over as env vars, which make reads as variables.
+    env = {"PATH": path, "BASE_SHA": bases[case], "HEAD_SHA": c2}
+    result = make(repo, "secrets-scan", extra_env=env)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == expect.format(c0=c0, c1=c1, c2=c2)
+    assert log.read_text().strip() == (
+        f"git --config .config/gitleaks.toml --log-opts={expect.format(c0=c0, c1=c1, c2=c2)}"
+        " --redact --no-banner"
+    )
+
+
+def test_secrets_scan_without_shas_scans_the_history_up_to_head(commits, tmp_path):
+    repo, _ = commits
+    log, path = fake_gitleaks(tmp_path)
+    result = make(
+        repo, "secrets-scan", extra_env={"PATH": path}, drop=("BASE_SHA", "HEAD_SHA")
+    )
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().strip() == (
+        "git --config .config/gitleaks.toml --log-opts=HEAD --redact --no-banner"
+    )
 
 
 def test_workflows_are_template_owned(render):
     project = render(answers_set="full")
-    names = (
-        "_verify.yml",
-        "_image.yml",
-        "ci.yml",
-        "pr-lint.yml",
-        "e2e.yml",
-        "renovate.yml",
-        "eol.yml",
-        "ghcr-cleanup.yml",
-        "promote.yml",
-        "release.yml",
-        "backmerge.yml",
-        "template-update.yml",
-    )
-    for name in names:
+    for name in sorted(LEAN_WORKFLOWS):
         first = (project / ".github/workflows" / name).read_text().splitlines()[0]
         assert first == "# managed by project-template: change it upstream"
     assert (
@@ -160,17 +216,32 @@ def test_rendered_workflow_files_match_template_sources(render):
         assert rendered.read_bytes() == path.read_bytes(), path.name
 
 
-def test_verify_workflow_gives_ai_lint_the_commit_history(render):
+def test_verify_workflow_has_the_full_history_and_no_ai_lint_base(render):
     text = (render(answers_set="full") / ".github/workflows/_verify.yml").read_text()
     assert "fetch-depth: 0" in text
-    assert "AI_LINT_BASE: origin/${{ github.base_ref || 'dev' }}" in text
+    assert "AI_LINT_BASE" not in text
+
+
+def test_every_workflow_follows_policy(render):
+    project = render(answers_set="full")
+    for name in sorted(LEAN_WORKFLOWS):
+        flow = yaml.safe_load((project / ".github/workflows" / name).read_text())
+        assert flow["permissions"] == {}, name
+        for job_name, job in flow["jobs"].items():
+            assert "uses" in job or job["timeout-minutes"], (name, job_name)
+            for step in job.get("steps", []):
+                assert "${{" not in step.get("run", ""), (name, job_name)
+                if step.get("uses", "").startswith("actions/checkout@"):
+                    assert step["with"]["persist-credentials"] is False, name
+    checked = run(["node", "scripts/check-workflows.mjs"], cwd=project)
+    assert checked.returncode == 0, checked.stderr
 
 
 def test_e2e_job_triggers(render):
     text = (render(answers_set="full") / ".github/workflows/e2e.yml").read_text()
     workflow = yaml.safe_load(text)
     triggers = workflow[True]
-    assert "workflow_call" in triggers
+    assert set(triggers) == {"schedule", "pull_request"}
     assert triggers["schedule"] == [{"cron": "0 2 * * *"}]
     assert triggers["pull_request"]["branches"] == ["dev", "main"]
     assert triggers["pull_request"]["paths"] == [
@@ -193,325 +264,9 @@ def test_e2e_job_triggers(render):
     assert upload["if"] == "failure()" and upload["with"]["path"] == "e2e/.output/"
 
 
-SCHEDULED = {
-    "eol.yml": ("0 3 1 * *", {"contents": "read", "issues": "write"}),
-    "ghcr-cleanup.yml": ("0 4 * * 0", {"contents": "read", "packages": "write"}),
-}
-
-
-def test_eol_and_cleanup_workflows_follow_policy(render):
-    project = render(answers_set="full")
-    for name, (cron, permissions) in SCHEDULED.items():
-        text = (project / ".github/workflows" / name).read_text()
-        flow = yaml.safe_load(text)
-        assert (
-            text.splitlines()[0] == "# managed by project-template: change it upstream"
-        )
-        assert flow["permissions"] == {}
-        assert flow[True] == {"schedule": [{"cron": cron}], "workflow_dispatch": None}
-        for job_name, job in flow["jobs"].items():
-            assert job["timeout-minutes"], job_name
-            assert job["permissions"] == permissions, job_name
-            for step in job["steps"]:
-                assert "${{" not in step.get("run", ""), job_name
-                if step.get("uses", "").startswith("actions/checkout@"):
-                    assert step["with"]["persist-credentials"] is False
-    checked = run(["node", "scripts/check-workflows.mjs"], cwd=project)
-    assert checked.returncode == 0, checked.stderr
-
-
-PROMOTE_PERMISSIONS = {
-    "checks": {"contents": "read", "checks": "read", "pull-requests": "read"},
-    "e2e": {"contents": "read"},
-    "image": {"contents": "read", "packages": "write"},
-    "move": {"contents": "read"},
-}
-
-
-def promote_workflow(project):
-    text = (project / ".github/workflows/promote.yml").read_text()
-    return text, yaml.safe_load(text)
-
-
-def assert_workflow_policy(project, flow):
-    assert flow["permissions"] == {}
-    for job_name, job in flow["jobs"].items():
-        assert "uses" in job or job["timeout-minutes"], job_name
-        for step in job.get("steps", []):
-            assert "${{" not in step.get("run", ""), job_name
-            if step.get("uses", "").startswith("actions/checkout@"):
-                assert step["with"]["persist-credentials"] is False, job_name
-    checked = run(["node", "scripts/check-workflows.mjs"], cwd=project)
-    assert checked.returncode == 0, checked.stderr
-
-
-def test_promote_workflow_order_and_permissions(render):
-    project = render(answers_set="full")
-    text, flow = promote_workflow(project)
-    assert text.splitlines()[0] == "# managed by project-template: change it upstream"
-    assert flow[True] == {
-        "workflow_dispatch": {
-            "inputs": {
-                "sha": {
-                    "description": flow[True]["workflow_dispatch"]["inputs"]["sha"][
-                        "description"
-                    ],
-                    "type": "string",
-                    "required": False,
-                }
-            }
-        }
-    }
-    assert flow["concurrency"] == {
-        "group": "deploy-staging",
-        "cancel-in-progress": False,
-    }
-    jobs = flow["jobs"]
-    assert list(jobs) == ["checks", "e2e", "image", "move"]
-    assert "needs" not in jobs["checks"]
-    assert jobs["e2e"]["needs"] == "checks"
-    assert jobs["image"]["needs"] == ["checks", "e2e"]
-    assert jobs["move"]["needs"] == ["checks", "image"]
-    for name, permissions in PROMOTE_PERMISSIONS.items():
-        assert jobs[name]["permissions"] == permissions, name
-    checkout = next(
-        s for s in jobs["checks"]["steps"] if "checkout" in s.get("uses", "")
-    )
-    assert checkout["with"]["fetch-depth"] == 0
-    assert jobs["image"]["uses"] == "./.github/workflows/_image.yml"
-    assert jobs["image"]["with"] == {
-        "sha": "${{ needs.checks.outputs.sha }}",
-        "name": "staging",
-    }
-    runs = "\n".join(s.get("run", "") for s in jobs["checks"]["steps"])
-    assert 'make ci-status SHA="$SHA"' in runs
-    assert 'make approvals-check RANGE="$RANGE"' in runs
-    assert_workflow_policy(project, flow)
-
-
-def test_promote_runs_e2e_only_with_web(render, tmp_path):
-    _, full = promote_workflow(render(answers_set="full"))
-    assert full["jobs"]["e2e"]["uses"] == "./.github/workflows/e2e.yml"
-    assert full["jobs"]["e2e"]["with"] == {"sha": "${{ needs.checks.outputs.sha }}"}
-    project = render_project(tmp_path / "api-only", answers_set="api-only")
-    assert not (project / ".github/workflows/e2e.yml").exists()
-    _, api_only = promote_workflow(project)
-    assert list(api_only["jobs"]) == ["checks", "image", "move"]
-    assert api_only["jobs"]["image"]["needs"] == ["checks"]
-    assert_workflow_policy(project, api_only)
-
-
-def test_promote_records_the_staging_digests(render):
-    _, flow = promote_workflow(render(answers_set="full"))
-    steps = flow["jobs"]["move"]["steps"]
-    upload = next(s for s in steps if "upload-artifact" in s.get("uses", ""))
-    assert upload["with"]["name"] == "staging-digests-${{ needs.checks.outputs.sha }}"
-    assert upload["with"]["retention-days"] == 90
-    assert upload["with"]["if-no-files-found"] == "error"
-    token = next(s for s in steps if s.get("id") == "token")
-    assert {k: v for k, v in token["with"].items() if k.startswith("permission-")} == {
-        "permission-contents": "write",
-        "permission-workflows": "write",
-    }
-    assert steps.index(upload) < steps.index(
-        next(s for s in steps if s.get("id") == "move")
-    )
-
-
-def image_workflow(project):
-    return yaml.safe_load((project / ".github/workflows/_image.yml").read_text())
-
-
-def test_image_workflow_artifacts_carry_the_caller_name(render):
-    flow = image_workflow(render(answers_set="full"))
-    for trigger in ("workflow_call", "workflow_dispatch"):
-        name = flow[True][trigger]["inputs"]["name"]
-        assert (name["type"], name["default"]) == ("string", "image"), trigger
-    build = flow["jobs"]["build"]["steps"]
-    upload = next(s for s in build if "upload-artifact" in s.get("uses", ""))
-    assert upload["with"]["name"] == "digest-${{ inputs.name }}-${{ matrix.target }}"
-    digests = flow["jobs"]["digests"]["steps"]
-    download = next(s for s in digests if "download-artifact" in s.get("uses", ""))
-    assert download["with"]["pattern"] == "digest-${{ inputs.name }}-*"
-
-
-def test_image_workflow_is_amd64_only(render):
-    flow = image_workflow(render(answers_set="full"))
-    build = next(s for s in flow["jobs"]["build"]["steps"] if s.get("id") == "build")
-    assert build["with"]["platforms"] == "linux/amd64"
-
-
-def test_e2e_checks_out_the_called_sha(render):
+def test_e2e_tests_the_commit_it_started_on(render):
     text = (render(answers_set="full") / ".github/workflows/e2e.yml").read_text()
-    flow = yaml.safe_load(text)
-    sha = flow[True]["workflow_call"]["inputs"]["sha"]
-    assert (sha["type"], sha["required"]) == ("string", False)
-    checkout = flow["jobs"]["e2e"]["steps"][0]
+    checkout = yaml.safe_load(text)["jobs"]["e2e"]["steps"][0]
     assert checkout["uses"].startswith("actions/checkout@")
-    assert checkout["with"]["ref"] == "${{ inputs.sha || github.sha }}"
-    assert "later release" not in text
-
-
-RELEASE_PERMISSIONS = {
-    "plan": {"contents": "read", "checks": "read", "pull-requests": "read"},
-    "verify": {"contents": "read"},
-    "e2e": {"contents": "read"},
-    "image": {"contents": "read", "packages": "write"},
-    "digests": {"actions": "read", "contents": "read"},
-    "publish": {"contents": "read", "packages": "write"},
-}
-PUBLISH_ORDER = ["main", "tag", "retag", "release", "report"]
-
-
-def release_workflow(project):
-    text = (project / ".github/workflows/release.yml").read_text()
-    return text, yaml.safe_load(text)
-
-
-def step_ids(job):
-    return [step["id"] for step in job["steps"] if "id" in step]
-
-
-def test_release_workflow_order_and_permissions(render):
-    project = render(answers_set="full")
-    text, flow = release_workflow(project)
-    assert text.splitlines()[0] == "# managed by project-template: change it upstream"
-    version = flow[True]["workflow_dispatch"]["inputs"]["version"]
-    assert (version["type"], version["required"]) == ("string", True)
-    assert list(flow[True]) == ["workflow_dispatch"]
-    assert flow["run-name"] == "release ${{ inputs.version }}"
-    assert flow["concurrency"] == {
-        "group": "deploy-production",
-        "cancel-in-progress": False,
-    }
-    jobs = flow["jobs"]
-    assert list(jobs) == ["plan", "verify", "e2e", "image", "digests", "publish"]
-    for name, permissions in RELEASE_PERMISSIONS.items():
-        assert jobs[name]["permissions"] == permissions, name
-    hotfix = "needs.plan.outputs.mode == 'hotfix'"
-    normal = "needs.plan.outputs.mode == 'normal'"
-    # Normal path: plan -> digests -> publish.
-    assert (jobs["digests"]["needs"], jobs["digests"]["if"]) == ("plan", normal)
-    # Hotfix path: plan -> verify -> e2e -> image -> publish.
-    assert (jobs["verify"]["needs"], jobs["verify"]["if"]) == ("plan", hotfix)
-    assert jobs["verify"]["uses"] == "./.github/workflows/_verify.yml"
-    assert (jobs["e2e"]["needs"], jobs["e2e"]["if"]) == (["plan", "verify"], hotfix)
-    assert jobs["e2e"]["with"] == {"sha": "${{ needs.plan.outputs.target }}"}
-    assert jobs["image"]["needs"] == ["plan", "verify", "e2e"]
-    assert jobs["image"]["if"] == hotfix
-    assert jobs["image"]["with"] == {
-        "sha": "${{ needs.plan.outputs.target }}",
-        "name": "hotfix",
-    }
-    assert jobs["publish"]["needs"] == ["plan", "digests", "image"]
-    assert jobs["publish"]["if"] == (
-        "${{ !cancelled() && needs.plan.result == 'success' && "
-        "(needs.digests.result == 'success' || needs.image.result == 'success') }}"
-    )
-    ids = step_ids(jobs["publish"])
-    assert [i for i in ids if i in PUBLISH_ORDER] == PUBLISH_ORDER
-    steps = {s.get("id"): s for s in jobs["publish"]["steps"]}
-    assert steps["main"]["if"] == "needs.plan.outputs.mode == 'normal'"
-    assert 'scripts/move-branch.mjs --branch main --sha "$SHA"' in steps["main"]["run"]
-    assert {
-        k: v for k, v in steps["token"]["with"].items() if k.startswith("permission-")
-    } == {"permission-contents": "write", "permission-workflows": "write"}
-    assert ids.index("token") < ids.index("main")
-    plan_steps = jobs["plan"]["steps"]
-    checkout = next(s for s in plan_steps if "checkout" in s.get("uses", ""))
-    assert checkout["with"]["fetch-depth"] == 0 and checkout["with"]["fetch-tags"]
-    runs = "\n".join(s.get("run", "") for s in plan_steps)
-    assert 'node scripts/release-plan.mjs --version "$VERSION"' in runs
-    assert 'make ci-status SHA="$SHA"' in runs
-    assert 'make approvals-check RANGE="$RANGE"' in runs
-    assert 'make release-notes V="$V" FROM="$FROM" TO="$TO"' in runs
-    ci = next(s for s in plan_steps if "make ci-status" in s.get("run", ""))
-    assert ci["if"] == "steps.plan.outputs.mode == 'normal'"
-    digests = "\n".join(s.get("run", "") for s in jobs["digests"]["steps"])
-    assert 'node scripts/staging-digests.mjs --sha "$SHA"' in digests
-    download = next(
-        s for s in jobs["digests"]["steps"] if "download-artifact" in s.get("uses", "")
-    )
-    assert download["with"]["run-id"] == "${{ steps.find.outputs.run-id }}"
-    assert download["with"]["github-token"] == "${{ github.token }}"
-    assert_workflow_policy(project, flow)
-
-
-def test_release_without_web_skips_e2e(render, tmp_path):
-    project = render_project(tmp_path / "api-only", answers_set="api-only")
-    _, flow = release_workflow(project)
-    assert "e2e" not in flow["jobs"]
-    assert flow["jobs"]["image"]["needs"] == ["plan", "verify"]
-    assert_workflow_policy(project, flow)
-
-
-def test_release_passes_notes_through_files_only(render):
-    _, flow = release_workflow(render(answers_set="full"))
-    for job_name, job in flow["jobs"].items():
-        for step in job.get("steps", []):
-            assert "${{" not in step.get("run", ""), job_name
-        assert "notes" not in str(job.get("outputs", {})), job_name
-    upload = next(
-        s
-        for s in flow["jobs"]["plan"]["steps"]
-        if "upload-artifact" in s.get("uses", "")
-    )
-    assert upload["with"]["name"] == "release-notes"
-    assert upload["with"]["path"] == ".release/notes.md"
-    assert upload["with"]["include-hidden-files"] is True
-    publish = {s.get("id"): s for s in flow["jobs"]["publish"]["steps"]}
-    assert "-F message=@.release/notes.md" in publish["tag"]["run"]
-    assert "message=$" not in publish["tag"]["run"]
-    release = publish["release"]["run"]
-    assert "--notes-file .release/notes.md" in release
-    assert "--verify-tag" in release and "--notes " not in release
-
-
-@pytest.mark.parametrize(
-    ("name", "first_job", "app_job"),
-    [("promote.yml", "checks", "move"), ("release.yml", "plan", "publish")],
-)
-def test_deploy_workflows_check_the_app_secrets_first(render, name, first_job, app_job):
-    flow = yaml.safe_load(
-        (render(answers_set="full") / ".github/workflows" / name).read_text()
-    )
-    first = flow["jobs"][first_job]["steps"][0]
-    assert first["id"] == "gate"
-    assert set(first["env"]) == {"RENOVATE_APP_ID", "RENOVATE_APP_PRIVATE_KEY"}
-    gate = next(s for s in flow["jobs"][app_job]["steps"] if s.get("id") == "gate")
-    assert gate["run"] == first["run"]
-
-
-def plain_workflow(project, name):
-    text = (project / ".github/workflows" / name).read_text()
-    return text, yaml.safe_load(text)
-
-
-def test_template_update_workflow_triggers_and_permissions(render):
-    project = render(answers_set="full")
-    text, flow = plain_workflow(project, "template-update.yml")
-    assert text.splitlines()[0] == "# managed by project-template: change it upstream"
-    assert flow[True] == {
-        "schedule": [{"cron": "0 5 * * 1"}],
-        "workflow_dispatch": None,
-    }
-    assert flow["concurrency"] == {
-        "group": "template-update",
-        "cancel-in-progress": False,
-    }
-    assert list(flow["jobs"]) == ["template-update"]
-    job = flow["jobs"]["template-update"]
-    assert job["permissions"] == {"contents": "read", "issues": "write"}
-    newer = next(s for s in job["steps"] if s.get("id") == "newer")
-    assert newer["env"] == {"GH_TOKEN": "${{ secrets.TEMPLATE_READ_TOKEN }}"}
-    issue = job["steps"][-1]
-    assert issue["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
-    assert "gh label create template-update" in issue["run"]
-    assert_workflow_policy(project, flow)
-
-
-def test_backmerge_and_template_update_pass_workflow_policy(render):
-    project = render(answers_set="full")
-    for name in ("backmerge.yml", "template-update.yml"):
-        _, flow = plain_workflow(project, name)
-        assert_workflow_policy(project, flow)
+    assert "ref" not in checkout["with"]
+    assert "inputs" not in text and "workflow_call" not in text

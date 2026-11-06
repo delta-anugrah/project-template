@@ -1,18 +1,17 @@
 ---
 paths:
   - ".github/**"
-  - "deploy/**"
   - "Makefile"
   - "Dockerfile*"
   - ".dockerignore"
   - "make/**"
   - "compose.yml"
-  - "renovate.json"
+  - ".config/**"
 ---
 
 <!-- managed by project-template: change it upstream -->
 
-# CI and deploy rules
+# CI and build rules
 
 Full rules: `docs/CODING-STANDARD.md`. Cite the ID in reviews.
 

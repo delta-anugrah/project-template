@@ -2,13 +2,13 @@ import { errorEnvelopeSchema, orderPageSchema, orderSchema } from "@{{ project_s
 import { newId } from "@{{ project_slug }}/core";
 import { afterAll, describe, expect, it } from "vitest";
 {%- if auth == 'better-auth' %}
-import { authTestKit, TEST_WEB_ORIGIN, verifiedCookie } from "../../testing/auth-test-kit.js";
+import { authTestKit, signedUpCookie, TEST_WEB_ORIGIN } from "../../testing/auth-test-kit.js";
 {%- endif %}
 import { buildTestApp } from "../../testing/test-app.js";
 
 {%- if auth == 'better-auth' %}
 
-const { app, db, sentMail, close } = await buildTestApp({
+const { app, db, close } = await buildTestApp({
   config: { API_CORS_ORIGINS: [TEST_WEB_ORIGIN] },
 });
 const kit = authTestKit("idor", db);
@@ -89,7 +89,7 @@ describe("orders tenant isolation", () => {
 {%- if auth == 'better-auth' %}
 
   it("another tenant's order is 404 through a real session", async () => {
-    const cookie = await verifiedCookie(app, sentMail, kit.emailOf("idor"));
+    const cookie = await signedUpCookie(app, kit.emailOf("idor"));
     const foreign = await createIn(`tenant-${newId()}`);
     const own = await createWith({ cookie });
     const res = await app.inject({ method: "GET", url: `/orders/${foreign}`, headers: { cookie } });

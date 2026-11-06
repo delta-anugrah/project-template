@@ -5,16 +5,12 @@ export type { AppConfig } from "./config/load.js";
 export {
   ConfigError,
   envSchema,
-{%- if 'web' in components and 'api' in components and auth == 'better-auth' %}
-  loadAuthGoogleEnabled,
-{%- endif %}
   loadConfig,
   loadLoggerConfig,
   loadLoggerConfigOrDefaults,
   loadProcessConfig,
   loadProcessLoggerConfig,
   loadProcessLoggerConfigOrDefaults,
-  loadProxyHops,
 {%- if 'web' in components and 'api' in components %}
   loadPublicApiUrl,
 {%- endif %}
@@ -46,17 +42,7 @@ export type { ErrorCode } from "./errors/codes.js";
 export { ERROR_CODES } from "./errors/codes.js";
 export type { ErrorResponse } from "./errors/mapper.js";
 export { errorCodeOf, SAFE_MESSAGES, toErrorResponse } from "./errors/mapper.js";
-export { clientAddress } from "./http/client-address.js";
-export type { BreakerOptions } from "./http/breaker.js";
-export type { HttpClient, HttpClientOptions, HttpRequestInit } from "./http/client.js";
-export { createHttpClient } from "./http/client.js";
-export type { Resolve } from "./http/ssrf.js";
-export { assertPublicUrl } from "./http/ssrf.js";
 export { isUuid, newId } from "./ids.js";
-{%- if auth == 'better-auth' %}
-export type { Mailer, MailerOptions, MailMessage } from "./mail/mailer.js";
-export { createMailer } from "./mail/mailer.js";
-{%- endif %}
 export type { SerializedError } from "./logger/err-serializer.js";
 export { serializeError } from "./logger/err-serializer.js";
 export type { Logger, LoggerConfig, LoggerOptions, LogSource } from "./logger/logger.js";

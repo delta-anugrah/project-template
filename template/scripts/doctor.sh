@@ -16,19 +16,12 @@ have_pnpm="$(pnpm -v 2>/dev/null)"
 [ -n "$want_pnpm" ] && [ "$have_pnpm" = "$want_pnpm" ] || fix "npm i -g pnpm@$want_pnpm"
 
 docker info >/dev/null 2>&1 || fix "install and start Docker (https://docs.docker.com/get-docker/)"
-gh auth status >/dev/null 2>&1 || fix "gh auth login (install gh first: https://cli.github.com)"
 gitleaks version >/dev/null 2>&1 || fix "install gitleaks (for example: brew install gitleaks)"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1 || fix "install Python 3.9 or newer for the Claude hooks (for example: brew install python)"
 [ -n "$(git config user.name)" ] || fix "git config --global user.name \"Your Name\""
 [ -n "$(git config user.email)" ] || fix "git config --global user.email \"you@example.com\""
 
 command -v copier >/dev/null 2>&1 || echo "INFO: install copier to use make configure (for example: uv tool install copier)"
-
-answer() {
-  sed -n "s/^$1: *//p" .copier-answers.yml 2>/dev/null | tr -d "'\""
-}
-if [ -f .copier-answers.yml ] && { [ "$(answer deploy_target)" = "later" ] || [ -z "$(answer domain_staging)" ] || [ -z "$(answer domain_production)" ]; }; then
-  echo "INFO: deploy is not configured yet: run make configure when you know the domains and server"
-fi
+gh auth status >/dev/null 2>&1 || echo "INFO: run gh auth login (install gh first: https://cli.github.com) before you open PRs or use the release-deploy skill"
 
 exit "$failed"

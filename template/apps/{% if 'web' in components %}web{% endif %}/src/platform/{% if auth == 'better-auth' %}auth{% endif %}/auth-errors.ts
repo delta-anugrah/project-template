@@ -4,12 +4,10 @@ const TOO_MANY_REQUESTS = 429;
 /** The keys under `auth.errors` in the message files; each one must exist in every locale. */
 export const AUTH_ERROR_KEYS = [
   "INVALID_EMAIL_OR_PASSWORD",
-  "EMAIL_NOT_VERIFIED",
+  "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
   "PASSWORD_TOO_SHORT",
   "PASSWORD_TOO_LONG",
   "INVALID_EMAIL",
-  "INVALID_TOKEN",
-  "TOKEN_EXPIRED",
   "RATE_LIMITED",
   "generic",
 ] as const;

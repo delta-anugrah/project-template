@@ -8,7 +8,9 @@ describe("authErrorKey", () => {
     expect(authErrorKey({ code: "INVALID_EMAIL_OR_PASSWORD", status: 401 })).toBe(
       "INVALID_EMAIL_OR_PASSWORD",
     );
-    expect(authErrorKey({ code: "EMAIL_NOT_VERIFIED", status: 403 })).toBe("EMAIL_NOT_VERIFIED");
+    expect(authErrorKey({ code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL", status: 422 })).toBe(
+      "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
+    );
   });
 
   it("a rate-limited answer has no code and maps by status", () => {

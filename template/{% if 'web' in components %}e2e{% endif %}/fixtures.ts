@@ -2,14 +2,10 @@
 import { test as base, expect } from "@playwright/test";
 
 export interface E2EOptions {
-  /** The console errors a test expects, such as the error an error page caught; any other one fails the test. */
+  /** The console errors a test expects, such as the 404 a not-found page logs; any other one fails the test. */
   allowedConsoleErrors: RegExp | undefined;
   /** The api's base URL with the api; the page may call it besides the app itself. */
   apiURL: string | undefined;
-  /** The same build served without APP_ENV=test, where test-only routes must stay closed. */
-  outsideTestURL: string;
-  /** The test web server's log file, where frontend reports land as JSON lines. */
-  webLog: string;
 }
 
 const CANCELLED = "net::ERR_ABORTED";
@@ -23,8 +19,6 @@ function originOf(url: string | undefined): string | undefined {
 export const test = base.extend<E2EOptions>({
   allowedConsoleErrors: [undefined, { option: true }],
   apiURL: [undefined, { option: true }],
-  outsideTestURL: ["", { option: true }],
-  webLog: ["", { option: true }],
   page: async ({ page, baseURL, apiURL, allowedConsoleErrors }, use) => {
     const allowed = new Set([originOf(baseURL), originOf(apiURL)]);
     const problems: string[] = [];

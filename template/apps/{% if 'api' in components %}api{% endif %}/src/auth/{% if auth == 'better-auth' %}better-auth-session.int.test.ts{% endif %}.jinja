@@ -7,16 +7,16 @@ import {
   cookieHeader,
   freshAddress,
   postJson,
+  signedUpCookie,
   TEST_PASSWORD as PASSWORD,
   TEST_WEB_ORIGIN as WEB_ORIGIN,
-  verifiedCookie as verifiedCookieIn,
 } from "../testing/auth-test-kit.js";
 import { buildTestApp } from "../testing/test-app.js";
 import { betterAuthSessionResolver } from "./better-auth-session.js";
 import { ROLE_PERMISSIONS } from "./roles.js";
 import { devSessionResolver, firstOf } from "./session.js";
 
-const { app, auth, db, sentMail, close } = await buildTestApp({
+const { app, auth, db, close } = await buildTestApp({
   config: { API_CORS_ORIGINS: [WEB_ORIGIN], TRUST_PROXY: 0 },
 });
 const kit = authTestKit("session", db);
@@ -53,10 +53,10 @@ async function personalOrganizationOf(userId: string): Promise<string> {
   return organization.id;
 }
 
-/** A verified user with its cookie, id and personal organization. */
+/** A signed-up user with its cookie, id and personal organization. */
 async function signedInUser(name: string) {
   const email = emailOf(name);
-  const cookie = await verifiedCookieIn(app, sentMail, email);
+  const cookie = await signedUpCookie(app, email);
   const userId = await userIdOf(email);
   return { email, cookie, userId, organizationId: await personalOrganizationOf(userId) };
 }
@@ -90,7 +90,7 @@ describe("better auth sessions", () => {
     expect((await app.inject({ method: "GET", url: "/orders" })).statusCode).toBe(401);
   });
 
-  it("a verified user gets the personal organization as tenant with owner permissions", async () => {
+  it("a signed-up user gets the personal organization as tenant with owner permissions", async () => {
     const user = await signedInUser("owner");
     const session = await resolveCookie(user.cookie);
     expect(session).toEqual({
@@ -226,15 +226,15 @@ describe("better auth sessions", () => {
     await rows.deleteFrom("organization").where("id", "=", user.organizationId).execute();
     // Three open connections and direct hook calls, so the inserts really overlap (api sign-ins hash first).
     await Promise.all([1, 2, 3].map(() => sql`select pg_sleep(0.05)`.execute(db)));
-    const before = auth.options.databaseHooks.session.create.before;
-    const session = { userId: user.userId, createdAt: new Date(0) } as Parameters<typeof before>[0];
-    const results = await Promise.all([1, 2, 3].map(() => before(session)));
+    const after = auth.options.databaseHooks.session.create.after;
+    const session = {
+      id: newId(),
+      userId: user.userId,
+      createdAt: new Date(0),
+      activeOrganizationId: null,
+    } as Parameters<typeof after>[0];
+    await Promise.all([1, 2, 3].map(() => after(session)));
     const organizationId = await personalOrganizationOf(user.userId);
-    expect(results.map((result) => result.data.activeOrganizationId)).toEqual([
-      organizationId,
-      organizationId,
-      organizationId,
-    ]);
     const owned = await rows
       .selectFrom("member")
       .select("organizationId")

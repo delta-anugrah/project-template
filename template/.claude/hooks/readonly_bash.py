@@ -6,16 +6,15 @@ import re
 import sys
 from typing import Callable
 
-from bash_guard import DEPLOY_SCRIPTS, SECRET, expose, file_wildcards, long_option
+from bash_guard import SECRET, expose, file_wildcards, long_option
 from hooklib import pre_tool, read_event
 
 END = r"(?=\s|$)"
 LAST = r"\s*$"
-TARGETS = "check|test|lint|typecheck|ai-lint|test-hooks|check-docs|check-comments|check-format|check-workflows|check-env-example|doctor"
-# `make release-notes` only writes the git-ignored .release folder; V= is the one argument it takes here.
-MAKE_TARGET = r"(?:release-notes(?:\s+V=v?\d+\.\d+\.\d+)?|" + TARGETS + r")"
-# The scripts bash_guard asks for, plus smoke-image (starts containers): the generic `node scripts/*.mjs` allow must not reach them.
-SIDE_EFFECT_SCRIPTS = "|".join((*DEPLOY_SCRIPTS, "smoke-image"))
+TARGETS = "check|test|lint|typecheck|ai-lint|test-hooks|check-docs|check-format|check-workflows|check-env-example|doctor"
+MAKE_TARGET = r"(?:" + TARGETS + r")"
+# smoke-image starts containers: the generic `node scripts/*.mjs` allow must not reach it.
+SIDE_EFFECT_SCRIPTS = "smoke-image"
 BRANCH_FLAGS = r"(?:-[arv]+|--(?:all|remotes|verbose|show-current)|--(?:list|contains|merged|no-merged)(?:\s+[^-\s]\S*)?)"
 TAG_FLAGS = r"(?:-n\d*|--sort(?:=\S+)?|--(?:contains|merged|no-merged|points-at)(?:\s+[^-\s]\S*)?)"
 TAG_LIST = r"(?:-l|--list)(?:\s+(?:" + TAG_FLAGS + r"|[^-\s]\S*))*"

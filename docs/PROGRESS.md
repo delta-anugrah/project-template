@@ -2,6 +2,32 @@
 
 Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then Result / Tests / Needed from dev / Next, plus Decisions when one was made.
 
+## 2026-11-06 · template · Slim-down done, v0.8.0 prepared (branch feat/slim-down)
+
+**1. Result**
+- The generated project keeps only what a local-first project uses: release and deploy (workflows, scripts, `make/release.mk`, `cliff.toml`) moved into the `release-deploy` skill, Grype and the k6 load tests left (the `load-test` skill keeps how to add them back), six deploy questions left Copier, and `packages/core/src/http/` left.
+- Better Auth is email and password only (no mail, Google, verify or reset, Mailpit); web error reporting is the error pages plus one `POST /client-errors` logging route.
+- Checks use commitlint, zizmor and osv-scanner (any finding fails, expiring `[[IgnoredVulns]]` for GHSA-g3hv-75wg-m249 until 2026-12-04); tool configs moved to `.config/`, `.github/renovate.json` and `package.json`; `make test` runs in parallel (pytest-xdist).
+- Files under `template/` (`git ls-files template`): 465 on origin/main, 354 on this branch (111 fewer).
+- Docs: `CHANGELOG.md` (v0.8.0 with upgrade notes), spec (slim-down note and sections 4, 5, 6.6, 7, 8, 9, 11, 12, 13, 14, 15, 18), roadmap (new row and notes), `README.md`, `docs/TODO.md`, template `README.md`, `docs/DOCS-MAP.md` (rows for `package.json`, `commitlint.config.mjs`, gitleaks) and `.claude/rules/ci-cd.md`.
+
+**2. Tests**
+- `make lint`: pass. `make test`: 599 passed in 1:01:27 locally; template CI after the final fixes: see PR #17.
+- `make test-integration ANSWERS=`: full 10 passed (15:40), free 1 passed (2:37), api-only 4 passed (3:38), web-only 5 passed (3:32), worker-only 4 passed (2:39), other 17 passed (14:30).
+- Not run: template CI e2e (CI only), the real-GitHub checks (the release flow left the template).
+
+**3. Needed from dev**
+- [ ] Approve the expiring osv-scanner ignore for GHSA-g3hv-75wg-m249 (until 2026-12-04), or drop it and accept red `make audit` until eslint ships the fix.
+- [ ] Create tag `v0.7.0` at `0ff2d66` so the upgrade test and the `release-deploy` skill can point at it, then approve the push, PR, squash merge and the `v0.8.0` tag.
+
+**4. Next**
+- Final whole-branch review, then push and PR (assignee `marcoabelz`, reviewer `supportusahaai`).
+- Phase 2: rebuild deploy as an opt-in Copier question.
+- Follow-ups in `docs/TODO.md`: drop or repurpose the `free` set, find slow tests with `--durations=20`.
+
+**Decisions**
+- Owner (2026-11-06): the nine slim-down decisions in the plan. Calls: rulings R1 to R12 in the plan and P1 to P3, T1-inv, T3-osv, T4-free, T4-ci, T6-osv, T6-renovate and T6-merge in the ledger (CHANGELOG v0.7.0 stays as history, P2).
+
 ## 2026-11-05 · template · Auth plan done: login with Better Auth and soft delete, release prep for v0.7.0 (PR #16)
 
 **1. Result**

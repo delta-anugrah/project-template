@@ -1,56 +1,70 @@
-import { join } from "node:path";
-import { ConfigError, loadProxyHops, runWithContext, systemClock } from "@{{ project_slug }}/core";
+import { runWithContext } from "@{{ project_slug }}/core";
+import { z } from "zod";
 import { frontendLogger, requestIdFrom } from "../../platform/frontend-log";
-import { createRateLimiter } from "../../platform/rate-limit";
 import {
   CLIENT_ERRORS_PATH,
-  REPORT_WINDOW_MS,
-  REPORTS_PER_MINUTE_PER_CLIENT,
-  REPORTS_PER_MINUTE_TOTAL,
-} from "../../platform/report-limits";
-import { handleClientError } from "../../platform/report-server";
+  MAX_BODY_BYTES,
+  MAX_DIGEST_CHARS,
+  MAX_MESSAGE_CHARS,
+  MAX_URL_CHARS,
+} from "../../platform/report-error";
 
-const SOURCE_MAPS_DIR = ".sourcemaps";
+const STATUS = { accepted: 204, badRequest: 400, tooLarge: 413 } as const;
 
-const limiter = createRateLimiter({
-  limit: REPORTS_PER_MINUTE_PER_CLIENT,
-  windowMs: REPORT_WINDOW_MS,
-  clock: systemClock,
-});
-const globalLimiter = createRateLimiter({
-  limit: REPORTS_PER_MINUTE_TOTAL,
-  windowMs: REPORT_WINDOW_MS,
-  clock: systemClock,
+const REPORT = z.object({
+  message: z.string().max(MAX_MESSAGE_CHARS),
+  digest: z.string().max(MAX_DIGEST_CHARS).optional(),
+  url: z.string().max(MAX_URL_CHARS),
 });
 
-let proxyHops: number | undefined;
-
-/** Read on the first report, so `next build` never needs the runtime env; a bad value counts as no proxy, so the report is still logged. */
-function trustedProxyHops(): number {
-  if (proxyHops !== undefined) return proxyHops;
-  try {
-    proxyHops = loadProxyHops();
-  } catch (error) {
-    if (!(error instanceof ConfigError)) throw error;
-    proxyHops = 0;
-    frontendLogger().warn(
-      { keys: error.keys },
-      "invalid proxy env key, the client key ignores X-Forwarded-For",
-    );
-  }
-  return proxyHops;
+class FrontendError extends Error {
+  override name = "FrontendError";
 }
 
-/** Browser error reports (sendBeacon) land here; they are logged as source=frontend. */
-export function POST(request: Request): Promise<Response> {
+const reply = (status: number) => new Response(null, { status });
+
+/** The body as text, or null once it passes the byte limit (read in chunks so a lying length header cannot help). */
+async function readCapped(request: Request): Promise<string | null> {
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks).toString("utf8");
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+}
+
+function parseReport(text: string): z.infer<typeof REPORT> | undefined {
+  try {
+    const result = REPORT.safeParse(JSON.parse(text));
+    return result.success ? result.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The error pages send a caught error here (reportError); it is logged once as source=frontend. */
+export async function POST(request: Request): Promise<Response> {
+  const text = await readCapped(request);
+  if (text === null) return reply(STATUS.tooLarge);
+  const report = parseReport(text);
+  if (!report) return reply(STATUS.badRequest);
   const requestId = requestIdFrom(request.headers.get("x-request-id"));
-  return runWithContext({ requestId, route: CLIENT_ERRORS_PATH, method: "POST" }, () =>
-    handleClientError(request, {
-      logger: frontendLogger(),
-      mapsDir: join(process.cwd(), SOURCE_MAPS_DIR),
-      limiter,
-      globalLimiter,
-      proxyHops: trustedProxyHops(),
-    }),
-  );
+  runWithContext({ requestId, route: CLIENT_ERRORS_PATH, method: "POST" }, () => {
+    // A browser report has no server stack; an own undefined `at` keeps the logger from deriving one.
+    const err = Object.assign(new FrontendError(report.message), {
+      stack: undefined,
+      at: undefined,
+    });
+    frontendLogger().error({ err, digest: report.digest, url: report.url }, "client error");
+  });
+  return reply(STATUS.accepted);
 }

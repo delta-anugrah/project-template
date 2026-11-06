@@ -4,6 +4,7 @@ import { z } from "zod";
 const DEFAULT_API_PORT = 3000;
 const MAX_PORT = 65_535;
 const DEFAULT_BODY_LIMIT_BYTES = 1_048_576;
+const MAX_PROXY_HOPS = 5;
 {% endif %}
 /** The keys every process needs, and the only ones a process that just logs (the web app) has to set. */
 export const baseSchema = z.object({
@@ -12,13 +13,12 @@ export const baseSchema = z.object({
   GIT_SHA: z.string().min(1).default("unknown"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
-const MAX_PROXY_HOPS = 5;
-
-/** How many reverse proxies sit in front of the process: 0 means none, so X-Forwarded-For is never trusted. */
+{% if 'api' in components %}
+/** How many reverse proxies sit in front of the api: 0 means none, so X-Forwarded-For is never trusted. */
 export const proxySchema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).max(MAX_PROXY_HOPS).default(0),
 });
-{% if database == 'postgres' %}
+{% endif %}{% if database == 'postgres' %}
 const postgresUrl = z.url({ protocol: /^postgres(ql)?$/ });
 
 const postgresSchema = z.object({
@@ -47,7 +47,7 @@ const apiSchema = z.object({
 {% endif %}{% if auth == 'better-auth' %}
 const MIN_AUTH_SECRET_LENGTH = 32;
 
-// Better Auth and the mailer read these from the parsed config, never from process.env (PROD-5).
+// Better Auth reads these from the parsed config, never from process.env (PROD-5).
 const authSchema = z.object({
   AUTH_SECRET: z.string().min(MIN_AUTH_SECRET_LENGTH),
   // The bridge and Better Auth's /auth base path assume the api at the origin root.
@@ -55,29 +55,20 @@ const authSchema = z.object({
     .url({ protocol: /^https?$/ })
     .refine((value) => new URL(value).origin === value, "must be an origin, with no path")
     .default(`http://localhost:${DEFAULT_API_PORT}`),
-  // Google sign-in is on only when both are set; load.ts refuses one without the other.
-  AUTH_GOOGLE_CLIENT_ID: z.string().default(""),
-  AUTH_GOOGLE_CLIENT_SECRET: z.string().default(""),
   AUTH_COOKIE_DOMAIN: z.string().default(""),
-  SMTP_URL: z.url({ protocol: /^smtps?$/ }).default("smtp://127.0.0.1:1025"),
-  MAIL_FROM: z.string().min(1).default("no-reply@{{ project_slug }}.local"),
 });
 {% endif %}{% if 'web' in components and 'api' in components %}
 /** The api's public origin; the web reads it per request (the CSP's connect-src), never at build time. */
 export const webSchema = z.object({
   PUBLIC_API_URL: z.url({ protocol: /^https?$/ }).default(`http://localhost:${DEFAULT_API_PORT}`),
-{%- if auth == 'better-auth' %}
-  AUTH_GOOGLE_ENABLED: z.stringbool({ truthy: ["true"], falsy: ["false"] }).default(false),
-{%- endif %}
 });
 {% endif %}
 export const coreEnvSchema = z.object({
   ...baseSchema.shape,
 {%- if database == 'postgres' %}
   ...postgresSchema.shape,
-{%- endif %}{% if 'api' in components or 'web' in components %}
-  ...proxySchema.shape,
 {%- endif %}{% if 'api' in components %}
+  ...proxySchema.shape,
   ...apiSchema.shape,
 {%- endif %}{% if auth == 'better-auth' %}
   ...authSchema.shape,

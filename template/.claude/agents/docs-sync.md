@@ -1,6 +1,6 @@
 ---
 name: docs-sync
-description: Checks every doc against the code after a change and lists stale lines. Uses docs/DOCS-MAP.md to find which docs a code area affects. Use before finishing a task, before a PR and as the first step of release-gate. Read-only.
+description: Checks every doc against the code after a change and lists stale lines. Uses docs/DOCS-MAP.md to find which docs a code area affects. Use before finishing a task and before a PR. Read-only.
 model: sonnet
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit
 hooks:

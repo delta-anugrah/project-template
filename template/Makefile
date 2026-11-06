@@ -1,6 +1,6 @@
 # managed by project-template: change it upstream
 
-.PHONY: help doctor configure template-update setup dev start format check-format fmt fmt-check lint typecheck test test-hooks mask dup-check check-docs check-comments check-workflows check-env-example check-grype-ignores ai-lint lint-workflows check ci
+.PHONY: help doctor configure template-update setup dev start format check-format fmt fmt-check lint typecheck test test-hooks mask dup-check check-docs check-workflows check-env-example ai-lint lint-workflows check ci
 
 .DEFAULT_GOAL := help
 
@@ -14,11 +14,11 @@ doctor: ## Check local tools and versions
 COPIER_ARGS ?=
 
 # The answers can add components and their dependencies, so the lockfile is refreshed, not frozen.
-configure: ## Change the project answers (components, domains, deploy target, ...), then refresh the dependencies
+configure: ## Change the project answers (components, database, auth, ...), then refresh the dependencies
 	copier update --trust --vcs-ref=:current: $(COPIER_ARGS)
 	pnpm install --no-frozen-lockfile
 
-# Run on a clean branch off dev; resolve the .rej files by hand afterwards (see the template-update skill).
+# Run on a clean branch off dev; resolve the .rej files by hand afterwards.
 template-update: ## Pull the newest template version in, then refresh the dependencies
 	copier update --trust --defaults --conflict rej $(COPIER_ARGS)
 	pnpm install --no-frozen-lockfile
@@ -68,9 +68,6 @@ dup-check: ## Find duplicated code
 check-docs: ## Check doc links and rule IDs
 	node scripts/check-doc-links.mjs
 
-check-comments: ## Check comments (one line, no dead code)
-	node scripts/check-comments.mjs
-
 ACTIONLINT = rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 ZIZMOR = ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9
 
@@ -89,9 +86,6 @@ check-workflows: ## Check workflow policy, then actionlint and zizmor (those nee
 check-env-example: ## Check .env.example lists exactly the config keys
 	node scripts/check-env-example.mjs
 
-check-grype-ignores: ## Check .grype.yaml ignores: reason format, real date, not expired (UTC)
-	node scripts/check-grype-ignores.mjs
-
 ai-lint: ## Check the Claude layer (frontmatter, links, hooks, guard table)
 	node scripts/ai-lint.mjs
 
@@ -100,9 +94,9 @@ lint-workflows:
 	@echo "make lint-workflows is renamed: use make check-workflows" >&2
 	@$(MAKE) --no-print-directory check-workflows
 
-check: check-format lint typecheck test dup-check check-docs check-comments check-workflows check-env-example check-grype-ignores ai-lint ## Run every check
+check: check-format lint typecheck test dup-check check-docs check-workflows check-env-example ai-lint ## Run every check
 
-ci: check check-renovate audit ## Run what CI runs
+ci: check audit ## Run what CI runs
 
 -include make/*.mk
 -include project.mk

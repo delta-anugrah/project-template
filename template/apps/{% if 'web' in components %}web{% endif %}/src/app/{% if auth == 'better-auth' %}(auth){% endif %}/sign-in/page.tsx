@@ -8,7 +8,6 @@ import { useAuthClient } from "@/platform/auth/auth-provider";
 import { AuthShell } from "../_components/auth-shell";
 import { EmailField, PasswordField } from "../_components/field";
 import { FormError } from "../_components/form-error";
-import { GoogleButton } from "../_components/google-button";
 import { useAuthAction } from "../_components/use-auth-action";
 
 export default function SignInPage() {
@@ -34,18 +33,12 @@ export default function SignInPage() {
         <Button type="submit" disabled={pending}>
           {t("signIn.submit")}
         </Button>
-        <GoogleButton pending={pending} run={run} />
       </form>
-      <p className="flex flex-col gap-1 text-sm">
-        <Link href="/forgot-password" className="underline">
-          {t("signIn.forgotLink")}
+      <p className="text-sm">
+        {t("signIn.noAccount")}{" "}
+        <Link href="/sign-up" className="underline">
+          {t("signIn.signUpLink")}
         </Link>
-        <span>
-          {t("signIn.noAccount")}{" "}
-          <Link href="/sign-up" className="underline">
-            {t("signIn.signUpLink")}
-          </Link>
-        </span>
       </p>
     </AuthShell>
   );

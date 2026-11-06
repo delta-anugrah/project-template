@@ -1,11 +1,11 @@
 import json
 import re
-import tomllib
+from pathlib import Path
 
 import pytest
 import yaml
-from conftest import render_project, run
-from test_core import AUTH_KEYS, WEB_AUTH_KEYS, env_example_keys
+from conftest import render_project
+from test_core import AUTH_KEYS, env_example_keys
 from test_questions import QUICK
 
 EXACT = re.compile(r"^\d+\.\d+\.\d+$")
@@ -53,7 +53,6 @@ def test_auth_none_renders_todays_api(render):
     assert files == TODAYS_AUTH_FILES
     for pkg in project.rglob("package.json"):
         assert "better-auth" not in pkg.read_text(), pkg
-    assert "nodemailer" not in (project / "packages/core/package.json").read_text()
     assert "AUTH_SECRET" not in (project / ".env.example").read_text()
 
 
@@ -87,43 +86,9 @@ def test_web_only_has_no_better_auth(tmp_path):
     assert "better-auth" not in web["dependencies"]
 
 
-def test_core_gets_nodemailer_only_with_better_auth(tmp_path):
-    core = package(render_project(tmp_path / "a", answers_set="full"), "packages/core")
-    assert EXACT.match(core["dependencies"]["nodemailer"])
-    assert list(core["dependencies"]) == sorted(core["dependencies"])
-    none = package(
-        render_project(tmp_path / "b", {"auth": "none"}, answers_set="full"),
-        "packages/core",
-    )
-    assert "nodemailer" not in none["dependencies"]
-
-
-def test_nodemailer_ships_its_own_types(render):
+def test_core_dependencies_stay_sorted(render):
     core = package(render(answers_set="full"), "packages/core")
-    assert "@types/nodemailer" not in core["devDependencies"]
-
-
-def test_audit_accepts_nodemailers_mit_0_license_through_the_allowlist(render):
-    project = render(answers_set="full")
-    text = (project / "osv-scanner.toml").read_text()
-    names = {o["name"] for o in tomllib.loads(text)["PackageOverrides"]}
-    assert "nodemailer" not in names
-    script = "import('./scripts/check-osv.mjs').then((m) => console.log(JSON.stringify(m.LICENSE_ALLOWLIST)))"
-    allowed = json.loads(run(["node", "-e", script], cwd=project).stdout)
-    assert "MIT-0" in allowed
-    assert "- MIT-0\n" in (project / "docs/security.md").read_text()
-
-
-def test_google_placeholder_key_is_named_once(render):
-    load = (render(answers_set="full") / "packages/core/src/config/load.ts").read_text()
-    assert (
-        "[...new Set([...unsafeKeys(result.data), ...halfSetGoogleKeys(result.data)])]"
-        in load
-    )
-    test = (
-        render(answers_set="full") / "packages/core/src/config/config.test.ts"
-    ).read_text()
-    assert "a placeholder google key in prod is named once" in test
+    assert list(core["dependencies"]) == sorted(core["dependencies"])
 
 
 def covers(line, path):
@@ -143,14 +108,10 @@ def test_better_auth_files_are_template_owned(render):
         "apps/api/src/testing/auth-test-kit.ts",
         *(
             str(p.relative_to(project))
-            for p in (project / "packages/core/src/mail").iterdir()
-        ),
-        *(
-            str(p.relative_to(project))
             for p in (project / "apps/web/src/platform/auth").iterdir()
         ),
     ]
-    assert len(templated) > len(TEMPLATE_OWNED_AUTH_FILES) + 5
+    assert len(templated) > len(TEMPLATE_OWNED_AUTH_FILES) + 3
     for path in templated:
         assert any(covers(line, path) for line in owned), path
         assert (project / path).read_text().startswith(TEMPLATE_HEADER), path
@@ -167,33 +128,20 @@ def test_better_auth_files_are_template_owned(render):
 def test_env_example_lists_auth_keys(render):
     project = render(answers_set="full")
     full = (project / ".env.example").read_text()
-    assert env_example_keys(project) >= AUTH_KEYS | WEB_AUTH_KEYS
+    assert env_example_keys(project) >= AUTH_KEYS
     assert "AUTH_SECRET=change-me-change-me-change-me-32\n" in full
     assert "AUTH_BASE_URL=http://localhost:3000\n" in full
-    assert "SMTP_URL=smtp://127.0.0.1:1025\n" in full
-    assert "MAIL_FROM=no-reply@demo-shop.local\n" in full
     none = env_example_keys(render(answers_set="api-only"))
-    assert not none & (AUTH_KEYS | WEB_AUTH_KEYS)
-
-
-def test_google_enabled_key_needs_web_api_and_better_auth(render):
-    api = render({**QUICK, "components": ["api"], "auth": "better-auth"})
-    keys = env_example_keys(api)
-    assert AUTH_KEYS <= keys and not keys & WEB_AUTH_KEYS
-    schema = (api / "packages/core/src/config/schema.ts").read_text()
-    assert "AUTH_GOOGLE_ENABLED" not in schema
-    full = (
-        render(answers_set="full") / "packages/core/src/config/schema.ts"
-    ).read_text()
-    assert "authSchema" in full and "AUTH_GOOGLE_ENABLED" in full
+    assert not none & AUTH_KEYS
 
 
 def test_auth_config_keys_render_only_with_better_auth(render):
     none = render(answers_set="api-only") / "packages/core/src/config"
     assert "authSchema" not in (none / "schema.ts").read_text()
     assert "AUTH_SECRET" not in (none / "load.ts").read_text()
-    load = (render(answers_set="full") / "packages/core/src/config/load.ts").read_text()
-    assert "AUTH_GOOGLE_CLIENT_ID" in load and "AUTH_GOOGLE_CLIENT_SECRET" in load
+    full = render(answers_set="full") / "packages/core/src/config"
+    assert "authSchema" in (full / "schema.ts").read_text()
+    assert "AUTH_SECRET" in (full / "load.ts").read_text()
 
 
 def test_openapi_document_builds_with_an_unused_auth_secret(render):
@@ -202,35 +150,9 @@ def test_openapi_document_builds_with_an_unused_auth_secret(render):
     assert "AUTH_SECRET" not in (render(answers_set="api-only") / path).read_text()
 
 
-MAIL_FILES = ("mailer.ts", "mailer.test.ts", "mailer.int.test.ts")
-MAIL_EXPORTS = ("createMailer", "type { Mailer", "MailMessage")
-
-
-def test_core_mailer_ships_only_with_better_auth(render):
-    full = render(answers_set="full") / "packages/core/src"
-    for name in MAIL_FILES:
-        text = (full / "mail" / name).read_text()
-        assert text.startswith("// managed by project-template: change it upstream")
-    index = (full / "index.ts").read_text()
-    for export in MAIL_EXPORTS:
-        assert export in index, export
-    none = render(answers_set="api-only") / "packages/core/src"
-    assert not (none / "mail").exists()
-    assert "createMailer" not in (none / "index.ts").read_text()
-
-
-def test_mailer_failure_code_is_in_core_for_every_answer(render):
-    for answers_set in ("full", "api-only", "web-only"):
-        core = render(answers_set=answers_set) / "packages/core/src/errors"
-        assert "MAIL_FAILED: 502" in (core / "codes.ts").read_text(), answers_set
-        mapper = (core / "mapper.ts").read_text()
-        assert 'MAIL_FAILED: "The email could not be sent."' in mapper, answers_set
-
-
 TEMPLATE_HEADER = "// managed by project-template: change it upstream"
 TEMPLATE_OWNED_AUTH_FILES = (
     "better-auth.ts",
-    "auth-mail.ts",
     "auth-cli.ts",
     "auth.routes.ts",
     "better-auth-session.ts",
@@ -241,7 +163,6 @@ BETTER_AUTH_FILES = (
     *TEMPLATE_OWNED_AUTH_FILES,
     "roles.ts",
     "better-auth.test.ts",
-    "auth-mail.test.ts",
     "audit-events.test.ts",
     "audit-hooks.test.ts",
     "auth.routes.int.test.ts",
@@ -285,11 +206,12 @@ def test_auth_bridge_is_wired_only_with_better_auth(render):
     assert "await authRoutes(app" in app
     assert 'scope.addContentTypeParser("application/json"' in bridge
     helper = (full / "testing/test-app.ts").read_text()
-    assert "sentMail: MailMessage[];" in helper and "createAuth(" in helper
+    assert "createAuth({ config, db, logger, audit })" in helper
+    assert "sentMail" not in helper and "mailer" not in helper
     none = render(answers_set="api-only") / "apps/api/src"
     app = (none / "app.ts").read_text()
     assert "authRoutes" not in app and "await registerSecurity(app, config);" in app
-    assert "sentMail" not in (none / "testing/test-app.ts").read_text()
+    assert "createAuth" not in (none / "testing/test-app.ts").read_text()
     security = (none / "plugins/security.ts").read_text()
     assert "options: { credentials: boolean } = { credentials: false }" in security
 
@@ -299,8 +221,10 @@ def test_auth_test_kit_ships_only_with_better_auth(render):
     kit = (full / "auth-test-kit.ts").read_text()
     assert kit.startswith(TEMPLATE_HEADER)
     assert "export function freshAddress()" in kit and "deleteUsers" in kit
+    assert "export async function signedUpCookie(" in kit
+    assert "verifiedCookie" not in kit and "MailMessage" not in kit
     helper = (full / "test-app.ts").read_text()
-    assert "mailer?: Mailer;" in helper and "logDestination?:" in helper
+    assert "logDestination?:" in helper
     none = render(answers_set="api-only") / "apps/api/src/testing"
     assert not (none / "auth-test-kit.ts").exists()
     assert "logDestination" not in (none / "test-app.ts").read_text()
@@ -310,11 +234,11 @@ def test_email_password_int_test_pins_the_review_focus_cases(render):
     name = "email-password.int.test.ts"
     text = (render(answers_set="full") / AUTH_DIR / name).read_text()
     for title in (
-        "sign-up with a taken email looks like success",
-        "reset for an unknown email looks like success",
-        "reset revokes sessions and burns the token",
+        "sign-up returns a session cookie",
+        "sign-in right after sign-up works",
+        "sign-up with a taken email is 422 and changes nothing",
+        "password shorter than 12 is refused",
         "the sixth wrong password in a minute is 429",
-        "mail failure does not fail sign-up",
         "sign-out with the client's empty body works",
     ):
         assert title in text, title
@@ -325,7 +249,7 @@ def test_session_resolver_int_test_pins_the_review_focus_cases(render):
     text = (full / "auth/better-auth-session.int.test.ts").read_text()
     for title in (
         "no cookie is anonymous",
-        "a verified user gets the personal organization as tenant with owner permissions",
+        "a signed-up user gets the personal organization as tenant with owner permissions",
         "multi-role member gets the union",
         "removed member loses the tenant at once",
         "set-active to a foreign organization is refused",
@@ -368,10 +292,9 @@ def test_member_lookup_is_parameterised_through_the_auth_schema(render):
 
 def test_main_picks_the_session_resolver_per_auth(render):
     full = (render(answers_set="full") / "apps/api/src/main.ts").read_text()
-    assert "createMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM })" in full
+    assert "Mailer" not in full
     assert (
-        "createAuth({ config, db, mailer, logger, audit: createAuthAudit(db, logger) })"
-        in full
+        "createAuth({ config, db, logger, audit: createAuthAudit(db, logger) })" in full
     )
     assert "noAuthAudit" not in full
     assert "firstOf(devSessionResolver(), cookieSessions)" in full
@@ -402,27 +325,17 @@ def test_auth_schema_int_test_ships_only_with_better_auth(render):
     assert not (render(answers_set="api-only") / AUTH_DIR / name).exists()
 
 
-def test_auth_mail_subjects_are_the_fixed_copy(render):
-    text = (render(answers_set="full") / AUTH_DIR / "auth-mail.ts").read_text()
-    for subject in (
-        '"Verify your email"',
-        '"Reset your password"',
-        "`You are invited to ${",
-    ):
-        assert subject in text, subject
-
-
 def test_auth_cli_config_is_named_in_its_comment(render):
     text = (render(answers_set="full") / AUTH_DIR / "auth-cli.ts").read_text()
     assert "auth generate --config src/auth/auth-cli.ts" in text
     assert "export const auth = createAuth(" in text
 
 
-def test_web_messages_cover_the_mail_failed_code(render):
+def test_web_messages_cover_the_taken_email_code(render):
     messages = render(answers_set="full") / "apps/web/messages"
     for locale in ("en", "id"):
-        errors = json.loads((messages / f"{locale}.json").read_text())["errors"]
-        assert errors["MAIL_FAILED"], locale
+        auth = json.loads((messages / f"{locale}.json").read_text())["auth"]
+        assert auth["errors"]["USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"], locale
 
 
 AUDIT_ACTIONS = (
@@ -430,9 +343,6 @@ AUDIT_ACTIONS = (
     "auth.sign_in",
     "auth.sign_in_failed",
     "auth.sign_out",
-    "auth.email_verified",
-    "auth.password_reset_requested",
-    "auth.password_reset",
     "auth.member_role_changed",
     "auth.member_removed",
     "auth.member_added",
@@ -443,6 +353,8 @@ def test_auth_audit_events_are_the_decision_16_list(render):
     text = (render(answers_set="full") / AUTH_DIR / "audit-events.ts").read_text()
     for action in AUDIT_ACTIONS:
         assert f'| "{action}"' in text, action
+    for gone in ("email_verified", "password_reset"):
+        assert gone not in text, gone
     assert "withTransaction(db, (trx) => writeAudit(trx, event))" in text
     assert '"auth audit write failed"' in text
     assert "process.env" not in text and "console." not in text
@@ -453,10 +365,9 @@ def test_auth_audit_is_wired_into_better_auth(render):
     instance = (full / "auth/better-auth.ts").read_text()
     for needle in (
         "hooks: auditHooks({ audit, logger, scope }),",
-        "organizationHooks: memberAuditHooks(scope),",
-        "onPasswordReset:",
+        "organizationHooks: memberAuditHooks(scope)",
         "scope.run(() => auth.handler(request))",
-        "signUpEvent(user.id, signUpVia(context))",
+        "signUpEvent(user.id, context?.path)",
     ):
         assert needle in instance, needle
     assert "noAuthAudit" not in instance
@@ -471,7 +382,7 @@ def test_auth_audit_is_wired_into_better_auth(render):
     assert "createAuthAudit(db, logger)" in (full / "testing/test-app.ts").read_text()
     int_test = (full / "auth/audit-events.int.test.ts").read_text()
     for title in (
-        "sign-up, verify, sign-in, wrong password, sign-out and reset each write one row",
+        "sign-up, wrong password, sign-in and sign-out each write one row",
         "a role change writes previous and new role with the tenant",
         "a failed audit write logs level error and never fails the auth request",
         "audit rows never hold an email, a password or a token",
@@ -494,7 +405,40 @@ def test_auth_audit_ships_only_with_better_auth(render):
     assert "audit" not in (none / "main.ts").read_text()
 
 
-def test_mail_failed_literal_is_checked_against_core_codes(render):
-    text = (render(answers_set="full") / AUTH_DIR / "auth-mail.ts").read_text()
-    assert 'const MAIL_FAILED = "MAIL_FAILED" satisfies ErrorCode;' in text
-    assert "export function invitationSender(" in text
+def test_auth_has_no_mail_or_google(render):
+    project = render(answers_set="full")
+    for path in (
+        "packages/core/src/mail",
+        f"{AUTH_DIR}/auth-mail.ts",
+        f"{AUTH_DIR}/auth-mail.test.ts",
+        "apps/web/src/app/(auth)/forgot-password",
+        "apps/web/src/app/(auth)/reset-password",
+        "apps/web/src/app/(auth)/_components/google-button.tsx",
+        "e2e/mailpit.ts",
+    ):
+        assert not (project / path).exists(), path
+    env = (project / ".env.example").read_text()
+    for key in ("SMTP_URL", "MAIL_FROM", "AUTH_GOOGLE_"):
+        assert key not in env, key
+    assert "mailpit" not in (project / "compose.yml").read_text().lower()
+    assert "nodemailer" not in (project / "packages/core/package.json").read_text()
+    assert (
+        "MAIL_FAILED" not in (project / "packages/core/src/errors/codes.ts").read_text()
+    )
+
+
+def test_sign_up_signs_in_at_once(render):
+    text = (render(answers_set="full") / AUTH_DIR / "better-auth.ts").read_text()
+    assert "autoSignIn: true" in text
+    assert "requireEmailVerification: false" in text
+    assert "requireEmailVerificationOnInvitation: false" in text
+    for absent in ("emailVerification:", "socialProviders", "sendInvitationEmail"):
+        assert absent not in text, absent
+
+
+def test_auth_question_names_email_and_password_only():
+    copier = yaml.safe_load((Path(__file__).parent.parent / "copier.yml").read_text())
+    choices = copier["auth"]["choices"]
+    assert choices["better-auth: email and password (users in your Postgres)"] == (
+        "better-auth"
+    )

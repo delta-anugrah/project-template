@@ -7,6 +7,8 @@ Markers: **(user)** = decided by the owner. **(call)** = Claude's call, owner ma
 **(user, 2026-11-03)** marks the owner's decisions of 2026-11-03: the phase split (section 18), the release commands `make deploy-staging` and `make deploy-production` (sections 9, 10, 11, 15), `make start` as the same as `make up` in Docker, and the target renames (section 9). "Plan 5 decision N" points to the decisions list in `docs/superpowers/plans/2026-11-02-plan-5-docker-supply-chain.md`.
 Everything not marked is a consequence of those decisions or a verified fact.
 
+**Slim-down (owner, 2026-11-06), v0.8.0:** the generated project keeps only what a local-first project uses. Marked **(owner, slim-down)** in the sections it touches. Release and deploy, GHCR, Grype and the k6 load tests left the template (the `release-deploy` and `load-test` skills keep the rules and point at tag `v0.7.0`); the six deploy questions left Copier; Better Auth is email and password only, with no mail; web error reporting is the error pages plus one logging route; checks use commitlint, zizmor and osv-scanner instead of custom scripts; tool configs moved to `.config/`, `.github/` and `package.json`; `make test` runs in parallel. Plan: `docs/superpowers/plans/2026-11-06-plan-slim-down.md`. Sections 9 to 12, 15 and 18 still describe the removed flow in places: read those rows as the design the opt-in release option of phase 2 will rebuild.
+
 ---
 
 ## 1. Why
@@ -40,7 +42,7 @@ Non-goals for v1:
 - Migrating existing repos onto the template.
 - Presets other than Node/TS. Python/FastAPI, Go and Frappe come later.
 - Managed runtimes (App Platform, Cloud Run, ECS, Kubernetes).
-- SSO, passkeys and 2FA (later, as Better Auth plugins). Email and password and Google login ship with the `auth` answer `better-auth` (6.6) **(user, 2026-11-04)**.
+- SSO, passkeys and 2FA (later, as Better Auth plugins). Email and password login ships with the `auth` answer `better-auth` (6.6) **(user, 2026-11-04)**; Google, mail, verification and reset are cut **(owner, slim-down)**.
 - Multi-region or high availability beyond two app containers plus a managed database.
 
 Anti-goals (a failure even if everything technically works):
@@ -84,12 +86,12 @@ Other constraints:
 - **Versioning:** the template gets semver tags plus a CHANGELOG. Each generated repo records its template version in `.copier-answers.yml`. `make template-update` runs `copier update` and the result goes through a normal PR.
 - **Who owns which files (call):**
   - Template-owned: `.github/workflows/`, `.github/actions/`, `scripts/`, the generic hooks/agents/skills/rules in `.claude/`, `.mcp.json`, `packages/tooling`, `packages/core`, and the `Makefile`. Project targets go in `project.mk`, which the Makefile includes. Each template-owned file starts with the header line `managed by project-template: change it upstream`.
-  - Project-owned: `apps/*`, `packages/contracts`, `db/migrations/`, `deploy/` (app compose file and deploy config), `project.mk`, project rules, and the contents of the docs.
-  - Template-owned exceptions inside `apps/*` and the e2e folder are listed in `.template-owned` and carry the header: plan 3's api platform files (`apps/api/src/plugins/**` and the others listed there) and plan 4's `apps/worker/src/runtime/**`, `apps/web/src/platform/**`, `apps/web/scripts/**` and `e2e/fixtures.ts`.
-  - With `auth: better-auth` (auth plan, decision 19, **(call, auth plan)**), template-owned too, each with the header and a line in `.template-owned`: `apps/api/src/auth/better-auth.ts`, `auth.routes.ts`, `better-auth-session.ts`, `audit-events.ts`, `audit-hooks.ts`, `auth-mail.ts`, `auth-cli.ts`, `apps/api/src/testing/auth-test-kit.ts` (under `apps/api/src/testing/**`), `packages/core/src/mail/**` (under `packages/core/**`) and `apps/web/src/platform/auth/**` (under `apps/web/src/platform/**`). Project-owned: `apps/api/src/auth/roles.ts` (what each role may do), the web pages in `apps/web/src/app/(auth)/` and the migrations.
+  - Project-owned: `apps/*`, `packages/contracts`, `db/migrations/`, `deploy/` (app compose file and deploy config; phase 2), `project.mk`, project rules, and the contents of the docs.
+  - Template-owned exceptions inside `apps/*` and the e2e folder are listed in `.template-owned` and carry the header: plan 3's api platform files (`apps/api/src/plugins/**` and the others listed there) and plan 4's `apps/worker/src/runtime/**`, `apps/web/src/platform/**` and `e2e/fixtures.ts` (`apps/web/scripts/**` left with the source maps **(owner, slim-down)**).
+  - With `auth: better-auth` (auth plan, decision 19, **(call, auth plan)**), template-owned too, each with the header and a line in `.template-owned`: `apps/api/src/auth/better-auth.ts`, `auth.routes.ts`, `better-auth-session.ts`, `audit-events.ts`, `audit-hooks.ts`, `auth-cli.ts`, `apps/api/src/testing/auth-test-kit.ts` (under `apps/api/src/testing/**`) and `apps/web/src/platform/auth/**` (under `apps/web/src/platform/**`); `auth-mail.ts` and `packages/core/src/mail/**` were deleted **(owner, slim-down)**. Project-owned: `apps/api/src/auth/roles.ts` (what each role may do), the web pages in `apps/web/src/app/(auth)/` and the migrations.
   - Shared: `CLAUDE.md`.
   - `copier update` applies the template's diff as a 3-way merge. Local edits survive, and conflicts show up in the update PR. `file_guard` asks before Claude edits a template-owned file or `.template-owned` itself. Project extensions live in project-owned code (for example `apps/api/src/shared/`), never in template-owned `packages/core` files. The owner approved (2026-10-31) two project-owned extension files inside `packages/core`, because core reads them: `src/config/project-schema.ts` (env keys) and `src/errors/project-codes.ts` (error codes and safe messages). Core wins any name clash, and a core test fails on one.
-- **Access from other orgs (call):** the template stays private. A project records the URL it was copied from: the org repo, or the `marcoabelz` mirror for personal and other-org projects. `make template-update` uses the developer's own git credentials. `template-update.yml` uses an optional read token and skips with a notice when the token is missing.
+- **Access from other orgs (call):** the template stays private. A project records the URL it was copied from: the org repo, or the `marcoabelz` mirror for personal and other-org projects. `make template-update` uses the developer's own git credentials. `template-update.yml` (the weekly issue with an optional read token) was deleted **(owner, slim-down)**.
 - **Adding components later (call):** `copier update` with new `components` answers must add a component cleanly. That covers contracts, compose services, workflows and the deploy `SERVICES` list. Template CI tests one upgrade path: web only → web + api + worker.
 
 Copier questions. `new-project` first asks the setup mode **(user)**: **quick** (Enter) asks only the owner, the repo and what you are building (plus a short project name when the repo name cannot be one), and takes every other answer from its default; **advanced** lets Copier ask every question. Every question shows what Enter gives. `make configure` (`copier update --trust --vcs-ref=:current:`) asks every question again later, with the current answers as defaults, then runs `pnpm install --no-frozen-lockfile` because new answers can add dependencies. `COPIER_ARGS` passes extra copier flags, for example `--defaults --data-file <file>` from a script.
@@ -97,16 +99,14 @@ Copier questions. `new-project` first asks the setup mode **(user)**: **quick** 
 1. `project_name`, `project_slug`, `description`.
 2. `components` ("What are you building?"): any of `web`, `api`, `worker` (at least one; default `web` and `api`). `contracts` is included whenever `api` is.
 3. `database`: `postgres` or `none`; default `postgres` when `api` or `worker` is chosen, else `none`. `worker` requires `postgres`.
-4. `auth` (asked right after `database`): `better-auth` (email and password, Google, users in your Postgres) or `none`; default `better-auth` when `api` is chosen, else `none`; `better-auth` needs `api` and `postgres`. Quick mode takes the default **(call, auth plan)**. With `none` the render is today's, with one accepted deviation: `firstOf` (the helper that tries dev sessions, then cookies) is rendered for `none` too, so `session.ts`, `auth.test.ts` and `docs/api.md` are not byte-for-byte what they were.
+4. `auth` (asked right after `database`): `better-auth` (email and password, users in your Postgres **(owner, slim-down)**) or `none`; default `better-auth` when `api` is chosen, else `none`; `better-auth` needs `api` and `postgres`. Quick mode takes the default **(call, auth plan)**. With `none` the render is today's, with one accepted deviation: `firstOf` (the helper that tries dev sessions, then cookies) is rendered for `none` too, so `session.ts`, `auth.test.ts` and `docs/api.md` are not byte-for-byte what they were.
 5. `github_owner`, `github_repo`, `visibility` (private or public). `new-project` defaults the owner to the gh login and the repo to the folder name, and checks both before Copier runs.
-6. `github_plan`: `free`, `pro`, `team` or `enterprise`. **This is asked first (user).** The default comes from auto-detection: `gh api orgs/<owner> --jq .plan.name` for an org, or `gh api user --jq .plan.name` for a personal account. The owner must confirm the value. A public repo on Free is treated like paid.
-7. `maintainers`: GitHub handles, used for CODEOWNERS and ruleset bypass lists; default the owner (quick mode: the gh login). `required_approvals` defaults to 0 on Free and 1 on paid plans.
-8. `domains`: staging and production. Empty by default, meaning "decide later" **(user)**.
-9. `deploy_target`: `later` (default, "not decided yet"), `do-droplet`, `aws-ec2` or `gcp-gce`. While it is `later` or a domain is empty, `make doctor` prints an INFO line that points to `make configure`. All three use the same adapter; only the docs differ (firewall, database product names).
-10. `notifications`: a Discord webhook, yes or no.
-11. `default_locale`: `id` or `en`, asked only when `web` is chosen.
+6. `maintainers`: GitHub handles, used for CODEOWNERS; default the owner (quick mode: the gh login).
+7. `default_locale`: `id` or `en`, asked only when `web` is chosen.
 
-The first Claude session in a generated repo runs the `kickoff` skill. It re-confirms the GitHub plan, runs `make doctor`, and fills `docs/TODO.md` with the setup steps that are left.
+Removed questions **(owner, slim-down)**: `github_plan` (with its auto-detection in `new-project`), `required_approvals`, `domain_staging`, `domain_production`, `deploy_target` and `notifications_discord` leave with release and deploy. The `release-deploy` skill asks them at deploy time, and they return as Copier questions with the opt-in release option in phase 2. `make doctor` no longer hints about deploy, and `gh auth` there is an INFO line. `postman/environments/` keeps only `local.yaml`. A project from v0.7.0 loses these answers on `copier update` (a test renders v0.7.0 and updates it).
+
+The first Claude session in a generated repo runs the `kickoff` skill. It runs `make doctor` and fills `docs/TODO.md` with the setup steps that are left.
 
 ## 5. Generated project layout
 
@@ -118,7 +118,7 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 ├─ Makefile                  # the single entry point for local work and CI
 ├─ make/                     # one make file per component, plus docker.mk and supply-chain.mk
 ├─ Dockerfile                # one multi-target file: api, web, worker, migrator (plan 5 decision 1)
-├─ compose.yml               # local: postgres, mailpit (with auth better-auth), full-stack profile
+├─ compose.yml               # local: postgres, full-stack profile
 ├─ .env.example              # every env var; CI checks it against the schema
 ├─ .nvmrc .editorconfig .gitattributes .gitignore .dockerignore
 ├─ package.json pnpm-workspace.yaml pnpm-lock.yaml
@@ -128,28 +128,32 @@ The first Claude session in a generated repo runs the `kickoff` skill. It re-con
 │  └─ worker/                # jobs + outbox relay (if chosen)
 ├─ packages/
 │  ├─ contracts/             # zod schemas -> OpenAPI -> typed client
-│  ├─ core/                  # config, logger, errors, ids, money, clock, db, idempotency, outbox, audit, http client
+│  ├─ core/                  # config, logger, errors, ids, money, clock, db, idempotency, outbox, audit (owner, slim-down: no http client)
 │  └─ tooling/               # shared eslint, tsconfig, prettier, vitest presets
 ├─ db/migrations/            # SQL, forward-only
 ├─ e2e/                      # Playwright specs, page guard (if web)
 ├─ playwright.config.ts      # (if web)
-├─ tests/load/               # k6 scripts
+├─ tests/load/               # k6 scripts (owner, slim-down: removed; the load-test skill replaces it)
 ├─ postman/collections/  postman/environments/
 ├─ docs/                     # TODO, PROGRESS, CODING-STANDARD, REVIEW-CHECKLIST, architecture,
 │                            # security, github-setup, adr/, runbooks/, progress/ (archive)
-├─ deploy/                   # compose.yml (app services), deploy config (data only), README.md
-├─ scripts/                  # doctor, check-env-example, check-grype-ignores, ai-lint,
-│                            # check-osv, check-eol, smoke-image, ghcr-cleanup,
+├─ deploy/                   # phase 2 only (owner, slim-down: not in the template today): compose.yml (app services), deploy config (data only), README.md
+├─ scripts/                  # doctor, check-env-example, check-doc-links, check-workflows, ai-lint, smoke-image,
 │                            # mask-secrets (+ secret-patterns.json, shared with the secret_notice hook),
-│                            # approvals-check, deploy-staging, deploy-production, github-setup
+│                            # gen-openapi, gen-postman, write-formatted (with api), db-env, db-safety,
+│                            # db-dump-schema (with postgres), boss-migrate (with worker)
+│                            # (owner, slim-down: no check-osv, check-eol, check-grype-ignores, ghcr-cleanup,
+│                            # approvals-check, deploy-staging, deploy-production or github-setup)
 ├─ .claude/                  # settings.json, hooks/, agents/, skills/, rules/, README.md
 ├─ .mcp.json                 # Context7 MCP server only (template-owned)
-├─ .github/                  # workflows/, actions/notify, CODEOWNERS, pull_request_template.md
-├─ renovate.json .grype.yaml osv-scanner.toml .gitleaks.toml
+├─ .github/                  # workflows/, actions/notify, CODEOWNERS, pull_request_template.md, renovate.json (owner, slim-down: moved from the root)
+├─ .config/                  # gitleaks.toml, osv-scanner.toml (owner, slim-down: tool configs gathered here; .grype.yaml removed)
 └─ SECURITY.md CONTRIBUTING.md
 ```
 
-With `auth: better-auth`, compose adds Mailpit (SMTP on 1025, inbox on 8025, both bound to 127.0.0.1, image pinned by digest), and `make db-up` starts it with Postgres **(call, auth plan)**.
+Root tidy **(owner, slim-down)**: the prettier, lint-staged and jscpd settings live in the root `package.json` (`prettier` points at `@<slug>/tooling/prettier`); `commitlint.config.mjs` stays at the root because commitlint's config search does not look inside `.config/`; gitleaks and osv-scanner get `--config .config/<file>` because they only look in the scanned folder.
+
+Compose has no mail server: the app sends no mail **(owner, slim-down)**.
 
 ## 6. Stack preset: Node/TS monorepo
 
@@ -205,12 +209,11 @@ The worker runs the outbox relay. Every job:
 - **clock:** UTC and injectable, so tests can control time.
 - **db:** Kysely, plus a transaction helper and row-lock helpers.
   - **Soft delete (DATA-9)** **(call, auth plan)**: a table opts in with `deleted_at timestamptz NULL` and `deleted_by text NULL`. `notDeleted(query)` keeps only live rows and `softDeleteValues(clock, actorId)` builds the two values from the injected clock and the actor, never from the request. A unique constraint on such a table is a partial index `WHERE deleted_at IS NULL`, so a deleted row never blocks a new one.
-- **mail** (with `auth: better-auth`) **(call, auth plan)**: a `Mailer` port over nodemailer SMTP (`SMTP_URL`, `MAIL_FROM`) with 10 s connection, greeting and socket timeouts (PROD-3). A failed send throws `MAIL_FAILED` and logs no address.
 - **idempotency:** a middleware plus a table holding the key, the request hash, the stored response and an expiry (24h).
   - Same key with a different body → 422.
   - Same key while the first request is still running → 409.
 - **outbox:** events are written in the same transaction as the data, and the relay publishes them after commit.
-- **http client:** timeouts, retry with jitter (idempotent calls only) and a circuit breaker.
+- **http client** **(owner, slim-down: removed; no app used it. A project that calls outbound services adds its own timeouts, retries for idempotent calls only, and an SSRF check for user-supplied URLs)**: timeouts, retry with jitter (idempotent calls only) and a circuit breaker.
 
 ### 6.5 database
 
@@ -239,15 +242,13 @@ With the `auth` answer `better-auth` (default when `api` is chosen) the template
 - **Resolver:** `betterAuthSessionResolver` reads the session (no cookie cache, so a revoked session ends at once), then the member row of the active organization. No session, no active organization or no member row is anonymous (401), never a guessed tenant. With `AUTH_DEV_SESSIONS=true` (local and test only) `firstOf(devSessionResolver(), betterAuthSessionResolver(...))` lets the dev headers win. `firstOf` renders for `auth: none` too (accepted deviation from "the none render is today's").
 - **Mount:** `/auth/*` (GET and POST), policy `public` with 60 requests a minute per client, no session lookup, hidden from OpenAPI. The client address is Fastify's `request.ip`: the bridge overwrites `x-forwarded-for`, and Better Auth reads only that header. `AUTH_BASE_URL` must be an origin (no path, query or hash), because the bridge and Better Auth's base path both assume `/auth` at the root.
 - **Better Auth's database option** is `{ db, type: "postgres", schemaName: "auth", transaction: true }`, not the Kysely adapter form, which `auth generate` cannot read.
-- **Rate limits:** on in every `APP_ENV`, stored in the database (SCALE-1), 100 a minute overall and 5 for sign-in, sign-up and reset, 3 for a reset request and a new verify mail.
-- **Email and password:** a verified email is required, passwords are 12 to 128 characters, links last 1 hour, a reset revokes every session. Sign-up with a taken email and a reset for an unknown email answer like success.
+- **Rate limits:** on in every `APP_ENV`, stored in the database (SCALE-1), 100 a minute overall and 5 for sign-in and for sign-up **(owner, slim-down)**.
+- **Email and password only** **(owner, slim-down)**: passwords are 12 to 128 characters; no mail, so no email verification and no password reset. Sign-up signs the user in at once (`autoSignIn: true`, `requireEmailVerification: false`) and writes only `auth.sign_up`. A taken email gets 422 `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`, so sign-up reveals that an account exists: accepted for local-first; verification brings the answer that looks like success back. Organization invitations stay but send no mail (`sendInvitationEmail` is not set): the inviter shares the invitation id by hand until mail is added, and accepting needs no verified email (`requireEmailVerificationOnInvitation: false`; Better Auth would otherwise demand one because ids come from our `generateId`).
 - **Origin and CSRF checks** are forced on (`advanced.disableOriginCheck: false`, `disableCSRFCheck: false`): Better Auth 1.7.15 turns them off under `NODE_ENV=test`, which the tests proved.
-- **Google** is on only when both keys are set (one without the other is a config error). Accounts are never linked implicitly, so a pre-registered password account cannot be attached to the real owner's Google login; linking is an explicit action later.
 - **Cookies:** Better Auth's defaults (`httpOnly`, `SameSite=Lax`), `Secure` in staging and prod, host-only unless `AUTH_COOKIE_DOMAIN`. Sessions last 7 days and renew after 1 day. `trustedOrigins` is `API_CORS_ORIGINS` and CORS sends credentials.
-- **Mail:** core's `Mailer`; auth mails are not awaited, a failure logs `MAIL_FAILED` and never fails the request. Compose adds Mailpit. Sending through the outbox and worker is later work.
 - **Errors (PROD-1 exception):** Better Auth's 4xx bodies (`{ code, message }`, read by `better-auth/react`) pass through; any 5xx or thrown error becomes the generic 500 envelope.
-- **Audit (DATA-8):** `audit_log.tenant_id` is nullable (auth events happen before any tenant). Events: `auth.sign_up`, `sign_in`, `sign_in_failed`, `sign_out`, `email_verified`, `password_reset_requested`, `password_reset`, `member_role_changed`, `member_removed`, `member_added`. `data` never holds an email, password, token or IP.
-- **Web** (with `web`, `api` and `better-auth`): pages `/sign-in`, `/sign-up`, `/forgot-password`, `/reset-password` and `/account`. The client gets its base URL from the server, so the image stays promotable by retag. `AuthProvider` and the session refresh live in the `(auth)` route group, not the root layout: TSX is never `.jinja`, so the root layout cannot be conditional **(call, auth plan)**. The refresh therefore runs only on auth pages. Server-side page gating is later work.
+- **Audit (DATA-8):** `audit_log.tenant_id` is nullable (auth events happen before any tenant). Events: `auth.sign_up`, `sign_in`, `sign_in_failed`, `sign_out`, `member_role_changed`, `member_removed`, `member_added` (the verify and reset events left with mail **(owner, slim-down)**). `data` never holds an email, password, token or IP.
+- **Web** (with `web`, `api` and `better-auth`): pages `/sign-in`, `/sign-up` (which goes to `/account` on success) and `/account` **(owner, slim-down)**. The client gets its base URL from the server at runtime, so one image serves every environment. `AuthProvider` and the session refresh live in the `(auth)` route group, not the root layout: TSX is never `.jinja`, so the root layout cannot be conditional **(call, auth plan)**. The refresh therefore runs only on auth pages. Server-side page gating is later work.
 - **Release:** `v0.7.0`; plan 7 keeps `v0.9.0`.
 
 ### 6.7 example module
@@ -283,12 +284,12 @@ Rules marked ★ were required by the owner **(user)**. All the others are agree
 | SEC-4 | No secrets in code or git. `.env*` is ignored except `.env.example`. Production refuses to start with default credentials | gitleaks (hook + CI), startup check |
 | SEC-5 | Security headers and CSP, strict CORS, cookies with httpOnly + secure + sameSite | e2e header test |
 | SEC-6 | Webhooks: HMAC over the raw body, a timestamp, a timing-safe compare, and dedupe by event ID | example + unit tests |
-| SEC-7 | URLs supplied by users are fetched only through the SSRF-safe client **(call)** | lint ban on bare fetch in api |
+| SEC-7 | URLs supplied by users are fetched only after a check that refuses private and internal addresses **(call; owner, slim-down: the SSRF-safe client left core)** | review checklist |
 | SEC-8 | Rate limits on public routes; limits on body and upload size | route-coverage test |
 | SEC-9 | Staging and local environments never hold production data. Seeds and fixtures are synthetic **(call)** | review, runbook |
-| PROD-1 | ★ No raw error ever reaches a user. One error taxonomy and one mapper. Every error response is `{ error: { code, message, requestId } }`, where `code` is stable and `message` is safe, localizable text. A response never carries a stack, SQL, driver text, file path or internal ID. Unknown errors become a generic 500. Validation errors list only field names and codes. DB errors are mapped (unique violation → 409). One global error handler and not-found handler in the API; generic error pages in the web. Exception: Better Auth's own 4xx bodies (`{ code, message }`) pass through the `/auth` routes **(call, auth plan)** | mapper unit tests, error-leak integration test, e2e error-page check |
+| PROD-1 | ★ No raw error ever reaches a user. One error taxonomy and one mapper. Every error response is `{ error: { code, message, requestId } }`, where `code` is stable and `message` is safe, localizable text. A response never carries a stack, SQL, driver text, file path or internal ID. Unknown errors become a generic 500. Validation errors list only field names and codes. DB errors are mapped (unique violation → 409). One global error handler and not-found handler in the API; generic error pages in the web. Exception: Better Auth's own 4xx bodies (`{ code, message }`) pass through the `/auth` routes **(call, auth plan)** | mapper unit tests, error-leak integration test, a template test that the web error pages never read the error message **(owner, slim-down: `e2e/errors.spec.ts` is gone)** |
 | PROD-2 | ★ Logs make any error easy to find. They are structured JSON (pino) with fixed fields on every line: `time` (UTC), `level` (the label, such as `error`), `msg`, `project`, `env`, `release` (`<version>+<short sha>`), `source` (`api`, `worker` or `frontend`); inside a request also `requestId`, `method`, `route`, `status`, `durationMs`, `userId`/`tenantId` (internal IDs only). Error lines add `errorCode` and `err` (`type`, `message`, `stack`, `at` as the first frame outside `node_modules` and `node:` written `<path from repo root>:<line>`, and the `cause` chain). The names match the Grafana alert rule, which groups by `project`, `env` and `err.type` **(owner decision 2026-10-27: one name per field, no `service` or `version`)**. The request ID appears on every log line and response, and it travels with outbound calls, jobs and outbox events. PII and secrets are redacted. Levels: `error` for 5xx and unhandled errors, `warn` for degraded dependencies, `info` for one line per request; `debug` is off in prod. No `console` | `no-console` lint, logger unit tests (fields, redaction), request-ID propagation test |
-| PROD-3 | Every outbound call has a timeout. Only idempotent calls retry (with backoff and jitter). Flaky dependencies get a circuit breaker | lint ban on bare fetch/axios outside the core client |
+| PROD-3 | Every outbound call has a timeout. Only idempotent calls retry (with backoff and jitter). Flaky dependencies get a circuit breaker | review checklist **(owner, slim-down: the core client and its lint ban are gone)** |
 | PROD-4 | Liveness, readiness and version endpoints; graceful shutdown | smoke test |
 | PROD-5 | Config is parsed once from the schema. Every variable is listed in `.env.example` ★ | lint + `check-env-example` |
 | DATA-1 | ★ Writes with several steps run in one transaction. No external calls inside a transaction; use the outbox | integration tests, review checklist |
@@ -312,11 +313,11 @@ Rules marked ★ were required by the owner **(user)**. All the others are agree
 | MAINT-4 | Zero lint warnings. Every disabled rule states a reason | `--max-warnings 0`, `require-description`, `reportUnusedDisableDirectives` |
 | MAINT-5 | One formatter (Prettier). Limits on file and function size | lint |
 | MAINT-6 | Decisions with lasting impact get an ADR that names its enforcer | PR template |
-| MAINT-7 | ★ Docs change with the code, so no doc goes stale. `docs/DOCS-MAP.md` maps each code area to the docs it affects. Every path cited in docs exists. TODO and PROGRESS stay current | `check-docs-impact` in `pr-lint`: a PR touching a mapped area must also touch one of its docs, or say `Docs: not needed: <reason>`. Also the doc-links test, the `docs_guard` Stop hook, and the `docs-sync` agent |
-| MAINT-8 | ★ Comments only where the why isn't obvious, at most one line each. No commented-out code. A longer explanation goes in an ADR or doc, linked in one line | `check-comments` script |
+| MAINT-7 | ★ Docs change with the code, so no doc goes stale. `docs/DOCS-MAP.md` maps each code area to the docs it affects. Every path cited in docs exists. TODO and PROGRESS stay current | `scripts/check-doc-links.mjs` (every cited path exists), the `docs_guard` Stop hook, the `docs-sync` agent and review; the PR's `Docs:` line records what changed **(owner, slim-down: `check-docs-impact` and its `pr-lint` job are gone)** |
+| MAINT-8 | ★ Comments only where the why isn't obvious, at most one line each. No commented-out code. A longer explanation goes in an ADR or doc, linked in one line | review checklist and the `rule-reviewer` agent; ESLint's eslint-comments plugin requires a reason on every lint-disable comment **(owner, slim-down: `check-comments` is gone)** |
 | MAINT-9 | ★ SOLID: one responsibility per module and per function. Services depend on interfaces and are wired in one composition root. Extend through adapters or strategies instead of editing callers. Interfaces stay small | lint limits **(call)**: `max-lines` 300, `max-lines-per-function` 50, `complexity` 10, `max-params` 4; layering rules; review checklist |
 | MAINT-10 | ★ DRY: one source of truth for logic, constants and types. Shared code moves to `packages/core` or to the feature module that owns it. Tests may repeat for clarity | jscpd in `make check` **(call)**: clones of 70+ tokens fail; tests and generated files are excluded |
-| GIT-1 | ★ Conventional Commits in English. No AI attribution anywhere (commits, PR bodies, squash messages, tags, release notes): no `Co-Authored-By: Claude` / `Claude Code` trailers, no "Generated with Claude Code" lines | commitlint + attribution check (hook + CI), `attribution` settings left empty |
+| GIT-1 | ★ Conventional Commits in English. No AI attribution anywhere (commits, PR bodies, squash messages, tags, release notes): no `Co-Authored-By: Claude` / `Claude Code` trailers, no "Generated with Claude Code" lines | commitlint with its `no-ai-attribution` rule, in the `commit-msg` hook and on the PR title in `pr-lint`; PR bodies, tags and release notes are review only **(owner, slim-down)**; `attribution` settings left empty |
 | GIT-2 | Branch names follow `<type>/<kebab>`. A warning fires above 400 changed lines in a PR | CI check |
 
 Tool configs:
@@ -324,8 +325,8 @@ Tool configs:
 - **ESLint:** flat config with `recommendedTypeChecked` and boundaries (jual-motor / eo-web).
 - **Prettier:** the defaults plus `printWidth: 100`.
 - **Git hooks:** husky 9 with lint-staged, commitlint and gitleaks staged scanning. No hook may use `|| true`.
-- **Duplication:** jscpd, configured in `.jscpd.json` (MAINT-10).
-- **Comments:** `scripts/check-comments.mjs` (MAINT-8).
+- **Duplication:** jscpd, configured in the `jscpd` key of `package.json` **(owner, slim-down: was `.jscpd.json`)** (MAINT-10).
+- **Comments:** review and the eslint-comments reason rule (MAINT-8); `scripts/check-comments.mjs` is gone **(owner, slim-down)**.
 
 ## 8. Testing
 
@@ -337,12 +338,12 @@ All layers below were agreed **(user)**.
 | Integration | Vitest project `*.int.test.ts` on real Postgres | Migrations run in globalSetup. Each test rolls back its transaction or uses its own tenant. Never assert on SQL strings |
 | Concurrency | Parallel requests | Covers idempotency, stock/limits and unique constraints |
 | Security | Route-coverage test; cross-tenant (IDOR) suite; e2e checks of headers and CSP | The route allowlist needs a reason per entry |
-| Error leak **(user)** | A test-only route throws an error whose message contains a canary string, and a DB error is forced | The response may hold only `code`, the generic message and `requestId`: never the canary, a stack, SQL or a path. The same `requestId` must appear in the captured log line with the full error. e2e checks the error pages the same way |
+| Error leak **(user)** | A test-only route throws an error whose message contains a canary string, and a DB error is forced | The response may hold only `code`, the generic message and `requestId`: never the canary, a stack, SQL or a path. The same `requestId` must appear in the captured log line with the full error. e2e checks the error pages the same way **(owner, slim-down: the web has no test-only throw route or error e2e; the template test that bans reading `error.message` in the error pages guards the web)** |
 | Contract | OpenAPI regenerated and diffed in CI; responses validated against the schema in integration tests | Run the Postman collection in CI if the Postman CLI works without an account; otherwise schema validation is the gate |
 | Migration | All migrations applied to an empty DB, then a schema drift check | Expand/contract is checked in review |
 | E2E | Playwright against the production build and a test DB, desktop + mobile | A page guard fails the test on console errors and failed requests. Outbound requests are blocked. No fixed sleeps. Trace kept on failure. axe accessibility checks on key pages |
 | Smoke | Image smoke before deploy; post-deploy smoke through the public URL | Before deploy: starts, healthy, right version, non-root. After deploy: version, readiness, headers, one read-only business flow |
-| Load | k6 per critical endpoint | Run on demand against staging before big releases; not part of PR CI |
+| Load | k6 per critical endpoint **(owner, slim-down: no scripts in the project; the `load-test` skill keeps the rules and points at tag `v0.7.0`)** | Run on demand against staging before big releases; not part of PR CI |
 | Restore drill | Quarterly issue with a checklist | Restore the latest backup into a scratch DB, then run smoke |
 
 DB safety: tests refuse any non-local DB host and require a `cluster_name` marker on the DB (eo-web pattern). DB URLs are never printed.
@@ -358,7 +359,7 @@ Gates:
 - **CI order:**
   1. quick: format, lint, typecheck, unit, contracts, env-example check, ai-lint.
   2. integration: Postgres service, migrations from empty, drift check.
-  3. e2e: runs on `deploy-staging`, nightly on `dev`, and on PRs that touch `apps/web` **(call)**.
+  3. e2e: runs nightly on `dev` and on PRs that touch `apps/web`, `e2e`, `playwright.config.ts`, `packages/core` or the lockfile **(call)**; it has no `workflow_call` trigger any more **(owner, slim-down)**.
 
 ## 9. Docker, Makefile, local development
 
@@ -376,12 +377,11 @@ Dockerfile (one per app, or one multi-target file):
 - `HEALTHCHECK` (plan 5 decision 6): web and api ask `GET /health`; the worker passes while its heartbeat file is younger than 30 s; the `migrator` has none, because it runs once and exits.
 - No secrets in build args. Use `--mount=type=secret` instead.
 - The `.dockerignore` is allowlist-style and excludes `.env*`, `.git`, `.claude` and `docs`.
-- The web image reads the api's address at runtime **(call, plan 6)**. `NEXT_PUBLIC_API_URL` became `PUBLIC_API_URL`, read on the server per request through `loadPublicApiUrl` in `packages/core` (`proxy.ts` builds the CSP `connect-src` from it), with no build arg. One web image therefore serves staging and production, and promotion by retag keeps the digest. Same-origin was rejected: it needs a rewrite target fixed at build time or a proxy route this spec does not have.
+- The web image reads the api's address at runtime **(call, plan 6)**. `NEXT_PUBLIC_API_URL` became `PUBLIC_API_URL`, read on the server per request through `loadPublicApiUrl` in `packages/core` (`proxy.ts` builds the CSP `connect-src` from it), with no build arg. One web image therefore serves every environment (promotion by retag, which kept the digest, left with the release flow **(owner, slim-down)**). Same-origin was rejected: it needs a rewrite target fixed at build time or a proxy route this spec does not have.
 
 `compose.yml` for local work:
 
 - Postgres pinned by digest, with a healthcheck and the `cluster_name` marker.
-- Mailpit, when the app sends mail.
 - A `full` profile that runs the real app images.
 - Ports bound to 127.0.0.1.
 
@@ -394,7 +394,7 @@ Local modes **(call)**:
 Makefile:
 
 - Compatible with GNU make 3.81, every target `.PHONY`, plus a `help` target.
-- CI runs `make ci`, after one secrets scan: `_verify.yml` installs gitleaks and runs `make secrets-scan RANGE=<a>..<b>` first (plan 5 decision 10). `make ci` is `check`, `check-renovate` and `audit` (plus `db-check` and `coverage` with a database); `check-renovate` and `audit` need Docker and network, so they stay out of `make check` **(call, plan 5)**.
+- CI runs `make ci`, after one secrets scan: `_verify.yml` installs gitleaks and runs `make secrets-scan` first, with the range in the `BASE_SHA` and `HEAD_SHA` environment variables (plan 5 decision 10). `make ci` is `check` and `audit` (plus `db-check` and `coverage` with a database); `audit` needs Docker and network, so it stays out of `make check` **(call, plan 5; owner, slim-down: `check-renovate` was removed, the hosted Renovate App needs no config check)**.
 - Renames **(user, 2026-11-03)**: `fmt` became `format` and `fmt-check` became `check-format`; `lint-workflows` merged into `check-workflows`. The old names stay as aliases for one version and print "use the new name". `e2e` is unchanged. `check-workflows` always runs the policy check; it runs actionlint and zizmor when Docker is reachable, prints a skip notice locally without Docker, and fails when `CI=true` **(call, plan 5)**.
 
 Targets:
@@ -404,14 +404,14 @@ Targets:
 | Setup | `doctor`, `setup` |
 | Run locally | `dev`, `api-dev`, `web-dev`, `start`, `up`, `down` |
 | Checks | `check`, `format`, `check-format`, `lint`, `typecheck`, `check-workflows`, `ci`, `mask` (masks secrets in piped text, `cmd | make mask`) **(user, 2026-11-03)** |
-| Supply chain | `audit`, `secrets-scan RANGE=`, `check-renovate`, `check-grype-ignores`, `scan`, `scan-image IMAGE=` |
-| Tests | `test`, `test-integration`, `e2e`, `load`, `smoke`, `deploy-test` (phase 2) |
+| Supply chain | `audit`, `secrets-scan` (range from `BASE_SHA` and `HEAD_SHA`) **(owner, slim-down: `check-renovate`, `check-grype-ignores`, `scan` and `scan-image` removed; the `release-deploy` skill covers the image scan)** |
+| Tests | `test`, `test-integration`, `e2e`, `load` **(owner, slim-down: removed)**, `smoke`, `deploy-test` (phase 2) |
 | Build | `build`, `web-build`, `api-docs` |
 | Database | `db-up`, `db-migrate`, `db-new-migration NAME=`, `db-reset` (local only, guarded) |
-| Release | `deploy-staging`, `deploy-production` (optional `V=`) **(user, 2026-11-03)**; phase 2: `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
-| Repo | `github-setup`, `template-update` |
+| Release **(owner, slim-down: removed from the template; the `release-deploy` skill points at tag `v0.7.0`)** | `deploy-staging`, `deploy-production` (optional `V=`) **(user, 2026-11-03)**; phase 2: `rollback ENV= V=`, `status ENV=`, `logs ENV= RID=` |
+| Repo | `github-setup`, `template-update` (stays as a local target; its workflow and skill are gone **(owner, slim-down)**) |
 
-Release commands **(user, 2026-11-03)**:
+Release commands **(user, 2026-11-03; owner, slim-down: removed from the generated project in v0.8.0. The `release-deploy` skill keeps the rules and the setup steps and points at the tag `v0.7.0` as reference code, or at main commit `0ff2d66` until that tag exists. They return as an opt-in Copier question when the server deploy, phase 2, starts)**:
 
 - `make deploy-staging` (was `make promote-staging`) builds the images through `_image.yml` and moves the `staging` ref.
 - `make deploy-production` (was `make release V=`) needs no `V=`. It reads the latest GitHub Release, shows the commits since then, and suggests the next semver from the Conventional Commits. Enter accepts the suggestion, then a y/N prompt confirms. `V=` stays optional for non-interactive runs. Production retags the same image digest, with no rebuild.
@@ -420,6 +420,8 @@ Release commands **(user, 2026-11-03)**:
 - In phase 1 `make deploy-production` dispatches `release.yml` on every plan, Free included **(call, plan 6)**. The local Free-plan release in section 15 exists to keep the prod SSH key off GitHub; phase 1 has no key, so `scripts/release` ships with the server deploy (plan 8).
 - Release mode **(call, plan 6)**, one function used locally and in `release.yml`: `normal` when `origin/main` is an ancestor of `origin/staging` (the target is the staging HEAD and `main` fast-forwards to it); `hotfix` when it is not and the `main` HEAD carries no `v*` tag (the target is the `main` HEAD, which `release.yml` verifies, runs e2e on and builds first, with no branch move); otherwise `blocked`, with the message in section 10. The post-deploy image smoke of a hotfix arrives with the server deploy (phase 2); template CI keeps smoking the images.
 ## 10. Branch flow
+
+**(owner, slim-down: the staging and main moves, the approvals checks, the hotfix back-merge and the `flow-guard` job left the generated project in v0.8.0; they live in the `release-deploy` skill. `dev` stays the default branch and every PR goes into it.)**
 
 The flow is dev → staging → main **(user)**.
 
@@ -443,7 +445,7 @@ The scripts check before moving any ref:
 
 - the move is a fast-forward;
 - CI is green on the exact SHA;
-- every commit in the range comes from a PR with at least `required_approvals` approvals from people other than the PR author **(user: approval must work on free plans too)**. This check runs on every plan; on Free it is the main enforcement. Two **(call)** details:
+- every commit in the range comes from a PR with at least `required_approvals` approvals from people other than the PR author **(user: approval must work on free plans too)**. **(owner, slim-down: `required_approvals` is no longer a Copier question; the `release-deploy` skill asks it at deploy time, and the rules below describe the v0.7.0 reference code.)** This check runs on every plan; on Free it is the main enforcement. Two **(call)** details:
   - PRs opened by bots (Renovate) still need a human approval, and no account is exempt.
   - `required_approvals: 0` is allowed for solo repos. `deploy-staging` and `deploy-production` then label the release "unreviewed" in their output and in the GitHub Release notes: `Unreviewed release: required_approvals is 0, so no commit in it needed an approval.`
   - How approvals are counted **(call, plan 6)**: a commit passes when at least one merged PR into `dev` or `main` is associated with it and that PR has at least `required_approvals` distinct reviewers whose latest review is `APPROVED` (a later `COMMENTED` review does not replace it), not counting the PR author or any `[bot]` login. A review counts only when its author is an `OWNER`, `MEMBER` or `COLLABORATOR` and it was made on the PR's merged head sha. With `required_approvals: 0` no lookup runs.
@@ -452,6 +454,8 @@ The scripts check before moving any ref:
 - prod needs a typed confirmation of the version.
 
 ## 11. CI/CD and deploy
+
+**(owner, slim-down: only `ci.yml`, `_verify.yml`, `pr-lint.yml` and `e2e.yml` remain in the generated project. `_image.yml`, `promote.yml`, `release.yml`, `backmerge.yml`, `eol.yml`, `renovate.yml`, `ghcr-cleanup.yml` and `template-update.yml`, their scripts, `make/release.mk` and `cliff.toml` are removed and kept as reference in tag `v0.7.0`. The Renovate GitHub App reads `.github/renovate.json`. `e2e.yml` loses its `workflow_call` and runs on PRs and nightly only. The rows below that name a removed workflow are history until the opt-in release option returns.)**
 
 Every workflow:
 
@@ -468,10 +472,10 @@ Every workflow:
 | `_verify.yml` | reusable | gitleaks over the commit range (`make secrets-scan`), then `make ci` with a Postgres service; uploads reports |
 | `ci.yml` | PR into dev/main, push to dev | `_verify` |
 | `_image.yml` | `workflow_call` (inputs `sha` and `name`; plan 6 calls it) + dispatch; never on push | `check-grype-ignores`, then one matrix leg per image target, `linux/amd64` only: pushes `ghcr.io/<owner>/<repo>/<target>:sha-<40>` with SBOM + max provenance, Grype scans the pushed digest, and the `digests` output is one JSON object of target to digest (each leg uploads its digest as the artifact `digest-<name>-<target>`, so two callers in one run do not collide) |
-| `e2e.yml` (if web) | `workflow_call` with an optional input `sha` (callers: `promote.yml` always, with the promoted SHA, and `release.yml` for a hotfix only; plan 6); nightly 02:00 UTC on dev; PRs into dev/main that touch `apps/web/**`, `e2e/**`, `playwright.config.ts`, `packages/core/**` or `pnpm-lock.yaml` | `make e2e`; uploads the traces on failure |
+| `e2e.yml` (if web) | **(owner, slim-down: no `workflow_call`)** `workflow_call` with an optional input `sha` (callers: `promote.yml` always, with the promoted SHA, and `release.yml` for a hotfix only; plan 6); nightly 02:00 UTC on dev; PRs into dev/main that touch `apps/web/**`, `e2e/**`, `playwright.config.ts`, `packages/core/**` or `pnpm-lock.yaml` | `make e2e`; uploads the traces on failure |
 | `promote.yml` | dispatch (`make deploy-staging`) **(user, 2026-11-03)** | Resolves the SHA (dev HEAD by default) → runs the checks → builds images once through `_image.yml` (`sha-<40>` with SBOM + provenance attestations) → Grype scans by digest → moves the `staging` ref. Phase 2 adds: deploys staging → smoke → records the deployed digests → notify |
 | `release.yml` | dispatch (`make deploy-production`; `V=` is optional only for the make target, the workflow input `version` is required) **(user, 2026-11-03)** | Checks the release mode (section 9) and the version (above the latest release, no GitHub Release yet, not tagged at another commit; a hotfix does not need `main` to be an ancestor of `staging`) → runs the checks → moves the `main` ref (normal releases) → tags `vX.Y.Z` → retags the digest (`imagetools create`, no rebuild) → creates a GitHub Release. Phase 2 adds: staging is healthy on that SHA → deploys prod → smoke through the public URL → notify. A hotfix SHA builds and scans its image first. On Free plans the same steps run locally through `scripts/release` (section 15). Release notes **(user: every new feature and fix is listed)**: git-cliff over the commits since the previous tag, skipping merge commits. They are grouped as Breaking changes, Features, Fixes, Security, Performance and Other, and each line links its PR. Upgrade notes follow: env vars added or removed in `.env.example`, and migrations added under `db/migrations/`. The notes go into the annotated tag and the GitHub Release. The release fails if a commit in the range isn't a Conventional Commit, or if the notes are empty. `make release-notes V=` previews them, and `release-gate` checks them against the PRs merged since the last tag |
-| `pr-lint.yml` | PR opened, edited, synchronized or reopened | `scripts/check-pr.mjs` on the PR title and body, both passed through `env:`; `check-docs-impact`; job `flow-guard`: a PR base must be `dev`, or `main` for `hotfix/*` (here, not in `ci.yml`, so retargeting a PR re-runs it; check name `pr-lint / flow-guard`) |
+| `pr-lint.yml` | PR opened, edited, synchronized or reopened | commitlint on the PR title only, passed through `env:` **(owner, slim-down)**: the Conventional Commit format and the `no-ai-attribution` rule; no body checks (the Docs line and the body are review), no `check-pr`, no `check-docs-impact`, and the `flow-guard` job (PR base `dev`, or `main` for `hotfix/*`) is gone |
 | `rollback.yml` | dispatch | Env, version and typed confirmation → checks the image exists → rolls back with no migrations → smoke |
 | `backmerge.yml` | push to main that is not a fast-forward | Opens a PR `main → dev` **(call, plan 6)** titled `chore: back-merge main into dev`, exactly when the `main` HEAD is not an ancestor of `dev` and no open PR `main → dev` exists. In git terms this is "a push that is not a fast-forward": after a normal release `main` equals a staging commit that `dev` already holds. It uses the App token and skips with a notice without the App secrets |
 | `scan-deployed.yml` | daily 01:17 UTC + dispatch | Grype on the recorded deployed digests; one issue per environment is opened or updated, labelled `security` |
@@ -513,13 +517,13 @@ Servers are built and run by `infra`, which follows the `infra` spec (`infra/doc
 
 All items agreed **(user)**. Dependency updates are held for 3 days **(user)**.
 
-Renovate runs self-hosted through `renovatebot/github-action` with a GitHub App token, so code never leaves GitHub and its PRs trigger CI. `renovate.json`:
+Renovate runs as the hosted Renovate GitHub App **(owner, slim-down: the self-hosted `renovatebot/github-action` workflow `renovate.yml` and its App token are gone; install the app on the repository)**. Its PRs trigger CI. Config in `.github/renovate.json`:
 
 - **Base:** `extends: ["config:best-practices"]`, timezone `Asia/Jakarta`, schedule `before 9am on monday`.
 - **Release age:** `minimumReleaseAge: "3 days"` for npm, docker and github-actions. Security updates are exempt.
 - **Security updates:** `vulnerabilityAlerts` with labels `["security"]` and no schedule, plus `osvVulnerabilityAlerts: true`.
 - **PR limits:** `dependencyDashboard: true`, `prConcurrentLimit: 5`.
-- **PR titles:** `semanticCommits: "enabled"`, so Renovate PR titles pass `check-pr` and show up in the release notes.
+- **PR titles:** `semanticCommits: "enabled"`, so Renovate PR titles pass commitlint in `pr-lint`.
 - **Grouping:** minor and patch grouped per manager. Majors need dashboard approval.
 - **Node:** `node` is grouped across the Dockerfile, `.nvmrc` and workflows, and limited to LTS majors.
 - **Automerge:** off in v1 **(call)**. GitHub Actions digest updates are never automerged, because a moved tag is the usual hijack pattern.
@@ -535,15 +539,15 @@ pnpm (`pnpm-workspace.yaml`):
 
 CI checks:
 
-- **osv-scanner** on the lockfile: fails on high/critical findings that have a fix. It also enforces a license allowlist that blocks GPL/AGPL **(call)**. The allowlist gained `MIT-0` (the mailer's nodemailer uses it; MIT without the notice duty is no stricter than MIT) **(call, auth plan)**, instead of an `osv-scanner.toml` override that renames the license: `osv-scanner.toml` is created once and never updated, so an override would not reach projects that add Better Auth later.
+- **osv-scanner** on the lockfile: fails on any finding **(owner, slim-down: it was high/critical with a fix)**; the one way past it is an owner-approved expiring `[[IgnoredVulns]]` entry (`ignoreUntil` and a reason) in `.config/osv-scanner.toml`. It also enforces a license allowlist that blocks GPL/AGPL **(call)**. `MIT-0` left the allowlist with nodemailer, its only user; `make audit` passes without it **(owner, slim-down)**.
 - **gitleaks:** a pinned binary checked by checksum, scanning the PR's commit range.
-- **actionlint, zizmor and renovate-config-validator.**
+- **actionlint and zizmor** (`renovate-config-validator` was removed with `make check-renovate` **(owner, slim-down)**).
 - **`check-env-example`.**
-- **`check-grype-ignores`:** each `.grype.yaml` entry must carry `reason: "expires=YYYY-MM-DD; owner=@handle; why=…"`, and CI fails once an entry expires.
+- **`check-grype-ignores`** **(owner, slim-down: removed with Grype until deploy time; the `release-deploy` skill keeps the rule)**: each `.grype.yaml` entry must carry `reason: "expires=YYYY-MM-DD; owner=@handle; why=…"`, and CI fails once an entry expires.
 
 Images:
 
-- A Grype gate runs in `_image.yml` on every pushed digest: it fails on high/critical findings that have a fix. The image is pushed before its scan, so promote only from the `digests` output, never by tag (plan 5 decision 8).
+- **(owner, slim-down: no Grype until deploy time; the guidance lives in the `release-deploy` skill)** A Grype gate runs in `_image.yml` on every pushed digest: it fails on high/critical findings that have a fix. The image is pushed before its scan, so promote only from the `digests` output, never by tag (plan 5 decision 8).
 - BuildKit pushes SBOM and provenance attestations with the image.
 - No keyless cosign, because it publishes the private repo identity to the public Rekor log. Key-based signing can come later.
 
@@ -555,11 +559,10 @@ Repo settings (applied by `github-setup`):
 
 `docs/security.md` covers:
 
-- **Flow:** bot PR → CI → review → dev → staging → release.
-- **Intervals:** CVEs immediately, the deployed-image scan daily, updates weekly, majors monthly, EOL monthly.
+- **Flow:** bot PR → CI → review → dev. **(owner, slim-down: staging and release are not set up; the generated `docs/security.md` says so and points at the `release-deploy` skill. The deployed-image scan, the monthly EOL check and rollback left with the release flow.)**
+- **Intervals:** CVEs immediately, updates weekly, majors monthly.
 - **SLA:** critical 48h, high 7d, medium 30d.
-- **Handling:** how to treat a scan issue and how to add an expiring ignore.
-- **Rollback.**
+- **Handling:** how to treat a scan finding and how to add an expiring `[[IgnoredVulns]]` ignore.
 
 `SECURITY.md` explains how to report a vulnerability.
 
@@ -580,10 +583,10 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
 - **`AGENTS.md`:** a symlink to `CLAUDE.md`. **`.claude/README.md`** explains the layer to humans: it is a guard rail, not a security boundary.
 - **`.claude/settings.json`:** includes `$schema` and `attribution: {"commit": "", "pr": ""}`, plus `permissions.disableBypassPermissionsMode: "disable"` (under `permissions`, per the current Claude Code settings docs) **(call; remove it if the team needs bypass mode)**. Permissions:
   - allow: read-only git, the exact check commands (`make check`, `make test`, …) and the two read-only Context7 tools (`mcp__context7__resolve-library-id`, `mcp__context7__query-docs`), with `enabledMcpjsonServers: ["context7"]`;
-  - ask: `git push` except `git push origin feat/<name>` and `fix/<name>` **(user, 2026-11-03)**, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, the deploy-staging/deploy-production/rollback targets **(user, 2026-11-03)**, `make retag-images` and the scripts `deploy-staging`, `deploy-production`, `retag-images`, `move-branch` and `ghcr-cleanup` run directly **(call, plan 6)**, `ssh`/`scp`, and edits to `.github/**`, `deploy/**`, `Makefile`, `db/migrations/**`, `.claude/**` and `.mcp.json` (not `package.json` **(user, 2026-11-03)**);
+  - ask: `git push` except `git push origin feat/<name>` and `fix/<name>` **(user, 2026-11-03)**, `git tag`, `gh pr merge`, `gh release`, `gh workflow run`, `ssh`/`scp`, and edits to `.github/**`, `Makefile`, `db/migrations/**`, `.claude/**` and `.mcp.json` (not `package.json` **(user, 2026-11-03)**);
   - deny: reading or editing `**/.env`, `**/.env.*` (except `.env.example`), `*.pem`, `*.key`, `~/.ssh/**`, `~/.aws/**` (reads of env files, `*.pem`, `*.key`, `~/.ssh` and `~/.aws` are enforced by `file_guard` on the `Read`, `Grep` and `Glob` tools, plus `Read(**/.env)` in settings, because a broad `.env.*` deny would beat the `.env.example` allow); every force-push form, including the `rtk` forms; `git reset --hard`; `git diff --output`/`--no-index`; `docker compose down -v`; destructive `rm`.
 - **Hooks:** each one is called through its interpreter with `"$CLAUDE_PROJECT_DIR"`, so a lost exec bit cannot disable it. Python hooks must run on 3.9.
-  - `bash_guard.py`: built on the sawit `guard.py` core, plus per-repo rules and a BLOCK/ALLOW table test that runs in CI. It returns deny for hard blocks and ask for release and deploy. A push of exactly `origin feat/<name>` or `origin fix/<name>` (optionally with `-u`) passes without a question **(user, 2026-11-03)**; a push that starts like that but carries more (`feat/x main`, `feat/x:main`, `feat/x --tags`) or whose arguments hold `$(...)`, backticks or `${...}` is denied, so every command a settings allow rule can match is either allowed by the hook or denied; every other push asks. Commands that change where a push lands ask, in settings and in the hook: `git config` writes to `remote.*` or `url.*` keys (push refspec, `pushurl`, `insteadOf`, `pushInsteadOf`; any letter case in the hook), `git -c remote.*`/`url.*`, and `git remote add`, `rename` and `set-url`; reads such as `git config --get` and `git remote -v` do not **(call, plan 5 review)**. Claude Code evaluates settings `ask` rules even when a PreToolUse hook returns `allow`, so `settings.json` has no broad `git push *` ask rule: it allows those two prefixes and lists the asking forms, and the hook is the backstop. It denies reading or searching secret files in any letter case or through a wildcard, brace or backslash aimed at them, and asks when a reader's or searcher's file argument holds any other wildcard, brace, `$` or backslash. If the guard itself crashes, it blocks only when the raw command contains a risky word.
+  - `bash_guard.py`: built on the sawit `guard.py` core, plus per-repo rules and a BLOCK/ALLOW table test that runs in CI. It returns deny for hard blocks and ask for `git tag`, `gh release` and `gh workflow run` **(owner, slim-down: the deploy-script and `make deploy-*` rules are gone with the release flow)**. A push of exactly `origin feat/<name>` or `origin fix/<name>` (optionally with `-u`) passes without a question **(user, 2026-11-03)**; a push that starts like that but carries more (`feat/x main`, `feat/x:main`, `feat/x --tags`) or whose arguments hold `$(...)`, backticks or `${...}` is denied, so every command a settings allow rule can match is either allowed by the hook or denied; every other push asks. Commands that change where a push lands ask, in settings and in the hook: `git config` writes to `remote.*` or `url.*` keys (push refspec, `pushurl`, `insteadOf`, `pushInsteadOf`; any letter case in the hook), `git -c remote.*`/`url.*`, and `git remote add`, `rename` and `set-url`; reads such as `git config --get` and `git remote -v` do not **(call, plan 5 review)**. Claude Code evaluates settings `ask` rules even when a PreToolUse hook returns `allow`, so `settings.json` has no broad `git push *` ask rule: it allows those two prefixes and lists the asking forms, and the hook is the backstop. It denies reading or searching secret files in any letter case or through a wildcard, brace or backslash aimed at them, and asks when a reader's or searcher's file argument holds any other wildcard, brace, `$` or backslash. If the guard itself crashes, it blocks only when the raw command contains a risky word.
   - `file_guard` (Read, Edit, Write, Grep, Glob): protects `.env*` (edits and reads), `*.pem`, `*.key`, `~/.ssh` and `~/.aws` reads, searches and globs, also outside the project and behind symlinks, and hand edits to lockfiles, generated files and applied migrations (inside the project only); asks before an edit to a path `.template-owned` lists (last matching line wins, `!` excludes) or to that list.
   - `secret_notice` **(user, 2026-11-03)** (PostToolUse after Bash and Read): when the output holds a secret-shaped value from `scripts/secret-patterns.json` (the list `scripts/mask-secrets.mjs` also reads), it adds context telling Claude not to repeat it, to show the first 4 characters plus `****` and to warn the user; it never blocks and exits 0 on any error.
   - `post_edit`: formats and lints the edited file. Errors come back to Claude through exit code 2.
@@ -599,8 +602,8 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - `rule-reviewer`: opus, diffs against the fetched base, ends with an EVIDENCE CHECK.
   - `security-reviewer`: has a diff mode and a full-audit mode, plus the bypass classes from leak-hunter.
   - `qa-runner`: reports RAN / NOT RUN / VERDICT.
-  - `release-gate`: answers GO / NO-GO and never tags.
-  - `docs-sync`: checks every doc against the code using `docs/DOCS-MAP.md`. It runs before each release and monthly. The caller (the release flow) runs it and passes the result to `release-gate`, which answers NO-GO without it, because subagents cannot start subagents.
+  - `release-gate` **(owner, slim-down: removed with the release flow; reference in tag `v0.7.0`)**: answers GO / NO-GO and never tags.
+  - `docs-sync`: checks every doc against the code using `docs/DOCS-MAP.md`. It runs from `pre-pr` and `verify`, and on request **(owner, slim-down: `release-gate` is gone, so no release step calls it)**.
   - `db-reviewer` **(user)**: reviews migrations, queries, transactions, race conditions and idempotency against the DATA rules. It is triggered by changes under `db/` or in repositories.
   - `qa-explorer` **(user)**: black-box QA through the browser (Playwright) on local or staging, never on prod. It reports findings as P0 to P3 and writes NOT EXECUTED for anything it couldn't run. It never passes something only from reading code.
   - `deps-reviewer` **(user)**: handles Renovate PRs. It reads the changelogs of the updated packages, flags breaking changes, finds where the package is used, runs the checks, and recommends approve or hold.
@@ -610,13 +613,14 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - `kickoff`: user-invoked, for the first session.
   - `verify`: quick or full.
   - `pre-pr`.
-  - `release`: user-invoked only. Ships in plan 6, with the release flow **(owner decision 2026-10-27)**.
+  - `release` **(owner, slim-down: replaced by `release-deploy`, a user-invoked guide with the rules, the questions to ask, the setup steps and the Grype notes; `template-update` is gone too)**: user-invoked only. Ships in plan 6, with the release flow **(owner decision 2026-10-27)**.
   - `handoff`: writes the PROGRESS entry, then prints the new-session prompt. The prompt names the plan/task/step, the branch, what is done, the exact next step, open questions, and the files to read first. In the new session, `session_brief` injects the same entry, so the prompt stays short.
   - `write-adr`.
   - `new-module`: scaffolds from `.tpl` templates.
   - `new-migration`: ships in plan 3, with `db/` **(owner decision 2026-10-27)**.
   - `remove-example`: ships in plan 3, with the example module **(owner decision 2026-10-27)**.
-  - `template-update`.
+  - `template-update` **(owner, slim-down: deleted; `make template-update` stays)**.
+  - `load-test` **(owner, slim-down)**: user-invoked guide for adding k6 load tests back.
   - `write-skill` **(user)**: the way to create a new skill. It sets valid frontmatter, a description that says when to use the skill, and `disable-model-invocation: true` for side effects. No secrets or host names go in a skill. ai-lint validates the result.
 - **Rules:** `.claude/rules/{api,web,worker,db,testing,ci-cd,security}.md`, each with a quoted `paths:` frontmatter.
 - **`scripts/ai-lint` (in CI)** checks:
@@ -629,10 +633,10 @@ This section was agreed **(user)**. It follows `sawit/docs/AI-REPO-STANDARD.md`:
   - `settings.local.json` is not tracked;
   - `enableAllProjectMcpServers` is not set, `enabledMcpjsonServers` is only `["context7"]`, and `.mcp.json` holds exactly the Context7 server;
   - the guard table passes;
-  - there is no AI attribution in commits or the PR body;
+  - (AI attribution in commits is commitlint's job; `ai-lint` no longer checks commits or the PR body **(owner, slim-down)**);
   - every agent and skill is referenced somewhere (a skill, a hook or CLAUDE.md).
 - **`.gitignore`:** `.claude/settings.local.json`, `CLAUDE.local.md`, `.claude/worktrees/`, `.remember/`, `.playwright-mcp/`.
-- **CODEOWNERS:** covers `.claude/`, `CLAUDE.md`, `.mcp.json`, `.github/`, `deploy/`, `Dockerfile*`, `/.dockerignore` and `Makefile`.
+- **CODEOWNERS:** covers `.claude/`, `CLAUDE.md`, `.mcp.json`, `.github/`, `Dockerfile*`, `/.dockerignore` and `Makefile`.
 - **MCP:** one MCP server, Context7 (remote, no key, in `.mcp.json`), enabled by name through `enabledMcpjsonServers`, so Claude looks up library docs instead of guessing; no other server and never `enableAllProjectMcpServers` (owner, 2026-11-04; was "no MCP servers by default").
 
 ## 14. Docs and tracking
@@ -674,7 +678,7 @@ Rules for the report:
 | File | Content |
 | --- | --- |
 | `docs/TODO.md` **(user)** | Open work only, in sections Now / Next / Later. Each line is a checkbox with an ID, a short title and a link. Finished items move to PROGRESS |
-| `docs/DOCS-MAP.md` **(user: no stale docs)** | A table `\| Code area (glob) \| Docs to update \|`, read by `check-docs-impact`, `docs_guard` and `docs-sync`. Every plan that adds an area adds its row |
+| `docs/DOCS-MAP.md` **(user: no stale docs)** | A table `\| Code area (glob) \| Docs to update \|`, read by `docs_guard` and `docs-sync` **(owner, slim-down: `check-docs-impact` is gone)**. Every plan that adds an area adds its row |
 | `docs/PROGRESS.md` **(user)** | Newest first. Each entry starts with `## YYYY-MM-DD · area · title (PR #n / tag)`, then the same four parts as the final report (Result / Tests / Needed from dev / Next), plus Decisions when one was made. Entries older than a month move to `docs/progress/YYYY-MM.md` through the `handoff` skill **(call)** |
 | `.env.example` **(user)** | Every variable in the schema, each with a comment and a safe placeholder. CI fails on a mismatch in either direction |
 | `README.md` | Quick start in 15 minutes: prerequisites, `make doctor`, `make setup`, `make dev` |
@@ -682,13 +686,13 @@ Rules for the report:
 | `docs/adr/0000-template.md` + index | Status, Date, Deciders, Context, Decision, Alternatives, Consequences, **Enforced by** |
 | `docs/runbooks/` | deploy, release, rollback, hotfix, incident, restore, secrets-rotation, and find-an-error. The last one goes from a user's request ID or a Grafana alert to the log lines (`make logs` or Grafana Cloud). Server runbooks live in `infra` |
 | `docs/security.md`, `SECURITY.md`, `docs/github-setup.md`, `CONTRIBUTING.md` | See sections 12 and 15 |
-| `postman/` **(user)** | `collections/` in the v3 format (one YAML file per request, with examples) and `environments/` (local, staging, prod) with placeholders only. `make api-docs` generates OpenAPI from `contracts`, then the collection from OpenAPI. CI regenerates both and fails on any diff |
-| `.github/pull_request_template.md` **(user: one format everywhere, English, short, every change recorded)** | **Title:** a Conventional Commit, `type(scope): summary` in the imperative, at most 72 characters. **Body sections:** `## Summary` (what and why, 1 to 3 lines); `## Changes` (one line per change in behavior, API, config, schema or dependencies, ending with `- Docs: <files updated, or not needed: reason>`); `## Verification` (table `\| Command \| Result \|`); `## Risk & rollback` (risk level and why, how to roll back, migrations and new env vars); `## Checklist` (`make check` green, tests added with a failing test first for bugs, docs/ADR/`.env.example` updated, no secrets, no AI attribution); then `Closes #n` when there is an issue. **Enforcement:** `pr-lint.yml` runs `scripts/check-pr.mjs`, which fails on a non-conventional title, a missing section, an empty Summary or Changes, a missing `Docs:` line, a Verification table with no rows, or AI attribution. `check-docs-impact` runs in the same workflow. Bot PRs (Renovate, back-merge) get the title check only. The `pre-pr` skill drafts the title and body from the full diff against the base, so no change goes unlisted. Squash merges use the PR title and body, so the record also lands in git history |
-| `CHANGELOG.md` | Optional. `make changelog` regenerates it from the tags with the same git-cliff config as the release notes **(call)**. The GitHub Release stays the source of truth |
+| `postman/` **(user)** | `collections/` in the v3 format (one YAML file per request, with examples) and `environments/` with placeholders only **(owner, slim-down: only `local.yaml`; staging and prod left with deploy)**. `make api-docs` generates OpenAPI from `contracts`, then the collection from OpenAPI. CI regenerates both and fails on any diff |
+| `.github/pull_request_template.md` **(user: one format everywhere, English, short, every change recorded)** | **Title:** a Conventional Commit, `type(scope): summary` in the imperative, at most 72 characters. **Body sections:** `## Summary` (what and why, 1 to 3 lines); `## Changes` (one line per change in behavior, API, config, schema or dependencies, ending with `- Docs: <files updated, or not needed: reason>`); `## Verification` (table `\| Command \| Result \|`); `## Risk & rollback` (risk level and why, how to roll back, migrations and new env vars); `## Checklist` (`make check` green, tests added with a failing test first for bugs, docs/ADR/`.env.example` updated, no secrets, no AI attribution); then `Closes #n` when there is an issue. **Enforcement** **(owner, slim-down)**: `pr-lint.yml` runs commitlint on the PR title only (a non-conventional title or AI attribution fails). The body sections, the `Docs:` line and the Verification table are review only: `check-pr` and `check-docs-impact` are gone. The `pre-pr` skill drafts the title and body from the full diff against the base, so no change goes unlisted. Squash merges use the PR title and body, so the record also lands in git history |
+| `CHANGELOG.md` | Optional, written by hand **(owner, slim-down: `make changelog`, git-cliff and `cliff.toml` are gone)**. The GitHub Release stays the source of truth |
 
 ## 15. GitHub setup per plan (`make github-setup`)
 
-The plan is detected first and then confirmed by the owner **(user)**.
+The plan is detected first and then confirmed by the owner **(user; owner, slim-down: `new-project` no longer detects or asks for the plan, and this section describes plan 7 and the opt-in release option of phase 2)**.
 
 | Setting | Free, private | Pro / Team | Enterprise | Public, any plan |
 | --- | --- | --- | --- | --- |
@@ -709,8 +713,7 @@ On Free, the guards move elsewhere **(user: free mode is required)**:
 
 The script prints the manual steps it cannot do:
 
-- create the GitHub App for Renovate and promotion (once per org), and set the repo secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY` (without them `renovate.yml` skips with a notice);
-- set the repo variable `GHCR_CLEANUP_APPLY` to `true` once the cleanup dry run looks right;
+- install the Renovate GitHub App on the repository **(owner, slim-down: the self-hosted App secrets `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY` and `GHCR_CLEANUP_APPLY` left with `renovate.yml` and `ghcr-cleanup.yml`; they return with the release option)**;
 - add the bypass actors;
 - add the environment secrets;
 - ask `infra` for the room (server, tunnel hostname, Access service token), and create the DO Managed PostgreSQL when prod uses it.
@@ -724,7 +727,7 @@ Monitoring is a **(call)**, required for production. Servers, uptime checks, hea
 - **Heartbeats:** scheduled jobs ping healthchecks.io (`infra` MON-2).
 - **Logs:** JSON to stdout, rotated by the Docker daemon (`infra` CTR-2) and shipped to Grafana Cloud through Grafana Alloy (`infra` MON-4). Every error line carries `project`, `env`, `release` (version and git SHA), `requestId`, `route`, `source` (`api`, `worker` or `frontend`) and `err` with its type, message, stack and the first app frame as `file:line`.
 - **Error alerts:** a Grafana Cloud rule owned by `infra` reads `level=error` lines grouped by project, env and error. A new error goes to `#<project>-alert`; a prod spike (over 50 in 5 minutes) goes to `#alert-darurat`. Expected delay is 1 to 2 minutes.
-- **Frontend errors:** a small reporter (`window.onerror`, `unhandledrejection`, a React error boundary) posts to an app endpoint that is rate-limited, size-capped and scrubs PII, then logs a `level=error`, `source=frontend` line with the fields above. Source maps are built but never served; the endpoint maps the stack to source `file:line` before logging. The endpoint is `POST /client-errors`, a Next route handler in `apps/web`, so it works in web-only projects (plan 4 decision 4). Limits: a 16 KiB body, 30 reports a minute per client key, a global cap of 120 well-formed reports a minute per process across all clients (charged only after the per-client check, so one client cannot use up the budget), and emails and long digit runs scrubbed. `err.type` keeps only native error names (`Error`, `TypeError`, `ChunkLoadError` and the like); any other name becomes `FrontendError`, so a client cannot open new error groups and alerts. The source maps are moved to the private, git-ignored `apps/web/.sourcemaps/` and never served (plan 4 decision 5); the web image ships that folder next to its server. The client key is the `TRUST_PROXY`-th address from the right of `X-Forwarded-For` (plan 5 decision 7). With `TRUST_PROXY=0`, the default, the header is ignored and all clients share one bucket. The api sets Fastify's `trustProxy` to the same hop count.
+- **Frontend errors** **(owner, slim-down)**: the error pages (`error.tsx`, `global-error.tsx`) call `reportError` in an effect; it posts `{ message, digest, url }` (no query string) with `fetch` and `keepalive` to `POST /client-errors`, a Next route handler in `apps/web`, so it works in web-only projects. The route checks the body with zod (`message` at most 500 characters, `digest` 64, `url` 2048), answers 413 for a body over 4096 bytes and 400 for a bad one, logs one `level=error`, `source=frontend` line with `err.type` `FrontendError` and answers 204. The error pages still never read `error.message`; only `report-error.ts` does. There is no rate limit, no stack, no scrubbing and no source map on this path, and window errors outside React are not reported: the README tells the project to use a hosted error tracker when live. The api sets Fastify's `trustProxy` from `TRUST_PROXY`; the web app does not read it any more.
 - **Error tracking SDK:** optional and off by default. A Sentry-compatible SDK switches on only when `SENTRY_DSN` is set (Sentry or self-hosted GlitchTip). Events are tagged with `requestId`, the release and the environment, and PII is scrubbed before sending.
 - **Server metrics and host checks:** Grafana Alloy metrics and `resource-check.sh`, both run by `infra` (MON-3, MON-4).
 - **Discord:** the layout and Indonesian message template agreed on 2026-10-27 (shared `#alert-darurat` and `#alert-server`; per project `#<project>-diskusi`, `#<project>-alert`, `#<project>-deploy`). `.github/actions/discord-notify` sends the 🚀 DEPLOY message to `#<project>-deploy`; its webhook URL is a per-environment secret, never hardcoded.
@@ -750,9 +753,9 @@ The work is split into two phases **(user)**. The owner redrew the line on 2026-
 - the Node/TS skeleton (web, api, worker, contracts, core) with the example module;
 - the coding standard and lint;
 - every test layer, the Docker images, the Makefile and local development (`make dev`, `make start`, `make up`);
-- the workflows in section 11 that need no server: `_verify.yml`, `ci.yml`, `pr-lint.yml`, `e2e.yml`, `_image.yml`, `renovate.yml`, `eol.yml`, `ghcr-cleanup.yml`, `backmerge.yml`, `template-update.yml`, and the GHCR part of `promote.yml` and `release.yml`;
-- `make deploy-staging` and `make deploy-production` up to the GHCR image, the tag and the GitHub Release with its release notes; both print that the server deploy is not active yet (section 9);
-- the monitoring hooks inside the app: health endpoints that answer `HEAD`, the error log fields, the frontend error reporter and the optional error-tracking SDK;
+- the workflows in section 11 that need no server: `_verify.yml`, `ci.yml`, `pr-lint.yml` and `e2e.yml` **(owner, slim-down: `_image.yml`, `renovate.yml`, `eol.yml`, `ghcr-cleanup.yml`, `backmerge.yml`, `template-update.yml` and the GHCR part of `promote.yml` and `release.yml` moved to the `release-deploy` skill and return as an opt-in question in phase 2)**;
+- `make deploy-staging` and `make deploy-production` up to the GHCR image, the tag and the GitHub Release with its release notes **(owner, slim-down: moved to the `release-deploy` skill)**; both print that the server deploy is not active yet (section 9);
+- the monitoring hooks inside the app: health endpoints that answer `HEAD`, the error log fields, the web error pages with the one logging route `POST /client-errors` (the frontend error reporter was cut down to this **(owner, slim-down)**) and the optional error-tracking SDK;
 - the supply-chain checks, the whole Claude layer, docs, TODO/PROGRESS, Postman, `make github-setup`, the mirror and the template self-test.
 
 **Phase 2: everything that touches a server (later).** Scope:
@@ -789,9 +792,9 @@ The final check on DigitalOcean covers only what a real cloud server can prove:
 **`v0.9.0` (end of phase 1)** ships when all of these hold **(user, 2026-11-03)**:
 
 1. Template CI is green for every answer set, including the component upgrade path, the image builds and the container smoke.
-2. On a sandbox repo, `make deploy-staging` and `make deploy-production` run end to end through the real workflows: images in GHCR scanned by digest, the `staging` ref moved, production retagged by digest with no rebuild, the tag and the GitHub Release with notes, and the "server deploy not active yet" message.
+2. On a sandbox repo, `make deploy-staging` and `make deploy-production` run end to end through the real workflows: images in GHCR scanned by digest, the `staging` ref moved, production retagged by digest with no rebuild, the tag and the GitHub Release with notes, and the "server deploy not active yet" message **(owner, slim-down: these commands left the template in v0.8.0; this item and item 3 apply to the rebuilt release option, not to the template today)**.
 3. On a Free-plan sandbox repo, the free-mode approvals check blocks an unapproved commit.
-4. Renovate opens PRs on a sandbox repo, and the Grype gate fails on a known-vulnerable test image.
+4. Renovate opens PRs on a sandbox repo, and the Grype gate fails on a known-vulnerable test image **(owner, slim-down: the Grype gate left the template; check it when the release flow comes back)**.
 5. A teammate who didn't build the template went from the README to `make dev` in 15 minutes or less.
 6. With `rtk` active, force push, `.env` reads and release attempts are blocked or prompted exactly as designed.
 

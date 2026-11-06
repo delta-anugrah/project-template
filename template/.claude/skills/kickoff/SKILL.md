@@ -17,7 +17,7 @@ Run this once, in the first session. It changes no code and never commits or pus
    - What must the first version do, and what is out of scope?
    - Which parts exist (API, web, worker, database)? Which are not needed yet?
    - Which data or accounts are sensitive?
-   - Where will it run (deploy target), and is there a deadline?
+   - Where will it run, and is there a deadline? (Release and deploy are not set up: the `release-deploy` skill adds them when the owner asks.)
    - Which words or names must stay fixed (product name, domain terms)?
 4. Do not guess. Anything the owner does not know goes into `docs/TODO.md` as an open question.
 5. Fill `CLAUDE.md` section 1 (what this is, 2 to 4 lines) and the description in `README.md`.

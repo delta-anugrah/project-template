@@ -1,33 +1,33 @@
 # Docs map
 
-Maps each code area to the docs it affects (MAINT-7). A PR that touches an area must also touch one of its docs, or say `- Docs: not needed: <reason>` in the PR body. A doc entry ending in `/` means any file under that folder. Add a row for every new area.
+Maps each code area to the docs it affects (MAINT-7). A change that touches an area should also touch one of its docs, or say `- Docs: not needed: <reason>` in the PR body; the `docs_guard` hook, the `docs-sync` agent and reviewers use this map. A doc entry ending in `/` means any file under that folder. Add a row for every new area.
 
-| Code area (glob)               | Docs to update                         |
-| ------------------------------ | -------------------------------------- |
-| `Makefile`                     | `README.md`, `CONTRIBUTING.md`         |
-| `.env.example`                 | `README.md`                            |
-| `.github/workflows/**`         | `CONTRIBUTING.md`, `docs/security.md`  |
-| `.husky/**`                    | `CONTRIBUTING.md`                      |
-| `.claude/**`                   | `.claude/README.md`, `CLAUDE.md`       |
-| `.mcp.json`                    | `.claude/README.md`, `CLAUDE.md`       |
-| `scripts/**`                   | `CONTRIBUTING.md`                      |
-| `packages/core/**`             | `docs/CODING-STANDARD.md`, `README.md` |
-| `compose.yml`                  | `README.md`                            |
-| `Dockerfile`                   | `README.md`, `docs/security.md`        |
-| `.dockerignore`                | `README.md`, `docs/security.md`        |
-| `make/docker.mk`               | `README.md`                            |
-| `make/release.mk`              | `README.md`, `CONTRIBUTING.md`         |
-| `cliff.toml`                   | `README.md`                            |
-| `make/supply-chain.mk`         | `docs/security.md`, `README.md`        |
-| `pnpm-workspace.yaml`          | `docs/security.md`                     |
-| `renovate.json`                | `docs/security.md`                     |
-| `.grype.yaml`                  | `docs/security.md`                     |
-| `scripts/mask-secrets.mjs`     | `docs/security.md`                     |
-| `scripts/secret-patterns.json` | `docs/security.md`                     |
-| `osv-scanner.toml`             | `docs/security.md`                     |
+| Code area (glob)               | Docs to update                               |
+| ------------------------------ | -------------------------------------------- |
+| `Makefile`                     | `README.md`, `CONTRIBUTING.md`               |
+| `.env.example`                 | `README.md`                                  |
+| `.github/workflows/**`         | `CONTRIBUTING.md`, `docs/security.md`        |
+| `.husky/**`                    | `CONTRIBUTING.md`                            |
+| `.claude/**`                   | `.claude/README.md`, `CLAUDE.md`             |
+| `.mcp.json`                    | `.claude/README.md`, `CLAUDE.md`             |
+| `scripts/**`                   | `CONTRIBUTING.md`                            |
+| `packages/core/**`             | `docs/CODING-STANDARD.md`, `README.md`       |
+| `compose.yml`                  | `README.md`                                  |
+| `Dockerfile`                   | `README.md`, `docs/security.md`              |
+| `.dockerignore`                | `README.md`, `docs/security.md`              |
+| `make/docker.mk`               | `README.md`                                  |
+| `make/supply-chain.mk`         | `docs/security.md`, `README.md`              |
+| `pnpm-workspace.yaml`          | `docs/security.md`                           |
+| `.github/renovate.json`        | `docs/security.md`                           |
+| `scripts/mask-secrets.mjs`     | `docs/security.md`                           |
+| `scripts/secret-patterns.json` | `docs/security.md`                           |
+| `.config/osv-scanner.toml`     | `docs/security.md`                           |
+| `.config/gitleaks.toml`        | `README.md`, `CONTRIBUTING.md`               |
+| `package.json`                 | `CONTRIBUTING.md`, `docs/CODING-STANDARD.md` |
+| `commitlint.config.mjs`        | `CONTRIBUTING.md`, `docs/CODING-STANDARD.md` |
 {%- if database == 'postgres' %}
-| `db/**`                        | `db/README.md`                         |
-| `make/db.mk`                   | `db/README.md`, `README.md`            |
+| `db/**`                        | `db/README.md`                               |
+| `make/db.mk`                   | `db/README.md`, `README.md`                  |
 {%- endif %}
 {%- if 'api' in components %}
 
@@ -39,11 +39,9 @@ API areas:
 | `packages/contracts/**`               | `docs/api.md`                            |
 | `make/api.mk`                         | `docs/api.md`, `README.md`               |
 | `postman/**`                          | `docs/api.md`                            |
-| `tests/load/**`                       | `tests/load/README.md`, `README.md`      |
 | `packages/core/src/db/soft-delete.ts` | `docs/api.md`, `docs/CODING-STANDARD.md` |
 {%- if auth == 'better-auth' %}
 | `apps/api/src/auth/**`                | `docs/api.md`, `docs/security.md`        |
-| `packages/core/src/mail/**`           | `README.md`, `docs/security.md`          |
 {%- endif %}
 {%- endif %}
 {%- if 'worker' in components %}

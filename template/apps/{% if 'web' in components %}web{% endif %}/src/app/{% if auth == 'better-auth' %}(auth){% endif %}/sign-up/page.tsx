@@ -16,22 +16,13 @@ export default function SignUpPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [sent, setSent] = useState(false);
   const { failure, pending, run } = useAuthAction();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    // The verify link brings the user back here signed in.
-    const callbackURL = `${window.location.origin}/account`;
-    if (await run(() => client.signUp.email({ name, email, password, callbackURL }))) setSent(true);
-  }
-
-  if (sent) {
-    return (
-      <AuthShell title={t("signUp.sentTitle")}>
-        <p role="status">{t("signUp.sent")}</p>
-      </AuthShell>
-    );
+    // Sign-up signs the user in; a full page load starts from the session the new cookie holds.
+    if (await run(() => client.signUp.email({ name, email, password })))
+      window.location.assign("/account");
   }
 
   return (

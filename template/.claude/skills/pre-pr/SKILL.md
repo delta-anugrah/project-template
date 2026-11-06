@@ -17,10 +17,10 @@ This skill prepares the PR text. It never commits, pushes or opens the PR.
    - `db-reviewer`, only when `db/**` or a repository file changed
 4. Fix every blocking finding, then rerun `verify` in `quick` mode. Report non-blocking findings to the user.
 5. Draft the title and body from `.github/pull_request_template.md`. The title is a Conventional Commit in English, at most 72 characters. Fill every section. The Verification table lists only commands that ran. Add a `- Docs:` line (files updated, or `not needed: <reason>`). Never add AI attribution.
-6. Check the draft with the repo script, writing the title and body to variables first:
+6. Check the title with commitlint, the same check `pr-lint` runs:
 
 ```bash
-PR_TITLE="<title>" PR_BODY="<body>" PR_AUTHOR="<github user>" node scripts/check-pr.mjs
+echo "<title>" | pnpm exec commitlint
 ```
 
-7. Fix the draft until the script passes. Show the user the title, the body and the reviewer findings, and stop.
+7. Fix the title until commitlint passes. Read the body once more against the template: every section filled, a `- Docs:` line, no AI attribution. Show the user the title, the body and the reviewer findings, and stop.

@@ -1,3 +1,2 @@
 # managed by project-template: change it upstream
 pnpm exec commitlint --edit "$1"
-node scripts/check-attribution.mjs "$1"

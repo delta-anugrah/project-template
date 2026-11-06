@@ -1,14 +1,19 @@
 "use client";
 
+import { useEffect } from "react";
 import { ErrorNotice } from "@/components/error-notice";
-import { ReportedError } from "@/components/error-reporter";
 import { errorDigest } from "@/platform/error-digest";
+import { reportError } from "@/platform/report-error";
 
-export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
-  return (
-    <>
-      <ReportedError error={error} />
-      <ErrorNotice digest={errorDigest(error)} onRetry={retry} />
-    </>
-  );
+export default function ErrorPage({
+  error,
+  retry,
+}: {
+  error: Error & { digest?: string };
+  retry: () => void;
+}) {
+  useEffect(() => {
+    reportError(error);
+  }, [error]);
+  return <ErrorNotice digest={errorDigest(error)} onRetry={retry} />;
 }

@@ -10,7 +10,6 @@ API_TYPES = "packages/contracts/src/api-types.gen.ts"
 COLLECTION = "postman/collections/demo-shop"
 CREATE_ORDER = f"{COLLECTION}/orders/POST orders.request.yaml"
 CREATE_EXAMPLE = f"{COLLECTION}/orders/.resources/POST orders.resources/examples/201 Created.example.yaml"
-ENVIRONMENTS = ("local", "staging", "prod")
 DEV_SESSION_VARIABLES = ("devUser", "devTenant", "devPermissions")
 API_DOCS_PATHS = (
     "scripts/gen-openapi.mjs",
@@ -25,7 +24,7 @@ API_DOCS_PATHS = (
     API_TYPES,
     f"{COLLECTION}/.resources/definition.yaml",
     CREATE_ORDER,
-    *(f"postman/environments/{env}.yaml" for env in ENVIRONMENTS),
+    "postman/environments/local.yaml",
 )
 COVERAGE_GLOBS = ("packages/core/src/**", "apps/*/src/modules/**/*.service.ts")
 FILE_GUARD_GENERATED = ("postman/collections/**", "**/openapi.json", "**/*.gen.ts")
@@ -99,7 +98,8 @@ def test_api_types_are_generated_and_guarded(render):
     assert f"-- {OPENAPI} {API_TYPES} postman/collections" in check
     eslint = (project / "packages/tooling/eslint.mjs").read_text()
     assert '"**/*.gen.ts"' in eslint
-    assert '"**/*.gen.ts"' in (project / ".jscpd.json").read_text()
+    package = json.loads((project / "package.json").read_text())
+    assert "**/*.gen.ts" in package["jscpd"]["ignore"]
 
 
 def test_openapi_lists_the_example_routes_and_no_test_routes(render):
@@ -149,23 +149,16 @@ def test_postman_collection_is_v3_yaml_with_base_url_and_fresh_idempotency_keys(
     assert '"id": "<uuid>"' in example["response"]["body"]["content"]
 
 
-def test_postman_environments_hold_only_base_url_placeholders(render):
+def test_postman_has_only_the_local_environment(render):
     project = render(answers_set="full")
-    urls = {}
-    for env in ENVIRONMENTS:
-        environment = load(project / f"postman/environments/{env}.yaml")
-        assert environment["name"] == env
-        values = {v["key"]: v["value"] for v in environment["values"]}
-        assert list(values) == ["baseUrl", *DEV_SESSION_VARIABLES]
-        urls[env] = values["baseUrl"]
-        if env != "local":
-            assert [values[key] for key in DEV_SESSION_VARIABLES] == ["", "", ""]
-    assert urls == {
-        "local": "http://localhost:3000",
-        "staging": "https://staging.example.test",
-        "prod": "https://app.example.test",
-    }
-    local = load(project / "postman/environments/local.yaml")["values"]
+    folder = project / "postman/environments"
+    assert [path.name for path in folder.iterdir()] == ["local.yaml"]
+    environment = load(folder / "local.yaml")
+    assert environment["name"] == "local"
+    values = {v["key"]: v["value"] for v in environment["values"]}
+    assert list(values) == ["baseUrl", *DEV_SESSION_VARIABLES]
+    assert values["baseUrl"] == "http://localhost:3000"
+    local = environment["values"]
     assert {
         "key": "devPermissions",
         "value": "orders:create,orders:read,orders:delete",

@@ -4,7 +4,7 @@ import type { LoggerConfig } from "../logger/logger.js";
 import { PROJECT } from "./project.js";
 import { projectEnvSchema } from "./project-schema.js";
 import { releaseOf } from "./release.js";
-import { baseSchema, coreEnvSchema, proxySchema{% if 'web' in components and 'api' in components %}, webSchema{% endif %} } from "./schema.js";
+import { baseSchema, coreEnvSchema{% if 'web' in components and 'api' in components %}, webSchema{% endif %} } from "./schema.js";
 
 // Core keys come last, so a project key can never weaken a core one.
 export const envSchema = z.object({ ...projectEnvSchema.shape, ...coreEnvSchema.shape });
@@ -21,7 +21,6 @@ const DEV_ENVS: readonly string[] = ["local", "test"];
 {%- if auth == 'better-auth' %}
 // Staging is exposed too, so a placeholder here would let anyone forge a session.
 const SECRETS_REAL_OUTSIDE_DEV = ["AUTH_SECRET"];
-const GOOGLE_KEYS = ["AUTH_GOOGLE_CLIENT_ID", "AUTH_GOOGLE_CLIENT_SECRET"] as const;
 {%- endif %}
 
 export class ConfigError extends Error {
@@ -52,14 +51,6 @@ function unsafeKeys(parsed: ParsedEnv): string[] {
     )
     .map(([key]) => key);
 }
-{%- if auth == 'better-auth' %}
-
-/** Google sign-in needs both keys; one alone names both so the fix is obvious. */
-function halfSetGoogleKeys(parsed: ParsedEnv): string[] {
-  const set = GOOGLE_KEYS.filter((key) => parsed[key] !== "");
-  return set.length === 0 || set.length === GOOGLE_KEYS.length ? [] : [...GOOGLE_KEYS];
-}
-{%- endif %}
 
 function badKeys(error: z.ZodError): string[] {
   return [...new Set(error.issues.map((issue) => String(issue.path[0])))];
@@ -68,11 +59,7 @@ function badKeys(error: z.ZodError): string[] {
 export function loadConfig(env: Env): AppConfig {
   const result = envSchema.safeParse(env);
   if (!result.success) throw new ConfigError(badKeys(result.error));
-{%- if auth == 'better-auth' %}
-  const unsafe = [...new Set([...unsafeKeys(result.data), ...halfSetGoogleKeys(result.data)])];
-{%- else %}
   const unsafe = unsafeKeys(result.data);
-{%- endif %}
   if (unsafe.length > 0) throw new ConfigError(unsafe);
   return { ...result.data, project: PROJECT, release: releaseOf(result.data) };
 }
@@ -85,13 +72,6 @@ export function loadLoggerConfig(env: Env): LoggerConfig {
   return { project: PROJECT, APP_ENV, LOG_LEVEL, release: releaseOf(result.data) };
 }
 
-/** Only the proxy hop count, so the web app can key its rate limit without the api's or database's settings. */
-export function loadProxyHops(env: Env = process.env): number {
-  const result = proxySchema.safeParse(env);
-  if (!result.success) throw new ConfigError(badKeys(result.error));
-  return result.data.TRUST_PROXY;
-}
-
 {%- if 'web' in components and 'api' in components %}
 
 /** Only the api's public URL, read when called, so one web image serves every environment. */
@@ -100,15 +80,6 @@ export function loadPublicApiUrl(env: Env = process.env): string {
   if (!result.success) throw new ConfigError(badKeys(result.error));
   return result.data.PUBLIC_API_URL;
 }
-{%- if auth == 'better-auth' %}
-
-/** Whether the sign-in pages show the Google button, read when called, so one web image serves every environment. */
-export function loadAuthGoogleEnabled(env: Env = process.env): boolean {
-  const result = webSchema.safeParse(env);
-  if (!result.success) throw new ConfigError(badKeys(result.error));
-  return result.data.AUTH_GOOGLE_ENABLED;
-}
-{%- endif %}
 {%- endif %}
 
 export interface LoggerConfigRepair {

@@ -18,6 +18,31 @@
 {%- endif %}
     "prepare": "husky"
   },
+  "prettier": "@{{ project_slug }}/tooling/prettier",
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,cjs}": [
+      "eslint --max-warnings=0 --no-warn-ignored --fix",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml,css}": "prettier --write"
+  },
+  "jscpd": {
+    "minTokens": 70,
+    "threshold": 0,
+    "gitignore": true,
+    "ignore": [
+      "pnpm-lock.yaml",
+      "**/*.test.ts",
+      "**/*.test.mjs",
+      "**/generated/**",
+      "**/openapi.json",
+      "**/*.gen.ts",
+      "postman/collections/**",
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/coverage/**"
+    ]
+  },
   "devDependencies": {
 {%- if 'web' in components %}
     "@axe-core/playwright": "4.14.0",
@@ -27,6 +52,7 @@
 {%- if 'web' in components %}
     "@playwright/test": "1.64.1",
 {%- endif %}
+    "@{{ project_slug }}/tooling": "workspace:*",
     "@types/node": "26.6.5",
     "@vitest/coverage-v8": "5.0.5",
 {%- if database == 'postgres' %}

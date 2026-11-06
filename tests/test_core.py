@@ -19,16 +19,7 @@ API_KEYS = {
 WEB_API_KEYS = {"PUBLIC_API_URL"}
 PROXY_KEYS = {"TRUST_PROXY"}
 BASE_KEYS = {"APP_ENV", "APP_VERSION", "GIT_SHA", "LOG_LEVEL"}
-AUTH_KEYS = {
-    "AUTH_SECRET",
-    "AUTH_BASE_URL",
-    "AUTH_GOOGLE_CLIENT_ID",
-    "AUTH_GOOGLE_CLIENT_SECRET",
-    "AUTH_COOKIE_DOMAIN",
-    "SMTP_URL",
-    "MAIL_FROM",
-}
-WEB_AUTH_KEYS = {"AUTH_GOOGLE_ENABLED"}
+AUTH_KEYS = {"AUTH_SECRET", "AUTH_BASE_URL", "AUTH_COOKIE_DOMAIN"}
 
 
 def env_example_keys(project):
@@ -162,16 +153,10 @@ def test_integration_project_is_separate_from_unit_tests(render):
     [
         (
             "full",
-            BASE_KEYS
-            | DB_KEYS
-            | API_KEYS
-            | WEB_API_KEYS
-            | PROXY_KEYS
-            | AUTH_KEYS
-            | WEB_AUTH_KEYS,
+            BASE_KEYS | DB_KEYS | API_KEYS | WEB_API_KEYS | PROXY_KEYS | AUTH_KEYS,
         ),
         ("api-only", BASE_KEYS | DB_KEYS | API_KEYS | PROXY_KEYS),
-        ("web-only", BASE_KEYS | PROXY_KEYS),
+        ("web-only", BASE_KEYS),
     ],
 )
 def test_env_example_keys_follow_answers(render, answers_set, expected):
@@ -180,23 +165,25 @@ def test_env_example_keys_follow_answers(render, answers_set, expected):
 
 @pytest.mark.parametrize(
     ("answers_set", "present"),
-    [("full", True), ("api-only", True), ("web-only", True), ("worker-only", False)],
+    [("full", True), ("api-only", True), ("web-only", False), ("worker-only", False)],
 )
-def test_trust_proxy_in_env_example_with_api_or_web(render, answers_set, present):
+def test_trust_proxy_only_with_the_api(render, answers_set, present):
     project = render(answers_set=answers_set)
     assert ("TRUST_PROXY" in env_example_keys(project)) is present
-    schema = (project / "packages/core/src/config/schema.ts").read_text()
+    config = project / "packages/core/src/config"
+    schema = (config / "schema.ts").read_text()
     assert ("...proxySchema.shape" in schema) is present
+    assert ("TRUST_PROXY" in schema) is present
+    assert ("MAX_PROXY_HOPS" in schema) is present
+    assert ("TRUST_PROXY" in (config / "config.test.ts").read_text()) is present
 
 
-@pytest.mark.parametrize("answers_set", ["full", "web-only"])
-def test_trust_proxy_docs_warn_about_spoofing(render, answers_set):
-    project = render(answers_set=answers_set)
+def test_trust_proxy_docs_warn_about_spoofing(render):
+    project = render(answers_set="full")
     env = (project / ".env.example").read_text()
     assert "or clients can spoof X-Forwarded-For" in env
-    api_md = project / "docs/api.md"
-    if answers_set == "full":
-        assert "otherwise clients can spoof `X-Forwarded-For`" in api_md.read_text()
+    api_md = (project / "docs/api.md").read_text()
+    assert "otherwise clients can spoof `X-Forwarded-For`" in api_md
 
 
 def test_env_example_secrets_are_placeholders(render):
@@ -249,21 +236,24 @@ def test_prod2_names_the_grafana_log_fields(render):
     assert "`service`" not in row and "`version`" not in row
 
 
-def test_core_exports_the_http_client(render):
-    core = render(answers_set="web-only") / "packages/core/src"
-    index = (core / "index.ts").read_text()
-    for name in ("createHttpClient", "assertPublicUrl"):
-        assert name in index
-    for module in ("client.ts", "breaker.ts", "ssrf.ts", "pinned.ts", "redirect.ts"):
-        assert "fastify" not in (core / "http" / module).read_text().lower()
-    package = (core.parent / "package.json").read_text()
-    assert re.search(r'"undici": "\d+\.\d+\.\d+"', package)
+def test_core_has_no_http_client(render):
+    project = render(answers_set="full")
+    core = project / "packages/core"
+    assert not (core / "src/http").exists()
+    index = (core / "src/index.ts").read_text()
+    for name in ("createHttpClient", "assertPublicUrl", "clientAddress"):
+        assert name not in index, name
+    assert "undici" not in (core / "package.json").read_text()
+    tooling = project / "packages/tooling"
+    eslint = (tooling / "eslint.mjs").read_text()
+    assert "FETCH_MESSAGE" not in eslint and "createHttpClient" not in eslint
+    assert '"no-restricted-globals"' not in eslint
+    assert "bare fetch" not in (tooling / "eslint.test.mjs").read_text()
 
 
-def test_eslint_bans_bare_fetch_in_the_api(render):
+def test_eslint_keeps_the_process_env_ban_in_the_api(render):
     eslint = (render(answers_set="full") / "packages/tooling/eslint.mjs").read_text()
-    assert 'API_FILES = ["apps/api/**/*.ts"]' in eslint
-    assert '"no-restricted-globals": ["error", { name: "fetch"' in eslint
+    assert '"no-restricted-properties": ["error", PROCESS_ENV_BAN]' in eslint
 
 
 def test_config_refuses_dev_sessions_outside_local_and_test(render):

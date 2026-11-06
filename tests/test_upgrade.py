@@ -1,134 +1,111 @@
-import os
 import re
 
+import conftest
 import copier
 import pytest
 import yaml
 from conftest import (
+    REMOVED_ANSWERS,
     commit_all,
     git,
+    git_ok,
     init_repo,
+    init_repo_config,
     load_answers,
     make,
+    old_tagged_template_repo,
     run,
     tagged_template_repo,
     update_after_edits,
 )
 
-LOAD_SCRIPTS = ("health", "orders")
-K6_IMAGE = re.compile(r"grafana/k6:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}")
-STAGING = "https://staging.example.test"
+# The v0.7.0 squash merge on main; it becomes "v0.7.0" once the owner approves the tag.
+V0_7_REF = "0ff2d66"
 EXTENSION_FILES = (
     "packages/core/src/config/project-schema.ts",
     "packages/core/src/errors/project-codes.ts",
 )
 FULL_COMPONENTS = {"components": ["web", "api", "worker"], "database": "postgres"}
+LOAD_SKILL = ".claude/skills/load-test/SKILL.md"
+# Where the k6 scripts sit at v0.7.0: the folder name is a Copier condition, written out literally.
+LOAD_REFERENCE_DIR = "template/{% if 'api' in components %}tests{% endif %}/load/"
 
 
-FAKE_DOCKER = '#!/bin/sh\necho "docker $* BASE_URL=$BASE_URL RATE=$RATE"\n'
+def skill_body(project):
+    return (project / LOAD_SKILL).read_text().split("---\n", 2)[2]
 
 
-def load(project, *args, base_url_env=None):
-    """Runs make load with a fake docker that prints what k6 would get; BASE_URL comes only from base_url_env."""
-    bin_dir = project / ".fake-bin"
-    bin_dir.mkdir(exist_ok=True)
-    (bin_dir / "docker").write_text(FAKE_DOCKER)
-    (bin_dir / "docker").chmod(0o755)
-    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
-    if base_url_env:
-        env["BASE_URL"] = base_url_env
-    return make(project, "load", *args, extra_env=env, drop=("BASE_URL",))
-
-
-def test_load_refuses_without_base_url(render):
-    project = render(answers_set="api-only")
-    result = load(project, "SCRIPT=health")
-    assert result.returncode != 0
-    assert "BASE_URL on the command line" in result.stderr
-    assert "docker" not in result.stdout
-
-
-def test_load_ignores_an_exported_base_url(render):
-    project = render(answers_set="api-only")
-    result = load(project, "SCRIPT=health", base_url_env=STAGING)
-    assert result.returncode != 0
-    assert "an exported BASE_URL is ignored" in result.stderr
-    assert "docker" not in result.stdout
-
-
-def test_load_refuses_an_unknown_script(render):
-    project = render(answers_set="api-only")
-    result = load(project, "SCRIPT=nope", f"BASE_URL={STAGING}")
-    assert result.returncode != 0
-    assert "tests/load/nope.js" in result.stderr
-
-
-def test_load_runs_the_pinned_k6_image_against_base_url(render):
-    project = render(answers_set="api-only")
-    result = load(
-        project,
-        "SCRIPT=orders",
-        f"BASE_URL={STAGING}",
-        "RATE=3",
-        base_url_env="https://elsewhere.example.test",
-    )
-    assert result.returncode == 0, result.stderr
-    assert K6_IMAGE.search(result.stdout)
-    assert "-e BASE_URL -e RATE -e DURATION" in result.stdout
-    assert "/scripts/orders.js" in result.stdout
-    assert f"BASE_URL={STAGING} RATE=3" in result.stdout
-
-
-def test_k6_scripts_have_thresholds(render):
-    project = render(answers_set="api-only")
-    for name in LOAD_SCRIPTS:
-        script = (project / f"tests/load/{name}.js").read_text()
-        assert "thresholds" in script
-        assert "http_req_failed" in script and "http_req_duration" in script
-        assert "const BASE_URL = baseUrl();" in script
-        assert not re.search(r"https?://", script), name
-    shared = (project / "tests/load/shared.js").read_text()
-    assert "__ENV.BASE_URL" in shared and "throw new Error" in shared
-    assert not re.search(r"https?://(?!staging\.example\.com)", shared)
-    assert "make load" in (project / "tests/load/README.md").read_text()
-
-
-def test_load_docs_are_mapped_and_removed_with_the_example(render):
-    project = render(answers_set="full")
-    docs_map = (project / "docs/DOCS-MAP.md").read_text()
-    row = next(line for line in docs_map.splitlines() if "`tests/load/**`" in line)
-    assert "`tests/load/README.md`" in row
-    assert "`tests/load/README.md`" in (project / "docs/api.md").read_text()
-    assert "COPIER_ARGS" in (project / "CONTRIBUTING.md").read_text()
-    skill = (project / ".claude/skills/remove-example/SKILL.md").read_text()
-    assert (
-        "`tests/load/orders.js`" in skill and "- e2e/orders.spec.ts (only when" in skill
-    )
-
-
-def test_load_scripts_lint_without_types(render):
-    eslint = (
-        render(answers_set="api-only") / "packages/tooling/eslint.mjs"
-    ).read_text()
-    assert 'const LOAD_FILES = ["tests/load/**/*.js"];' in eslint
-    assert "{ ...tseslint.configs.disableTypeChecked, files: LOAD_FILES }" in eslint
-
-
-def test_load_ships_only_with_the_api(render):
-    project = render(answers_set="web-only")
+@pytest.mark.parametrize("answers_set", ["full", "api-only", "free"])
+def test_load_is_a_skill(render, answers_set):
+    project = render(answers_set=answers_set)
     assert not (project / "tests").exists()
-    assert "LOAD_FILES" not in (project / "packages/tooling/eslint.mjs").read_text()
+    text = (project / LOAD_SKILL).read_text()
+    meta = yaml.safe_load(text.split("---\n")[1])
+    assert meta["name"] == "load-test"
+    assert meta["disable-model-invocation"] is True
+    assert "load" in meta["description"] and "owner" in meta["description"]
+    body = skill_body(project)
+    assert body.lstrip().startswith("<!-- managed by project-template")
+    assert "v0.7.0" in body and LOAD_REFERENCE_DIR in body
+    for script in ("health.js", "orders.js", "shared.js"):
+        assert script in body, script
+    # The k6 image rule: an exact version plus a digest, never a bare or latest tag.
+    assert "grafana/k6" in body
+    assert "exact version" in body and "digest" in body and "latest" in body
+    # BASE_URL is required, comes from the command line only, and is never production.
+    assert "BASE_URL" in body and "no default host" in body
+    assert "never production" in body.lower()
+    assert "never in CI" in body
+    assert ".claude/skills/load-test/**" in (
+        (project / ".template-owned").read_text().splitlines()
+    )
+    assert "`load-test`" in (project / "CLAUDE.md").read_text()
+    assert "`load-test`" in (project / ".claude/README.md").read_text()
+
+
+@pytest.mark.parametrize("answers_set", ["web-only", "worker-only"])
+def test_load_skill_needs_the_api(render, answers_set):
+    project = render(answers_set=answers_set)
+    assert not (project / ".claude/skills/load-test").exists()
+    assert not (project / "tests").exists()
+    assert "`load-test`" not in (project / "CLAUDE.md").read_text()
+
+
+def test_load_machinery_is_gone_from_the_project(render):
+    project = render(answers_set="full")
     assert make(project, "load").returncode != 0
+    assert "load" not in [
+        line.split("\t")[0] for line in make(project, "help").stdout.splitlines()
+    ]
+    assert "K6" not in (project / "make/api.mk").read_text()
+    assert "LOAD_FILES" not in (project / "packages/tooling/eslint.mjs").read_text()
+    docs_map = (project / "docs/DOCS-MAP.md").read_text()
+    assert "tests/load" not in docs_map
+    mentions = [
+        str(path.relative_to(project))
+        for path in sorted(project.rglob("*"))
+        if path.is_file()
+        and not path.is_symlink()
+        and ".git" not in path.relative_to(project).parts
+        and re.search(r"tests/load|make load", path.read_text(errors="ignore"))
+    ]
+    # The old paths and commands are named only in the load-test skill; other docs just point at it.
+    assert mentions == [LOAD_SKILL]
+
+
+def test_example_removal_has_no_load_script_left(render):
+    project = render(answers_set="full")
+    skill = (project / ".claude/skills/remove-example/SKILL.md").read_text()
+    assert "- e2e/orders.spec.ts (only when" in skill
+    assert "tests/load" not in skill and "make load" not in skill
+    assert "COPIER_ARGS" in (project / "CONTRIBUTING.md").read_text()
 
 
 def test_template_update_refreshes_the_lockfile(render):
     project = render(answers_set="web-only")
     recipe = make(project, "-n", "template-update").stdout.splitlines()
     assert recipe[-1].strip() == "pnpm install --no-frozen-lockfile"
-    skill = (project / ".claude/skills/template-update/SKILL.md").read_text()
-    assert "2. Run `make template-update`" in skill
-    assert 'COPIER_ARGS="--data auth=none"' in skill
-    assert "4. Run `make check`." in skill
+    assert not (project / ".claude/skills/template-update").exists()
 
 
 def test_update_keeps_project_extension_files(tmp_path):
@@ -139,6 +116,67 @@ def test_update_keeps_project_extension_files(tmp_path):
     for path in EXTENSION_FILES:
         text = (proj / path).read_text()
         assert "// Local edit" in text and "Template line" not in text, path
+
+
+def test_update_from_v0_7_drops_removed_answers_and_files(tmp_path):
+    tpl = old_tagged_template_repo(tmp_path / "tpl", "v0.7.0", V0_7_REF)
+    proj = tmp_path / "proj"
+    copier.run_copy(
+        src_path=str(tpl),
+        dst_path=str(proj),
+        data={**load_answers("full"), **REMOVED_ANSWERS},
+        defaults=True,
+        unsafe=True,
+        vcs_ref="v0.7.0",
+        quiet=True,
+    )
+    recorded = yaml.safe_load((proj / ".copier-answers.yml").read_text())
+    assert set(REMOVED_ANSWERS) <= set(recorded)
+    for old_file in (".github/workflows/release.yml", ".grype.yaml"):
+        assert (proj / old_file).is_file(), old_file
+    init_repo(proj, "dev")
+    commit_all(proj, "init v0.7.0")
+
+    copier.run_update(
+        dst_path=str(proj),
+        defaults=True,
+        unsafe=True,
+        overwrite=True,
+        vcs_ref="HEAD",
+        quiet=True,
+    )
+    updated = yaml.safe_load((proj / ".copier-answers.yml").read_text())
+    assert set(REMOVED_ANSWERS).isdisjoint(updated)
+    for old_file in (".github/workflows/release.yml", ".grype.yaml"):
+        assert not (proj / old_file).exists(), old_file
+    assert no_rejects(proj) == []
+
+
+def root_clone_with_tag(tmp_path, monkeypatch, tag, ref):
+    """Stands in for this repo after the owner created `tag`: a clone that carries it."""
+    src = tmp_path / "root"
+    result = run(["git", "clone", "--quiet", str(conftest.ROOT), str(src)])
+    assert result.returncode == 0, result.stderr
+    init_repo_config(src)
+    git_ok(src, "tag", tag, ref)
+    # An uncommitted file, so the helper has a working tree to commit on top of the tag.
+    (src / "uncommitted.txt").write_text("x\n")
+    monkeypatch.setattr(conftest, "ROOT", src)
+
+
+def test_old_tagged_repo_accepts_a_tag_the_owner_already_created(tmp_path, monkeypatch):
+    root_clone_with_tag(tmp_path, monkeypatch, "v0.7.0", V0_7_REF)
+    dst = old_tagged_template_repo(tmp_path / "tpl", "v0.7.0", V0_7_REF)
+    tagged = git_ok(dst, "rev-parse", "v0.7.0^{commit}").stdout.strip()
+    wanted = git_ok(dst, "rev-parse", f"{V0_7_REF}^{{commit}}").stdout.strip()
+    assert tagged == wanted
+    assert git_ok(dst, "rev-parse", "HEAD").stdout.strip() != tagged
+
+
+def test_old_tagged_repo_refuses_a_tag_that_points_elsewhere(tmp_path, monkeypatch):
+    root_clone_with_tag(tmp_path, monkeypatch, "v0.7.0", "HEAD")
+    with pytest.raises(AssertionError, match="tag v0.7.0 exists at"):
+        old_tagged_template_repo(tmp_path / "tpl", "v0.7.0", V0_7_REF)
 
 
 def no_rejects(project):

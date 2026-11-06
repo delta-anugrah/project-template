@@ -6,8 +6,7 @@ _skip_if_exists:
   - docs/TODO.md
   - docs/PROGRESS.md
   - project.mk
-  - osv-scanner.toml
-  - .grype.yaml
+  - .config/osv-scanner.toml
   - .claude/hooks/guard_local.py
   - packages/core/src/db/schema.gen.ts
   - packages/core/src/config/project-schema.ts
@@ -70,7 +69,7 @@ auth:
   help: >-
     Login. Enter = {{ 'better-auth, because you chose api' if 'api' in components else 'none, because you did not choose api' }}
   choices:
-    "better-auth: email and password, Google (users in your Postgres)": better-auth
+    "better-auth: email and password (users in your Postgres)": better-auth
     "none: no login yet, add your own later": none
   default: "{{ 'better-auth' if 'api' in components else 'none' }}"
   validator: >-
@@ -93,59 +92,12 @@ visibility:
   choices: [private, public]
   default: private
 
-github_plan:
-  type: str
-  help: GitHub plan of the owner. Enter = free
-  choices: [free, pro, team, enterprise]
-  default: free
-
 maintainers:
   type: str
   help: >-
     GitHub handles that review code, comma-separated, with or without @.
     Enter = {{ github_owner }}
   default: "{{ github_owner }}"
-
-required_approvals:
-  type: int
-  help: >-
-    Number of approvals a PR needs before merge (0 = none).
-    Enter = {{ '0, because you are on the free plan' if github_plan == 'free' else '1' }}
-  default: "{{ 0 if github_plan == 'free' else 1 }}"
-  validator: "{% if required_approvals < 0 %}required_approvals must be 0 or more{% endif %}"
-
-domain_staging:
-  type: str
-  help: Staging hostname, for example staging.example.com. Enter = decide later
-  default: ""
-  validator: >-
-    {% if domain_staging and not (domain_staging | regex_search('^[a-z0-9-]+([.][a-z0-9-]+)+$')) %}
-    Enter a valid hostname, for example staging.example.com
-    {% endif %}
-
-domain_production:
-  type: str
-  help: Production hostname, for example app.example.com. Enter = decide later
-  default: ""
-  validator: >-
-    {% if domain_production and not (domain_production | regex_search('^[a-z0-9-]+([.][a-z0-9-]+)+$')) %}
-    Enter a valid hostname, for example app.example.com
-    {% endif %}
-
-deploy_target:
-  type: str
-  help: Where the project is deployed. Enter = not decided yet
-  choices:
-    not decided yet: later
-    DigitalOcean droplet: do-droplet
-    AWS EC2: aws-ec2
-    GCP Compute Engine: gcp-gce
-  default: later
-
-notifications_discord:
-  type: bool
-  help: Send notifications to Discord? Enter = no
-  default: false
 
 default_locale:
   type: str

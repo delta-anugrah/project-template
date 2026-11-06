@@ -1,6 +1,8 @@
 import json
 
+import pytest
 import yaml
+from conftest import ROOT
 
 
 def test_lf_line_endings(render):
@@ -59,10 +61,120 @@ def test_strict_typescript(render):
         assert base["compilerOptions"][flag] is True
 
 
+def package_json(project):
+    return json.loads((project / "package.json").read_text())
+
+
 def test_duplication_check_config(render):
-    cfg = json.loads((render(answers_set="full") / ".jscpd.json").read_text())
+    cfg = package_json(render(answers_set="full"))["jscpd"]
     assert cfg["minTokens"] == 70 and cfg["threshold"] == 0
     assert "**/*.test.ts" in cfg["ignore"]
+
+
+# commitlint stays at the root: its config search (cosmiconfig) never looks inside .config.
+LEAN_ROOT = {
+    ".claude",
+    ".config",
+    ".github",
+    ".husky",
+    "apps",
+    "db",
+    "docs",
+    "e2e",
+    "make",
+    "packages",
+    "postman",
+    "scripts",
+    ".copier-answers.yml",
+    ".dockerignore",
+    ".editorconfig",
+    ".env.example",
+    ".gitattributes",
+    ".gitignore",
+    ".mcp.json",
+    ".nvmrc",
+    ".prettierignore",
+    ".template-owned",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "Dockerfile",
+    "Makefile",
+    "README.md",
+    "SECURITY.md",
+    "commitlint.config.mjs",
+    "compose.yml",
+    "eslint.config.mjs",
+    "package.json",
+    "playwright.config.ts",
+    "pnpm-workspace.yaml",
+    "project.mk",
+    "tsconfig.json",
+    "vitest.config.ts",
+}
+
+
+def root_names(project):
+    return {path.name for path in project.iterdir()}
+
+
+def test_root_is_lean(render):
+    assert root_names(render(answers_set="full")) == LEAN_ROOT
+
+
+@pytest.mark.parametrize("answers_set", ["web-only", "api-only", "worker-only"])
+def test_smaller_roots_are_subsets_of_the_lean_root(render, answers_set):
+    assert root_names(render(answers_set=answers_set)) <= LEAN_ROOT
+
+
+def test_tool_configs_moved_out_of_the_root(render):
+    project = render(answers_set="full")
+    for moved in (
+        ".config/gitleaks.toml",
+        ".config/osv-scanner.toml",
+        ".github/renovate.json",
+    ):
+        assert (project / moved).is_file(), moved
+    for gone in (
+        ".gitleaks.toml",
+        "osv-scanner.toml",
+        "renovate.json",
+        "prettier.config.mjs",
+        "lint-staged.config.mjs",
+        ".jscpd.json",
+    ):
+        assert not (project / gone).exists(), gone
+
+
+def test_package_json_holds_the_prettier_lint_staged_and_jscpd_config(render):
+    package = package_json(render(answers_set="full"))
+    assert package["prettier"] == "@demo-shop/tooling/prettier"
+    assert package["devDependencies"]["@demo-shop/tooling"] == "workspace:*"
+    assert package["lint-staged"] == {
+        "*.{ts,tsx,js,mjs,cjs}": [
+            "eslint --max-warnings=0 --no-warn-ignored --fix",
+            "prettier --write",
+        ],
+        "*.{json,md,yml,yaml,css}": "prettier --write",
+    }
+    assert set(package["jscpd"]) >= {"minTokens", "threshold", "gitignore", "ignore"}
+
+
+def test_moved_files_have_the_right_owner(render):
+    project = render(answers_set="full")
+    owned = (project / ".template-owned").read_text().split()
+    assert {".config/gitleaks.toml", ".github/renovate.json"} <= set(owned)
+    for stale in (
+        ".gitleaks.toml",
+        "renovate.json",
+        "lint-staged.config.mjs",
+        ".config/osv-scanner.toml",
+        "package.json",
+    ):
+        assert stale not in owned, stale
+    skipped = yaml.safe_load((ROOT / "copier.yml").read_text())["_skip_if_exists"]
+    assert ".config/osv-scanner.toml" in skipped
+    assert "osv-scanner.toml" not in skipped
 
 
 def test_env_example_is_project_owned(render):

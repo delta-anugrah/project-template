@@ -210,14 +210,10 @@ def test_images_keep_the_workspace_marker(render):
         )
 
 
-def test_web_image_keeps_source_maps_private(render):
+def test_web_image_ships_no_source_maps(render):
     project = render(answers_set="web-only")
     web = stages(dockerfile(project))["web"][1]
-    maps = [line for line in web if ".sourcemaps" in line]
-    assert maps and all(
-        "/public" not in line and ".next/static" not in line.split()[-1]
-        for line in maps
-    )
+    assert not [line for line in web if "sourcemaps" in line]
     config = (project / "apps/web/next.config.ts").read_text()
     assert 'output: "standalone"' in config and "outputFileTracingRoot" in config
 
@@ -287,7 +283,7 @@ def test_make_build_defaults_git_sha_to_head(render):
 
 @pytest.mark.parametrize(
     ("answers_set", "api_url", "proxy"),
-    [("full", True, True), ("web-only", False, True), ("worker-only", False, False)],
+    [("full", True, True), ("web-only", False, False), ("worker-only", False, False)],
 )
 def test_docs_name_the_image_settings(render, answers_set, api_url, proxy):
     project = render(answers_set=answers_set)
@@ -296,6 +292,7 @@ def test_docs_name_the_image_settings(render, answers_set, api_url, proxy):
     for text in (readme, claude):
         assert "NEXT_PUBLIC_API_URL" not in text
         assert ("reads `PUBLIC_API_URL` at runtime" in text) == api_url
+        # Only the api reads TRUST_PROXY, for its rate limits.
         assert ("set `TRUST_PROXY` to the number of proxies" in text) == proxy
     if "worker" in answers_set or answers_set == "full":
         assert (
@@ -443,31 +440,15 @@ def test_make_up_builds_then_starts_the_full_profile(render, answers_set):
     assert down.endswith("docker compose --profile full down")
 
 
-MAILPIT_IMAGE = re.compile(r"^axllent/mailpit:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
-
-
-def test_compose_runs_mailpit_on_loopback_with_better_auth(render):
-    found = compose(render(answers_set="full"))
-    mailpit = found["services"]["mailpit"]
-    assert MAILPIT_IMAGE.match(mailpit["image"]), mailpit["image"]
-    assert mailpit["ports"] == [
-        "127.0.0.1:${MAIL_PORT:-1025}:1025",
-        "127.0.0.1:${MAIL_UI_PORT:-8025}:8025",
-    ]
-    assert "profiles" not in mailpit
-    assert "readyz" in " ".join(mailpit["healthcheck"]["test"])
-    api = app_services(found)["api"]["environment"]
-    assert api["SMTP_URL"] == "smtp://mailpit:1025"
-
-
-def test_compose_has_no_mailpit_without_better_auth(render):
-    text = (render(answers_set="api-only") / "compose.yml").read_text()
+@pytest.mark.parametrize("answers_set", ["full", "api-only"])
+def test_compose_has_no_mail_server(render, answers_set):
+    text = (render(answers_set=answers_set) / "compose.yml").read_text()
     assert "mailpit" not in text.lower() and "SMTP_URL" not in text
 
 
-def test_make_db_up_starts_postgres_and_mailpit_with_better_auth(render):
+def test_make_db_up_starts_only_postgres(render):
     out = make(render(answers_set="full"), "-n", "db-up").stdout.strip()
-    assert out == "docker compose up --detach --wait postgres mailpit"
+    assert out == "docker compose up --detach --wait postgres"
 
 
 def test_make_db_up_starts_only_postgres_without_better_auth(render):
@@ -519,13 +500,16 @@ def test_docs_name_the_bind_host_and_the_make_up_release(render):
 def test_docs_name_the_ci_gates_and_the_renovate_app(render):
     project = render(answers_set="full")
     readme = (project / "README.md").read_text()
-    for fact in ("RENOVATE_APP_ID", "RENOVATE_APP_PRIVATE_KEY", "`make audit`"):
-        assert fact in readme, fact
-    assert "`make secrets-scan RANGE=<a>..<b>`" in readme
-    assert "`make check-renovate`" in readme
+    assert "hosted Renovate GitHub App" in readme
+    for gone in ("RENOVATE_APP_ID", "RENOVATE_APP_PRIVATE_KEY"):
+        assert gone not in readme, gone
+    assert "`make audit`" in readme
+    assert "`make secrets-scan`" in readme and "BASE_SHA" in readme
+    assert "RANGE" not in readme
+    assert "check-renovate" not in readme
     contributing = (project / "CONTRIBUTING.md").read_text()
     assert "secrets with gitleaks (`make secrets-scan`)" in contributing
-    assert ".github/workflows/ghcr-cleanup.yml" in contributing
-    assert (
-        "pulls the renovate, osv-scanner, actionlint and zizmor images" in contributing
-    )
+    assert "ghcr-cleanup" not in contributing
+    assert "Renovate GitHub App" in contributing
+    assert "pulls the osv-scanner, actionlint and zizmor images" in contributing
+    assert "renovate image" not in contributing

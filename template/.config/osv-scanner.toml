@@ -1,0 +1,53 @@
+# The project owns this file: project-template never updates it after the first render. Every entry needs a reason.
+# make audit reads it, and osv-scanner fails on any finding. The one way past a vulnerability is an expiring [[IgnoredVulns]] entry (id, reason, ignoreUntil) with the owner's approval, for a finding with no fix or one you cannot take within the SLA.
+# Use license.override for a license the registry data lacks.
+# An entry for a package the project does not use is harmless.
+
+# ESLint 10 pulls minimatch 10.2.x through @eslint/config-array and only minimatch 11.0.1 has the fix; a dev-tool-only ReDoS. Drop the entry when ESLint takes the fix.
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+ignoreUntil = 2026-12-04
+reason = "dev tooling only (eslint); no fix reachable in the eslint 10 line; owner approval needed to keep it past the date"
+
+# dbmate publishes one package per platform; the registry data for some of them has no license, but all are MIT.
+[[PackageOverrides]]
+name = "@dbmate/darwin-arm64"
+ecosystem = "npm"
+license.override = ["MIT"]
+reason = "dbmate platform binary, MIT per the dbmate repository; the registry data has no license"
+
+[[PackageOverrides]]
+name = "@dbmate/darwin-x64"
+ecosystem = "npm"
+license.override = ["MIT"]
+reason = "dbmate platform binary, MIT per the dbmate repository; the registry data has no license"
+
+[[PackageOverrides]]
+name = "@dbmate/linux-arm"
+ecosystem = "npm"
+license.override = ["MIT"]
+reason = "dbmate platform binary, MIT per the dbmate repository; the registry data has no license"
+
+[[PackageOverrides]]
+name = "@dbmate/linux-arm64"
+ecosystem = "npm"
+license.override = ["MIT"]
+reason = "dbmate platform binary, MIT per the dbmate repository; the registry data has no license"
+
+[[PackageOverrides]]
+name = "@dbmate/linux-ia32"
+ecosystem = "npm"
+license.override = ["MIT"]
+reason = "dbmate platform binary, MIT per the dbmate repository; the registry data has no license"
+
+[[PackageOverrides]]
+name = "@dbmate/linux-x64"
+ecosystem = "npm"
+license.override = ["MIT"]
+reason = "dbmate platform binary, MIT per the dbmate repository; the registry data has no license"
+
+[[PackageOverrides]]
+name = "@dbmate/win32-x64"
+ecosystem = "npm"
+license.override = ["MIT"]
+reason = "dbmate platform binary, MIT per the dbmate repository; the registry data has no license"

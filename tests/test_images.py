@@ -134,13 +134,6 @@ def test_images_pass_smoke(stack):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("answers_set", ["full"], scope="module")
-def test_scan_passes_on_the_built_images(stack):
-    scan = stack.make("scan")
-    assert scan.returncode == 0, scan.stdout + scan.stderr
-
-
-@pytest.mark.integration
 @pytest.mark.parametrize("answers_set", sorted(IMAGE_TARGETS), scope="module")
 def test_images_hold_no_env_git_claude_or_docs(stack):
     for target in stack.targets:
@@ -151,17 +144,16 @@ def test_images_hold_no_env_git_claude_or_docs(stack):
 
 @pytest.mark.integration
 @pytest.mark.parametrize("answers_set", WEB_SETS, scope="module")
-def test_web_image_keeps_maps_private(stack):
+def test_web_image_ships_no_source_maps(stack):
     image = "demo-shop-web:local"
     web = "/app/apps/web"
-    maps = shell_in(image, f"cd {web}/.sourcemaps && find . -name '*.js.map'")
-    assert maps, "the web image has no private source maps"
-    served = f"find {web}/.next/static -name '*.map'; [ ! -d {web}/public ] || find {web}/public -name '*.map'"
-    assert shell_in(image, served) == ""
+    found = f"find {web}/.next/static -name '*.map'; [ ! -d {web}/public ] || find {web}/public -name '*.map'; [ ! -e {web}/.sourcemaps ] || echo {web}/.sourcemaps"
+    assert shell_in(image, found) == ""
     chunks = shell_in(image, f"cd {web}/.next/static && find . -name '*.js'")
     static = f"http://127.0.0.1:{stack.env['WEB_PORT']}/_next/static/"
-    assert http_status(static + chunks.splitlines()[0].removeprefix("./")) == 200
-    assert http_status(static + maps.splitlines()[0].removeprefix("./")) == 404
+    first = chunks.splitlines()[0].removeprefix("./")
+    assert http_status(static + first) == 200
+    assert http_status(static + first + ".map") == 404
 
 
 def csp_connect_src(url):

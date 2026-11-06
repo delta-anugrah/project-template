@@ -19,8 +19,6 @@
     "signIn": {
       "title": "Sign in",
       "submit": "Sign in",
-      "google": "Continue with Google",
-      "forgotLink": "Forgot your password?",
       "noAccount": "No account yet?",
       "signUpLink": "Sign up"
     },
@@ -29,24 +27,7 @@
       "submit": "Sign up",
       "passwordHint": "At least 12 characters.",
       "haveAccount": "Already have an account?",
-      "signInLink": "Sign in",
-      "sentTitle": "Check your email",
-      "sent": "We sent you a link to verify your email address. Open it to finish signing up."
-    },
-    "forgot": {
-      "title": "Reset your password",
-      "submit": "Send the link",
-      "sent": "If an account exists for that address, we sent a link to reset the password.",
-      "signInLink": "Back to sign in"
-    },
-    "reset": {
-      "title": "Choose a new password",
-      "newPassword": "New password",
-      "submit": "Change password",
-      "done": "Your password was changed. You can sign in now.",
-      "signInLink": "Go to sign in",
-      "invalid": "This link is not valid or has expired.",
-      "requestNew": "Ask for a new link"
+      "signInLink": "Sign in"
     },
     "account": {
       "title": "Your account",
@@ -60,12 +41,10 @@
     "errors": {
       "generic": "Something went wrong. Please try again.",
       "INVALID_EMAIL_OR_PASSWORD": "The email or password is not right.",
-      "EMAIL_NOT_VERIFIED": "Please verify your email first. We sent you a link.",
+      "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL": "An account with this email already exists. Sign in, or use another email.",
       "PASSWORD_TOO_SHORT": "The password is too short. Use at least 12 characters.",
       "PASSWORD_TOO_LONG": "The password is too long. Use at most 128 characters.",
       "INVALID_EMAIL": "That email address is not valid.",
-      "INVALID_TOKEN": "This link is not valid or has expired.",
-      "TOKEN_EXPIRED": "This link has expired. Ask for a new one.",
       "RATE_LIMITED": "Too many tries. Please wait a minute and try again."
     }
   },
@@ -87,7 +66,6 @@
     "PAYLOAD_TOO_LARGE": "The request is too large.",
     "RATE_LIMITED": "Too many requests. Please wait a moment and try again.",
     "INTERNAL": "Something went wrong. Please try again.",
-    "MAIL_FAILED": "We could not send the email. Please try again later.",
     "UNAVAILABLE": "The service is temporarily unavailable. Please try again soon."
   }
 }
