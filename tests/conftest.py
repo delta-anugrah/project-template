@@ -79,7 +79,7 @@ def init_repo(cwd, branch="main"):
     init_repo_config(cwd)
 
 
-def commit_all(cwd, message):
+def commit_all(cwd, message, *extra):
     git_ok(cwd, "add", "-A")
     git_ok(
         cwd,
@@ -89,6 +89,7 @@ def commit_all(cwd, message):
         "user.email=t@example.test",
         "commit",
         "--no-verify",
+        *extra,
         "-m",
         message,
     )
@@ -133,7 +134,8 @@ def old_tagged_template_repo(dst, tag, ref):
         dirs_exist_ok=True,
         ignore=shutil.ignore_patterns(*TEMPLATE_COPY_IGNORE),
     )
-    commit_all(dst, "current working tree")
+    # A clean CI checkout equals the cloned HEAD, so the commit may be empty.
+    commit_all(dst, "current working tree", "--allow-empty")
     return dst
 
 
