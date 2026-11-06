@@ -73,6 +73,18 @@ def test_make_test_runs_in_parallel():
     assert any(re.fullmatch(r"pytest-xdist==\d+\.\d+\.\d+", dep) for dep in dev)
 
 
+def test_template_ci_unit_job_checks_out_the_full_history():
+    # The upgrade test renders an old template commit, so a shallow checkout would not have it.
+    workflow = yaml.safe_load((ROOT / ".github/workflows/template-ci.yml").read_text())
+    steps = workflow["jobs"]["unit"]["steps"]
+    checkout = next(
+        s for s in steps if s.get("uses", "").startswith("actions/checkout@")
+    )
+    assert checkout["with"]["fetch-depth"] == 0
+    assert checkout["with"]["persist-credentials"] is False
+    assert any(s.get("run") == "make test" for s in steps)
+
+
 def test_template_ci_integration_has_time_for_image_builds():
     workflow = yaml.safe_load((ROOT / ".github/workflows/template-ci.yml").read_text())
     assert workflow["jobs"]["integration"]["timeout-minutes"] >= 60

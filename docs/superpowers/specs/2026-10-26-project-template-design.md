@@ -439,7 +439,7 @@ The scripts check before moving any ref:
 
 - the move is a fast-forward;
 - CI is green on the exact SHA;
-- every commit in the range comes from a PR with at least `required_approvals` approvals from people other than the PR author **(user: approval must work on free plans too)**. This check runs on every plan; on Free it is the main enforcement. Two **(call)** details:
+- every commit in the range comes from a PR with at least `required_approvals` approvals from people other than the PR author **(user: approval must work on free plans too)**. **(owner, slim-down: `required_approvals` is no longer a Copier question; the `release-deploy` skill asks it at deploy time, and the rules below describe the v0.7.0 reference code.)** This check runs on every plan; on Free it is the main enforcement. Two **(call)** details:
   - PRs opened by bots (Renovate) still need a human approval, and no account is exempt.
   - `required_approvals: 0` is allowed for solo repos. `deploy-staging` and `deploy-production` then label the release "unreviewed" in their output and in the GitHub Release notes: `Unreviewed release: required_approvals is 0, so no commit in it needed an approval.`
   - How approvals are counted **(call, plan 6)**: a commit passes when at least one merged PR into `dev` or `main` is associated with it and that PR has at least `required_approvals` distinct reviewers whose latest review is `APPROVED` (a later `COMMENTED` review does not replace it), not counting the PR author or any `[bot]` login. A review counts only when its author is an `OWNER`, `MEMBER` or `COLLABORATOR` and it was made on the PR's merged head sha. With `required_approvals: 0` no lookup runs.
