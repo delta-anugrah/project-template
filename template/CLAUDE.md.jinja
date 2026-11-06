@@ -16,7 +16,7 @@
 - `make check`: the gate. Run it before saying a task is done.
 - `make ci`: what CI runs (needs Docker and network; the first run pulls several tool images).
 - `make check-workflows`: workflow policy, then actionlint and zizmor in Docker; without Docker the linters are skipped with a notice, and in CI (`CI=true`) that fails (`make lint-workflows` is the old name, kept for one version).
-- `make audit`: osv-scanner on the pnpm lockfile; fails on any vulnerability and on a license off the allowlist (needs Docker and network). Exceptions go in `osv-scanner.toml` with a reason: an expiring `[[IgnoredVulns]]` entry, with the owner's approval.
+- `make audit`: osv-scanner on the pnpm lockfile; fails on any vulnerability and on a license off the allowlist (needs Docker and network). Exceptions go in `.config/osv-scanner.toml` with a reason: an expiring `[[IgnoredVulns]]` entry, with the owner's approval.
 - `make secrets-scan`: gitleaks over the commits from `BASE_SHA` to `HEAD_SHA` (default: all history up to `HEAD`); CI runs it on every PR and push.
 - `make format`, `make check-format`: write the Prettier formatting, or only check it (`make check` runs the check; `make fmt` and `make fmt-check` still work for one version and print a rename notice).
 - `make test`: unit tests{% if database != 'postgres' %}, with the coverage gate (80% lines, 75% branches for `packages/core/src`){% endif %}.

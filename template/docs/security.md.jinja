@@ -12,7 +12,7 @@ Release and deploy are not set up in this project yet: the `release-deploy` skil
 2. CI runs `make ci`: checks, `make audit` (osv-scanner) and the secrets scan.
 3. A person reviews the pull request and merges it into `dev`.
 
-Renovate runs as the hosted Renovate GitHub App: install it on the repository, and it reads `renovate.json`. Without the app no Renovate pull request appears.
+Renovate runs as the hosted Renovate GitHub App: install it on the repository, and it reads `.github/renovate.json`. Without the app no Renovate pull request appears.
 
 ## Intervals
 
@@ -22,7 +22,7 @@ Renovate runs as the hosted Renovate GitHub App: install it on the repository, a
 
 ## SLA
 
-The clock starts when a scan or an alert shows a finding. Any finding fails `make audit`, with or without a fix; the only way past it is an owner-approved, expiring `[[IgnoredVulns]]` entry in `osv-scanner.toml`.
+The clock starts when a scan or an alert shows a finding. Any finding fails `make audit`, with or without a fix; the only way past it is an owner-approved, expiring `[[IgnoredVulns]]` entry in `.config/osv-scanner.toml`.
 
 - Critical: 48h
 - High: 7d
@@ -32,7 +32,7 @@ The clock starts when a scan or an alert shows a finding. Any finding fails `mak
 
 1. Read the finding: the CVE id, the package, the installed and the fixed version. `make audit` prints them.
 2. Fix it first: merge the Renovate pull request, or raise the package yourself. The base image digest in the template-owned `Dockerfile` moves through a Renovate pull request or upstream in project-template, not by hand.
-3. If you cannot take the fix within the SLA, or no fix exists yet, ask the owner. Only with the owner's approval add an expiring `[[IgnoredVulns]]` entry to `osv-scanner.toml` (see "Adding an osv-scanner exception"), with an `ignoreUntil` date no later than the SLA date.
+3. If you cannot take the fix within the SLA, or no fix exists yet, ask the owner. Only with the owner's approval add an expiring `[[IgnoredVulns]]` entry to `.config/osv-scanner.toml` (see "Adding an osv-scanner exception"), with an `ignoreUntil` date no later than the SLA date.
 4. When the fix ships, delete the entry in the same pull request.
 
 ## License allowlist
@@ -57,7 +57,7 @@ LGPL-3.0-or-later is there because Next's optional `sharp` ships libvips under i
 
 ## Adding an osv-scanner exception
 
-`osv-scanner.toml` is yours: project-template never updates it. Add one block per exception, each with a reason.
+`.config/osv-scanner.toml` is yours: project-template never updates it. Add one block per exception, each with a reason.
 
 For a package whose license the registry data lacks or gets wrong, override the license after you checked the real one:
 

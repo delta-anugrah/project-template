@@ -142,10 +142,12 @@ The first Claude session in a generated repo runs the `kickoff` skill. It runs `
 │                            # approvals-check, deploy-staging, deploy-production, github-setup
 ├─ .claude/                  # settings.json, hooks/, agents/, skills/, rules/, README.md
 ├─ .mcp.json                 # Context7 MCP server only (template-owned)
-├─ .github/                  # workflows/, actions/notify, CODEOWNERS, pull_request_template.md
-├─ renovate.json .grype.yaml (owner, slim-down: removed) osv-scanner.toml .gitleaks.toml
+├─ .github/                  # workflows/, actions/notify, CODEOWNERS, pull_request_template.md, renovate.json (owner, slim-down: moved from the root)
+├─ .config/                  # gitleaks.toml, osv-scanner.toml (owner, slim-down: tool configs gathered here; .grype.yaml removed)
 └─ SECURITY.md CONTRIBUTING.md
 ```
+
+Root tidy **(owner, slim-down)**: the prettier, lint-staged and jscpd settings live in the root `package.json` (`prettier` points at `@<slug>/tooling/prettier`); `commitlint.config.mjs` stays at the root because commitlint's config search does not look inside `.config/`; gitleaks and osv-scanner get `--config .config/<file>` because they only look in the scanned folder.
 
 Compose has no mail server: the app sends no mail **(owner, slim-down)**.
 
@@ -319,7 +321,7 @@ Tool configs:
 - **ESLint:** flat config with `recommendedTypeChecked` and boundaries (jual-motor / eo-web).
 - **Prettier:** the defaults plus `printWidth: 100`.
 - **Git hooks:** husky 9 with lint-staged, commitlint and gitleaks staged scanning. No hook may use `|| true`.
-- **Duplication:** jscpd, configured in `.jscpd.json` (MAINT-10).
+- **Duplication:** jscpd, configured in the `jscpd` key of `package.json` **(owner, slim-down: was `.jscpd.json`)** (MAINT-10).
 - **Comments:** `scripts/check-comments.mjs` (MAINT-8).
 
 ## 8. Testing
@@ -449,7 +451,7 @@ The scripts check before moving any ref:
 
 ## 11. CI/CD and deploy
 
-**(owner, slim-down: only `ci.yml`, `_verify.yml`, `pr-lint.yml` and `e2e.yml` remain in the generated project. `_image.yml`, `promote.yml`, `release.yml`, `backmerge.yml`, `eol.yml`, `renovate.yml`, `ghcr-cleanup.yml` and `template-update.yml`, their scripts, `make/release.mk` and `cliff.toml` are removed and kept as reference in tag `v0.7.0`. The Renovate GitHub App reads `renovate.json`. `e2e.yml` loses its `workflow_call` and runs on PRs and nightly only. The rows below that name a removed workflow are history until the opt-in release option returns.)**
+**(owner, slim-down: only `ci.yml`, `_verify.yml`, `pr-lint.yml` and `e2e.yml` remain in the generated project. `_image.yml`, `promote.yml`, `release.yml`, `backmerge.yml`, `eol.yml`, `renovate.yml`, `ghcr-cleanup.yml` and `template-update.yml`, their scripts, `make/release.mk` and `cliff.toml` are removed and kept as reference in tag `v0.7.0`. The Renovate GitHub App reads `.github/renovate.json`. `e2e.yml` loses its `workflow_call` and runs on PRs and nightly only. The rows below that name a removed workflow are history until the opt-in release option returns.)**
 
 Every workflow:
 
@@ -511,7 +513,7 @@ Servers are built and run by `infra`, which follows the `infra` spec (`infra/doc
 
 All items agreed **(user)**. Dependency updates are held for 3 days **(user)**.
 
-Renovate runs self-hosted through `renovatebot/github-action` with a GitHub App token, so code never leaves GitHub and its PRs trigger CI. `renovate.json`:
+Renovate runs self-hosted through `renovatebot/github-action` with a GitHub App token, so code never leaves GitHub and its PRs trigger CI. `.github/renovate.json`:
 
 - **Base:** `extends: ["config:best-practices"]`, timezone `Asia/Jakarta`, schedule `before 9am on monday`.
 - **Release age:** `minimumReleaseAge: "3 days"` for npm, docker and github-actions. Security updates are exempt.

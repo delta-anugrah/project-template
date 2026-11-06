@@ -5,7 +5,8 @@ const AI_ATTRIBUTION = [
   /noreply@anthropic\.com/i,
   /🤖 generated with/iu,
 ];
-const GIT_MERGE_HEADER = /^Merge (?:branch|remote-tracking branch) '[^']+'(?: into \S+)?$/;
+const GIT_MERGE_HEADER =
+  /^Merge (?:branch|remote-tracking branch) '[^']+'(?: of \S+)?(?: into \S+)?$/;
 const ERROR = 2;
 const MAX_HEADER = 72;
 

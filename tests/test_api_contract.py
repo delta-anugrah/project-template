@@ -98,7 +98,8 @@ def test_api_types_are_generated_and_guarded(render):
     assert f"-- {OPENAPI} {API_TYPES} postman/collections" in check
     eslint = (project / "packages/tooling/eslint.mjs").read_text()
     assert '"**/*.gen.ts"' in eslint
-    assert '"**/*.gen.ts"' in (project / ".jscpd.json").read_text()
+    package = json.loads((project / "package.json").read_text())
+    assert "**/*.gen.ts" in package["jscpd"]["ignore"]
 
 
 def test_openapi_lists_the_example_routes_and_no_test_routes(render):

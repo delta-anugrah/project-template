@@ -171,7 +171,8 @@ def test_secrets_scan_falls_back_to_the_head(commits, tmp_path, case, expect):
     result = make(repo, "secrets-scan", extra_env=env)
     assert result.returncode == 0, result.stderr
     assert log.read_text().strip() == (
-        f"git --log-opts={expect.format(c0=c0, c1=c1, c2=c2)} --redact --no-banner"
+        f"git --config .config/gitleaks.toml --log-opts={expect.format(c0=c0, c1=c1, c2=c2)}"
+        " --redact --no-banner"
     )
 
 
@@ -182,7 +183,9 @@ def test_secrets_scan_without_shas_scans_the_history_up_to_head(commits, tmp_pat
         repo, "secrets-scan", extra_env={"PATH": path}, drop=("BASE_SHA", "HEAD_SHA")
     )
     assert result.returncode == 0, result.stderr
-    assert log.read_text().strip() == "git --log-opts=HEAD --redact --no-banner"
+    assert log.read_text().strip() == (
+        "git --config .config/gitleaks.toml --log-opts=HEAD --redact --no-banner"
+    )
 
 
 def test_workflows_are_template_owned(render):

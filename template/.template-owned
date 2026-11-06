@@ -31,15 +31,14 @@ Makefile
 make/**
 Dockerfile
 .dockerignore
-renovate.json
+.github/renovate.json
 apps/worker/src/healthcheck.ts
 apps/web/src/app/health/**
 db/init/**
 compose.yml
 .husky/**
-lint-staged.config.mjs
 commitlint.config.mjs
-.gitleaks.toml
+.config/gitleaks.toml
 docs/CODING-STANDARD.md
 docs/REVIEW-CHECKLIST.md
 docs/security.md

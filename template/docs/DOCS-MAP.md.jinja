@@ -18,10 +18,11 @@ Maps each code area to the docs it affects (MAINT-7). A change that touches an a
 | `make/docker.mk`               | `README.md`                            |
 | `make/supply-chain.mk`         | `docs/security.md`, `README.md`        |
 | `pnpm-workspace.yaml`          | `docs/security.md`                     |
-| `renovate.json`                | `docs/security.md`                     |
+| `.github/renovate.json`        | `docs/security.md`                     |
 | `scripts/mask-secrets.mjs`     | `docs/security.md`                     |
 | `scripts/secret-patterns.json` | `docs/security.md`                     |
-| `osv-scanner.toml`             | `docs/security.md`                     |
+| `.config/osv-scanner.toml`     | `docs/security.md`                     |
+| `.config/gitleaks.toml`        | `docs/security.md`                     |
 {%- if database == 'postgres' %}
 | `db/**`                        | `db/README.md`                         |
 | `make/db.mk`                   | `db/README.md`, `README.md`            |

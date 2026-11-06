@@ -277,8 +277,8 @@ def test_docs_map_covers_supply_chain_files(render):
         "make/supply-chain.mk",
         "pnpm-workspace.yaml",
         ".github/workflows/**",
-        "renovate.json",
-        "osv-scanner.toml",
+        ".github/renovate.json",
+        ".config/osv-scanner.toml",
     ):
         row = re.search(
             rf"^\| `{re.escape(area)}`\s+\|(?P<docs>.*)\|$", text, re.MULTILINE

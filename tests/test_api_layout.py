@@ -265,8 +265,8 @@ def test_workspace_packages_export_source_for_tests_and_dev(render):
 
 
 def test_lockfile_is_not_scanned_for_duplicates(render):
-    cfg = json.loads((render(answers_set="full") / ".jscpd.json").read_text())
-    assert "pnpm-lock.yaml" in cfg["ignore"]
+    package = json.loads((render(answers_set="full") / "package.json").read_text())
+    assert "pnpm-lock.yaml" in package["jscpd"]["ignore"]
 
 
 def test_orders_routes_declare_their_permissions(render):

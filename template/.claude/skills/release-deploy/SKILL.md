@@ -64,7 +64,7 @@ Ask the owner, in plain words, and write the answers into docs/TODO.md if any is
 
 1. Create a branch off dev and read the reference code at v0.7.0 for the part you need. Copy only what the answers above call for.
 2. Copy the workflows, the release scripts with their tests, the make file for release, the git-cliff config and, if wanted, the release skill and the release-gate agent. Put the make file in the make folder so it is included automatically.
-3. Restore the edits the slim-down made to files that stayed (a new file is not enough). Diff each one against v0.7.0: the `workflow_call` trigger and the optional `sha` input in the e2e.yml workflow; the `flow-guard` job in the pr-lint.yml workflow; the deploy rule in `.claude/hooks/bash_guard.py` (and its tests); the deploy asks in `.claude/settings.json`; the customManager in `renovate.json` for the self-hosted workflow; and the make/release.mk include in the `Makefile`.
+3. Restore the edits the slim-down made to files that stayed (a new file is not enough). Diff each one against v0.7.0: the `workflow_call` trigger and the optional `sha` input in the e2e.yml workflow; the `flow-guard` job in the pr-lint.yml workflow; the deploy rule in `.claude/hooks/bash_guard.py` (and its tests); the deploy asks in `.claude/settings.json`; the customManager in `.github/renovate.json` for the self-hosted workflow; and the make/release.mk include in the `Makefile`.
 4. Bring the Grype pieces back too (see Grype below), because the image workflow calls the ignore check and the scan.
 5. Adapt versions. The pinned versions (actions, container images, tools) are old by now: let Renovate bump them, and check anything unsure with Context7 instead of guessing. Keep every pin exact, with the digest.
 6. Add each copied file to .template-owned only if the project wants `copier update` to keep updating it. A file the project edits itself stays out of that list.
@@ -87,7 +87,7 @@ template/make/supply-chain.mk   (the GRYPE pin and the scan-image target)
 template/make/docker.mk.jinja   (the scan target, which runs scan-image over every built image)
 ```
 
-The project owned .grype.yaml (copier.yml listed it under skip-if-exists), so do the same when you bring it back. The scan-image and scan targets, the ignore check in `make check` and the docs/security.md section on expiring ignores went with them. Meanwhile dependency findings keep an expiring path: an owner-approved `[[IgnoredVulns]]` entry with `ignoreUntil` in osv-scanner.toml.
+The project owned .grype.yaml (copier.yml listed it under skip-if-exists), so do the same when you bring it back. The scan-image and scan targets, the ignore check in `make check` and the docs/security.md section on expiring ignores went with them. Meanwhile dependency findings keep an expiring path: an owner-approved `[[IgnoredVulns]]` entry with `ignoreUntil` in `.config/osv-scanner.toml`.
 
 1. Pin the Grype image in a make file, with its digest. Add a scan target for one image and one that scans every image the build target tagged.
 2. The gate fails on a high or critical finding that has a fix (only-fixed, fail-on high). A finding without a fix does not fail it.

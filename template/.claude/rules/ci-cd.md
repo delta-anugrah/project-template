@@ -7,7 +7,7 @@ paths:
   - ".dockerignore"
   - "make/**"
   - "compose.yml"
-  - "renovate.json"
+  - ".config/**"
 ---
 
 <!-- managed by project-template: change it upstream -->

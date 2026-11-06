@@ -62,6 +62,9 @@ GIT_MERGE_HEADERS = [
     "Merge branch 'x'",
     "Merge branch 'x' into dev",
     "Merge remote-tracking branch 'origin/dev' into feat/x",
+    # What git pull writes when it merges a remote branch.
+    "Merge branch 'dev' of github.com:org/repo",
+    "Merge branch 'dev' of https://github.com/org/repo into feat/x",
 ]
 REJECTED_HEADERS = [
     'Revert "feat: add a module"',
@@ -70,6 +73,7 @@ REJECTED_HEADERS = [
     "Automatic merge of x into dev",
     "Merge pull request #1 from a/b",
     "Merge branch x",
+    "Merge branch 'x' of",
 ]
 TRAILER = "Co-Authored-By: Claude <noreply@anthropic.com>"
 

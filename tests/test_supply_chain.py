@@ -1,11 +1,12 @@
 import datetime
 import json
 import re
+import shutil
 import tomllib
 
 import pytest
 import yaml
-from conftest import ROOT, make, run
+from conftest import ROOT, git, make, run
 
 HEADER = "# managed by project-template: change it upstream"
 OSV_PIN = re.compile(
@@ -16,7 +17,7 @@ PINNED_ACTION = re.compile(r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
 
 
 def renovate_config(project):
-    return json.loads((project / "renovate.json").read_text())
+    return json.loads((project / ".github/renovate.json").read_text())
 
 
 def rules_for(config, **match):
@@ -179,7 +180,7 @@ def test_pnpm_exclude_follows_the_project_slug(render):
 def test_renovate_files_are_template_owned(render):
     project = render(answers_set="full")
     owned = (project / ".template-owned").read_text().splitlines()
-    assert "renovate.json" in owned
+    assert ".github/renovate.json" in owned
     assert "make/**" in owned
     text = (project / "make/supply-chain.mk").read_text()
     assert text.splitlines()[0] == HEADER
@@ -224,7 +225,8 @@ def test_ci_runs_audit_after_check_and_leaves_the_renovate_image_out(render):
 @pytest.mark.parametrize("answers_set", ["full", "free", "web-only"])
 def test_renovate_files_render_in_every_set(render, answers_set):
     project = render(answers_set=answers_set)
-    assert (project / "renovate.json").is_file()
+    assert (project / ".github/renovate.json").is_file()
+    assert not (project / "renovate.json").exists()
     assert not (project / ".github/workflows/renovate.yml").exists()
     assert (project / "make/supply-chain.mk").is_file()
 
@@ -252,7 +254,7 @@ def test_osv_uses_native_license_flag(render):
     recipe = make(project, "-n", "audit").stdout
     assert "docker run --rm" in recipe and ":/repo:ro" in recipe
     assert (
-        "scan source --lockfile pnpm-lock.yaml --config osv-scanner.toml --licenses="
+        "scan source --lockfile pnpm-lock.yaml --config .config/osv-scanner.toml --licenses="
     ) in recipe
     # osv-scanner judges alone: its exit code is the gate, with no JSON report and no pipe.
     assert "check-osv" not in recipe and "|" not in recipe
@@ -277,10 +279,11 @@ def test_secrets_scan_recipe_reads_the_shas_from_the_environment(render):
 
 def test_osv_config_is_project_data(render):
     copier = yaml.safe_load((ROOT / "copier.yml").read_text())
-    assert "osv-scanner.toml" in copier["_skip_if_exists"]
+    assert ".config/osv-scanner.toml" in copier["_skip_if_exists"]
     project = render(answers_set="full")
-    assert "osv-scanner.toml" not in (project / ".template-owned").read_text().split()
-    text = (project / "osv-scanner.toml").read_text()
+    owned = (project / ".template-owned").read_text().split()
+    assert ".config/osv-scanner.toml" not in owned
+    text = (project / ".config/osv-scanner.toml").read_text()
     assert HEADER not in text
     assert "project owns" in text.splitlines()[0]
     config = tomllib.loads(text)
@@ -335,10 +338,42 @@ def test_gitleaks_version_matches_template_ci(render):
     assert pins == {step["env"]["GITLEAKS_VERSION"]}
 
 
+def planted_leak(project):
+    # Built by concatenation so this test file itself never holds a token-shaped string.
+    token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0" + "k1L2m3N4o5P6q7R8"
+    (project / "leak.txt").write_text(f"GITHUB_TOKEN={token}\n")
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("gitleaks") is None, reason="gitleaks not installed")
+def test_gitleaks_uses_the_config_folder(setup_project):
+    project = setup_project
+    assert not (project / ".gitleaks.toml").exists()
+    assert (project / ".config/gitleaks.toml").is_file()
+    # The fake keys of the masking tests pass only when gitleaks reads the allowlist in .config.
+    git(project, "add", "scripts/mask-secrets.test.ts")
+    allowed = run(["sh", "-e", ".husky/pre-commit"], cwd=project)
+    assert allowed.returncode == 0, allowed.stdout + allowed.stderr
+    git(project, "add", "-A")
+    git(project, "commit", "--no-verify", "-qm", "init")
+    clean = make(project, "secrets-scan")
+    assert clean.returncode == 0, clean.stdout + clean.stderr
+    planted_leak(project)
+    git(project, "add", "leak.txt")
+    blocked = run(["sh", "-e", ".husky/pre-commit"], cwd=project)
+    assert blocked.returncode != 0
+    assert "leaks found" in blocked.stdout + blocked.stderr
+    git(project, "commit", "--no-verify", "-qm", "leak")
+    scan = make(project, "secrets-scan")
+    assert scan.returncode != 0
+    assert "leaks found" in scan.stdout + scan.stderr
+
+
 @pytest.mark.parametrize("answers_set", ["full", "free", "web-only"])
 def test_audit_files_render_in_every_set(render, answers_set):
     project = render(answers_set=answers_set)
-    assert (project / "osv-scanner.toml").is_file()
+    assert (project / ".config/osv-scanner.toml").is_file()
+    assert (project / ".config/gitleaks.toml").is_file()
     assert not (project / "scripts/check-osv.mjs").exists()
     assert (project / ".github/actions/setup-gitleaks/action.yml").is_file()
 
@@ -435,7 +470,7 @@ def test_security_doc_has_spec_sections(render):
     handling = section("Handling a scan finding")
     exception = section("Adding an osv-scanner exception")
     for part in (handling, exception):
-        assert "osv-scanner.toml" in part
+        assert ".config/osv-scanner.toml" in part
         assert "[[IgnoredVulns]]" in part and "ignoreUntil" in part
     # One path for a fixable and an unfixable finding: no text may say a fixable finding is not ignored.
     assert "is not ignored" not in text
