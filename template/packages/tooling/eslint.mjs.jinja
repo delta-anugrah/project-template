@@ -13,9 +13,6 @@ const MAX_PARAMS = 4;
 const TEST_FILES = ["**/*.test.ts", "**/*.test.mjs"];
 const CLOCK_FILE = "packages/core/src/clock.ts";
 const CONFIG_LOADER_FILE = "packages/core/src/config/load.ts";
-const API_FILES = ["apps/api/**/*.ts"];
-const FETCH_MESSAGE =
-  "call outbound services through createHttpClient from packages/core (SEC-7, PROD-3)";
 const MODULE_FILES = "apps/*/src/modules/**/*.ts";
 const LAYER_MESSAGE =
   "MAINT-2: a module's layers are routes, controller, service, repository; import only the next one";
@@ -172,18 +169,6 @@ export function baseConfig({ tsconfigRootDir }) {
     },
     { files: [CLOCK_FILE], rules: { "no-restricted-syntax": "off" } },
     { files: [CONFIG_LOADER_FILE], rules: { "no-restricted-properties": "off" } },
-    {
-      files: API_FILES,
-      ignores: TEST_FILES,
-      rules: {
-        "no-restricted-globals": ["error", { name: "fetch", message: FETCH_MESSAGE }],
-        "no-restricted-properties": [
-          "error",
-          PROCESS_ENV_BAN,
-          { object: "globalThis", property: "fetch", message: FETCH_MESSAGE },
-        ],
-      },
-    },
     ...layeringConfig(),
 {%- if 'web' in components %}
     ...webConfig(),

@@ -13,21 +13,9 @@ WEB = "apps/web"
 WEB_SOURCE = ROOT / "template/apps/{% if 'web' in components %}web{% endif %}"
 PLATFORM = f"{WEB}/src/platform"
 ERROR_PAGES = (f"{WEB}/src/app/error.tsx", f"{WEB}/src/app/global-error.tsx")
-REPORT_SERVER = (
-    f"{PLATFORM}/report-server.ts",
-    f"{PLATFORM}/map-stack.ts",
-    f"{PLATFORM}/rate-limit.ts",
-    f"{PLATFORM}/frontend-log.ts",
-    f"{PLATFORM}/request-error.ts",
-    f"{PLATFORM}/scrub.ts",
-    f"{PLATFORM}/byte-lru.ts",
-    f"{PLATFORM}/source-map-guard.ts",
-)
-# The browser reporter and its limits run in the browser, so they must not import server-only.
+# The browser reporter runs in the browser, so it must not import server-only.
 BROWSER_MODULES = (
-    "report-client.ts",
-    "report-limits.ts",
-    "test-switches.ts",
+    "report-error.ts",
     "error-digest.ts",
     "auth-client.ts",
     "auth-errors.ts",
@@ -72,13 +60,13 @@ WEB_PATHS = (
     f"{WEB}/src/i18n/request.ts",
     f"{PLATFORM}/headers.ts",
     f"{PLATFORM}/headers.test.ts",
-    *REPORT_SERVER,
-    f"{PLATFORM}/report-client.ts",
-    f"{PLATFORM}/report-limits.ts",
-    f"{WEB}/src/components/error-reporter.tsx",
+    f"{PLATFORM}/frontend-log.ts",
+    f"{PLATFORM}/request-error.ts",
+    f"{PLATFORM}/report-error.ts",
+    f"{PLATFORM}/report-error.test.ts",
     f"{WEB}/src/app/client-errors/route.ts",
+    f"{WEB}/src/app/client-errors/route.test.ts",
     f"{WEB}/src/instrumentation.ts",
-    f"{WEB}/scripts/move-source-maps.mjs",
     f"{WEB}/src/proxy.ts",
     "make/web.mk",
 )
@@ -92,6 +80,7 @@ PINS = {
     "clsx": "2.1.1",
     "tailwind-merge": "3.7.0",
     "next-intl": "4.14.9",
+    "zod": "4.6.7",
 }
 
 
@@ -140,7 +129,51 @@ def test_web_never_ignores_build_errors(render):
     config = (render(answers_set="web-only") / WEB / "next.config.ts").read_text()
     assert "ignoreBuildErrors" not in config
     assert "poweredByHeader: false" in config
-    assert "productionBrowserSourceMaps: true" in config
+
+
+DELETED_REPORT_PIPELINE = (
+    f"{PLATFORM}/report-client.ts",
+    f"{PLATFORM}/report-client.test.ts",
+    f"{PLATFORM}/report-server.ts",
+    f"{PLATFORM}/report-server.test.ts",
+    f"{PLATFORM}/report-server.log.test.ts",
+    f"{PLATFORM}/report-limits.ts",
+    f"{PLATFORM}/map-stack.ts",
+    f"{PLATFORM}/byte-lru.ts",
+    f"{PLATFORM}/scrub.ts",
+    f"{PLATFORM}/rate-limit.ts",
+    f"{PLATFORM}/source-map-guard.ts",
+    f"{PLATFORM}/test-only.ts",
+    f"{PLATFORM}/test-switches.ts",
+    f"{WEB}/src/components/error-reporter.tsx",
+    f"{WEB}/src/app/test-only",
+    f"{WEB}/scripts",
+    "e2e/errors.spec.ts",
+    "e2e/known-errors.ts",
+)
+
+
+def test_error_reporting_is_small(render):
+    project = render(answers_set="web-only")
+    for path in DELETED_REPORT_PIPELINE:
+        assert not (project / path).exists(), path
+    reporter = (project / PLATFORM / "report-error.ts").read_text()
+    assert "export function reportError(" in reporter
+    assert "keepalive: true" in reporter and "server-only" not in reporter
+    route = (project / WEB / "src/app/client-errors/route.ts").read_text()
+    assert "export async function POST(" in route and "z.object(" in route
+    assert "frontendLogger()" in route and "413" in route
+    config = (project / WEB / "next.config.ts").read_text()
+    assert "productionBrowserSourceMaps" not in config
+    for name in ("Dockerfile", ".dockerignore", ".gitignore"):
+        assert ".sourcemaps" not in (project / name).read_text(), name
+    assert "move-source-maps" not in (project / WEB / "package.json").read_text()
+    for page in ERROR_PAGES:
+        text = (project / page).read_text()
+        assert "reportError(error)" in text and "useEffect(" in text, page
+        assert "ReportedError" not in text and "ErrorReporter" not in text, page
+    assert "ErrorReporter" not in (project / WEB / "src/app/layout.tsx").read_text()
+    assert "test-only" not in (project / WEB / "src/app/layout.tsx").read_text()
 
 
 @pytest.mark.parametrize(
@@ -377,9 +410,7 @@ def test_web_typecheck_and_tests_are_wired(render):
     vitest = (project / "vitest.config.ts").read_text()
     assert 'unitProject("web", "apps/web"' in vitest
     _, package = web_package(project)
-    assert package["scripts"]["build"] == (
-        "tsc -b ../../packages/core && next build && node scripts/move-source-maps.mjs"
-    )
+    assert package["scripts"]["build"] == "tsc -b ../../packages/core && next build"
     assert package["scripts"]["dev"] == "tsc -b ../../packages/core && next dev"
     assert package["scripts"]["start"] == "next start"
     assert package["scripts"]["typecheck"] == "next typegen && tsc --noEmit"
@@ -471,101 +502,51 @@ def test_readme_says_connect_src_allows_self_and_the_api(render):
     assert "allows only its origin" not in readme
 
 
-def test_source_maps_are_moved_after_build(render):
-    project = render(answers_set="web-only")
-    config = (project / WEB / "next.config.ts").read_text()
-    assert "productionBrowserSourceMaps: true" in config
-    _, package = web_package(project)
-    assert package["scripts"]["build"].endswith("node scripts/move-source-maps.mjs")
-    script = (project / WEB / "scripts/move-source-maps.mjs").read_text()
-    assert "source maps are still served from" in script
-    assert ".next/static" in script and ".sourcemaps" in script
-    assert ".sourcemaps/" in (project / ".gitignore").read_text().splitlines()
-    assert (
-        "apps/web/scripts/**" in (project / ".template-owned").read_text().splitlines()
-    )
-    tests = (project / WEB / "scripts/move-source-maps.test.ts").read_text()
-    assert (
-        'it("moves every map out of the static folder and keeps its relative path"'
-        in tests
-    )
-    vitest = (project / "vitest.config.ts").read_text()
-    assert 'const WEB_TESTS = ["src/**/*.test.ts", "scripts/**/*.test.ts"];' in vitest
-    assert 'unitProject("web", "apps/web", WEB_TESTS,' in vitest
+def test_web_unit_tests_cover_only_src(render):
+    vitest = (render(answers_set="web-only") / "vitest.config.ts").read_text()
+    assert 'unitProject("web", "apps/web", ["src/**/*.test.ts"],' in vitest
+    assert "const WEB_TESTS" not in vitest
 
 
-def test_proxy_answers_404_for_source_maps(render):
-    project = render(answers_set="web-only")
-    proxy = (project / WEB / "src/proxy.ts").read_text()
-    assert "isSourceMapPath(request.nextUrl.pathname)" in proxy
-    assert '"/(.*)\\\\.map"' in proxy
+def test_proxy_skips_the_logging_route_and_guards_no_source_maps(render):
+    proxy = (render(answers_set="web-only") / WEB / "src/proxy.ts").read_text()
     assert "favicon.ico|client-errors$" in proxy
-    guard = (project / PLATFORM / "source-map-guard.test.ts").read_text()
-    assert 'it("matches any path that ends in .map"' in guard
+    assert "isSourceMapPath" not in proxy and ".map" not in proxy
 
 
-def test_client_error_reporter_is_wired(render):
+def test_logging_route_has_its_own_limits_and_tests(render):
     project = render(answers_set="web-only")
+    limits = (project / PLATFORM / "report-error.ts").read_text()
+    for text in (
+        "MAX_BODY_BYTES = 4_096;",
+        "MAX_MESSAGE_CHARS = 500;",
+        "MAX_DIGEST_CHARS = 64;",
+        "MAX_URL_CHARS = 2_048;",
+    ):
+        assert text in limits, text
     route = (project / WEB / "src/app/client-errors/route.ts").read_text()
-    assert "export function POST(" in route
-    assert "logger: frontendLogger()," in route and "globalLimiter," in route
-    assert "@demo-shop/core" in route
+    assert "@demo-shop/core" in route and "frontendLogger()" in route
+    assert 'import { z } from "zod";' in route
+    assert "limiter" not in route
     log = (project / PLATFORM / "frontend-log.ts").read_text()
     assert 'source: "frontend"' in log
     assert "loadProcessLoggerConfigOrDefaults()" in log
     assert "loadProcessConfig" not in route + log
-    limits = (project / PLATFORM / "report-limits.ts").read_text()
-    assert "REPORTS_PER_MINUTE_PER_CLIENT = 30;" in limits
-    assert "REPORTS_PER_MINUTE_TOTAL = 120;" in limits
-    server = (project / PLATFORM / "report-server.ts").read_text()
-    assert "export async function handleClientError(" in server
-    client = (project / PLATFORM / "report-client.ts").read_text()
-    assert "export function reportClientError(" in client
-    assert "navigator.sendBeacon(" in client
-    for name in ("error", "unhandledrejection"):
-        assert f'"{name}"' in client, name
-    reporter = (project / WEB / "src/components/error-reporter.tsx").read_text()
-    assert reporter.startswith('"use client";')
-    layout = (project / WEB / "src/app/layout.tsx").read_text()
-    assert "<ErrorReporter />" in layout
-    for path in ERROR_PAGES:
-        assert "<ReportedError error={error} />" in (project / path).read_text(), path
-    deps, _ = web_package(project)
-    assert deps["@demo-shop/core"] == "workspace:*"
-    package = json.loads((project / WEB / "package.json").read_text())
-    assert "@demo-shop/core" in package["dependencies"]
-
-
-def test_reporter_tests_cover_the_endpoint_limits(render):
-    project = render(answers_set="web-only")
-    server = (project / PLATFORM / "report-server.test.ts").read_text()
+    tests = (project / WEB / "src/app/client-errors/route.test.ts").read_text()
     for title in (
-        "reporter rejects hostile input",
-        "scrubs emails and long digit runs from message and stack",
+        "answers 204 and logs one frontend line for a valid report",
+        "holds only the logger keys, the report keys and the request context",
+        "answers 400 and logs nothing for a bad body",
+        "answers 413 for a body of 4097 bytes and 204 for one of 4096",
+        "logs the report with a warning, when the env is invalid",
+        "logs a report when only APP_ENV is set, with no database settings",
     ):
-        assert f'it("{title}"' in server, title
-    maps = (project / PLATFORM / "map-stack.test.ts").read_text()
-    for title in (
-        "maps a minified frame to source file and line",
-        "missing map keeps the raw stack",
-    ):
-        assert f'it("{title}"' in maps, title
-    assert (
-        'it("logs the plan 3 fields"'
-        in (project / PLATFORM / "report-server.log.test.ts").read_text()
-    )
-    for title in (
-        "names only native error types and calls every other type FrontendError",
-        "caps well-formed reports across all clients after the per-client limit",
-    ):
-        assert f'it("{title}"' in server, title
-    assert (
-        'it("scrubs emails and long digit runs"'
-        in (project / PLATFORM / "scrub.test.ts").read_text()
-    )
+        assert f'it("{title}"' in tests, title
+    client = (project / PLATFORM / "report-error.test.ts").read_text()
+    assert 'it("never throws when fetch throws"' in client
 
 
-def test_web_make_targets_prepare_the_reporter(render):
+def test_web_make_targets_set_app_env_and_build(render):
     project = render(answers_set="web-only")
     dev = make(project, "-n", "web-dev").stdout
     assert 'PORT=3001 APP_ENV="${APP_ENV:-local}" pnpm --dir apps/web run dev' in dev
@@ -582,15 +563,10 @@ def test_web_dev_and_build_compile_core_first(render):
 
 
 @pytest.mark.parametrize("answers_set", ["web-only", "full"])
-def test_reporter_route_logs_with_only_the_logger_keys(render, answers_set):
+def test_logging_route_needs_only_the_logger_config(render, answers_set):
     project = render(answers_set=answers_set)
     tests = (project / WEB / "src/app/client-errors/route.test.ts").read_text()
-    for title in (
-        "logs a report when only APP_ENV is set, with no database settings",
-        "still logs the report, plus a warning, when the env is invalid",
-        "keeps env=prod when only LOG_LEVEL is invalid",
-    ):
-        assert f'it("{title}"' in tests, title
+    assert 'it("logs a report when only APP_ENV is set' in tests
     config = (project / "packages/core/src/config/load.ts").read_text()
     assert "export function loadLoggerConfig(" in config
     assert "export function loadLoggerConfigOrDefaults(" in config
@@ -601,28 +577,20 @@ E2E_FILES = (
     "e2e/fixtures.ts",
     "e2e/i18n.ts",
     "e2e/home.spec.ts",
-    "e2e/errors.spec.ts",
     "e2e/security.spec.ts",
     "e2e/tsconfig.json",
     "playwright.config.ts",
 )
 E2E_PINS = {"@playwright/test": "1.64.1", "@axe-core/playwright": "4.14.0"}
 SPEC_TITLES = {
-    "home.spec.ts": ("home page shows translated text", "key pages pass axe"),
-    "errors.spec.ts": (
-        "error page hides the canary",
-        "reported error reaches the log with source frontend",
+    "home.spec.ts": (
+        "home page shows translated text",
+        "key pages pass axe",
         "not found page is translated",
-        "global error page is translated",
-        "test route is absent outside the test env",
+        "not found page passes axe",
     ),
-    "security.spec.ts": (
-        "security headers and csp are set",
-        "source maps are not served",
-    ),
+    "security.spec.ts": ("security headers and csp are set",),
 }
-TEST_ROUTE = f"{WEB}/src/app/test-only/throw/page.tsx"
-TEST_SWITCH = f"{PLATFORM}/test-only.ts"
 # Any way a spec could skip or wait a fixed time: `.only(`, `.skip(`, `.fixme(` or `waitForTimeout(`.
 SKIP_OR_SLEEP = re.compile(r"\.(only|skip|fixme)\(|waitForTimeout\(")
 
@@ -634,7 +602,7 @@ def e2e_sources(project):
 @pytest.mark.parametrize("answers_set", ["web-only", "full"])
 def test_e2e_renders_with_web(render, answers_set):
     project = render(answers_set=answers_set)
-    for path in (*E2E_FILES, TEST_ROUTE, TEST_SWITCH):
+    for path in E2E_FILES:
         assert (project / path).exists(), path
     assert (project / "e2e/orders.spec.ts").exists() == (answers_set == "full")
     assert (project / "e2e/fixtures.ts").read_text().startswith(HEADER)
@@ -687,10 +655,14 @@ def test_playwright_forbids_only(render):
     assert "waitForTimeout" in eslint and "(only|skip|fixme)" in eslint
 
 
-def test_outside_test_port_never_meets_the_api_port(render):
+def test_e2e_starts_one_web_server_and_never_shares_a_port(render):
     config = (render(answers_set="full") / "playwright.config.ts").read_text()
     assert "if (apiPort === webPort) throw new Error(" in config
-    assert "webPort + 1 === apiPort ? apiPort + 1 : webPort + 1" in config
+    assert config.count("pnpm --dir apps/web run start") == 1
+    for name in ("outsideTest", "webLog", "web-outside-test"):
+        assert name not in config, name
+    fixtures = (render(answers_set="full") / "e2e/fixtures.ts").read_text()
+    assert "outsideTestURL" not in fixtures and "webLog" not in fixtures
 
 
 def test_web_only_e2e_starts_no_api(render):
@@ -716,24 +688,21 @@ def test_axe_checks_the_key_pages(render):
     home = (render(answers_set="web-only") / "e2e/home.spec.ts").read_text()
     assert 'from "@axe-core/playwright"' in home
     assert "new AxeBuilder(" in home
-    for page in ('"/"', "/test-only/throw", "/missing"):
+    for page in ('"/"', '"/missing"'):
         assert page in home, page
+    assert "/test-only" not in home
     home_axe = home.split('test("key pages pass axe"')[1].split("\n});")[0]
     assert "allowedConsoleErrors" not in home.split("test.describe(")[0]
     assert '"/missing"' not in home_axe
 
 
-def test_test_route_answers_404_outside_the_test_env(render):
+def test_web_ships_no_test_only_switches(render):
     project = render(answers_set="web-only")
-    route = (project / TEST_ROUTE).read_text()
-    assert "if (!testRoutesEnabled()) notFound();" in route
-    switch = (project / TEST_SWITCH).read_text()
-    assert switch.startswith(f'{HEADER}\nimport "server-only";')
-    assert 'APP_ENV === "test"' in switch
-    assert "export function testRoutesEnabled(" in switch
-    assert "export async function failLayoutOnTestSwitch(" in switch
-    layout = (project / WEB / "src/app/layout.tsx").read_text()
-    assert "await failLayoutOnTestSwitch();" in layout
+    for path in (project / WEB / "src").rglob("*"):
+        if path.is_file():
+            text = path.read_text()
+            assert "test-only" not in text and "TEST_CANARY" not in text, path
+            assert "x-test-throw-layout" not in text, path
 
 
 @pytest.mark.parametrize("answers_set", ["web-only", "full"])
@@ -797,7 +766,8 @@ def test_server_errors_are_logged_by_instrumentation(render):
     )
     readme = (project / "README.md").read_text()
     assert "`apps/web/src/instrumentation.ts`" in readme
-    assert "120 well-formed reports a minute across all clients" in readme
+    assert "use a hosted error tracker when live" in readme
+    assert "120 well-formed reports" not in readme
 
 
 def test_vitest_refuses_web_tsx_tests(render):

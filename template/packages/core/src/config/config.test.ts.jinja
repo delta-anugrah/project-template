@@ -1,15 +1,16 @@
 // managed by project-template: change it upstream
 import { describe, expect, it } from "vitest";
+{%- if 'web' in components and 'api' in components %}
 import {
   ConfigError,
   loadConfig,
   loadLoggerConfig,
   loadLoggerConfigOrDefaults,
-  loadProxyHops,
-{%- if 'web' in components and 'api' in components %}
   loadPublicApiUrl,
-{%- endif %}
 } from "./load.js";
+{%- else %}
+import { ConfigError, loadConfig, loadLoggerConfig, loadLoggerConfigOrDefaults } from "./load.js";
+{%- endif %}
 import { PROJECT } from "./project.js";
 import { projectEnvSchema } from "./project-schema.js";
 import { coreEnvSchema } from "./schema.js";
@@ -237,23 +238,6 @@ describe("loadLoggerConfigOrDefaults", () => {
   });
   it("reports nothing for a valid env", () => {
     expect(loadLoggerConfigOrDefaults({ APP_ENV: "staging" }).invalid).toEqual([]);
-  });
-});
-
-describe("loadProxyHops", () => {
-  it("reads only TRUST_PROXY, which defaults to 0", () => {
-    expect(loadProxyHops({})).toBe(0);
-    expect(loadProxyHops({ TRUST_PROXY: "2", APP_ENV: "nonsense" })).toBe(2);
-  });
-  it("rejects a bad value by key name, without the value", () => {
-    expect.assertions(3);
-    try {
-      loadProxyHops({ TRUST_PROXY: SECRET });
-    } catch (error) {
-      expect(error).toBeInstanceOf(ConfigError);
-      expect((error as ConfigError).keys).toEqual(["TRUST_PROXY"]);
-      expect((error as ConfigError).message).not.toContain(SECRET);
-    }
   });
 });
 

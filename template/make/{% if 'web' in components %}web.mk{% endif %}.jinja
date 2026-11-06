@@ -13,12 +13,12 @@ E2E_API_URL = http://127.0.0.1:$(E2E_API_PORT)
 
 DEV_TARGETS += web-dev
 
-# The error reporter's logger needs APP_ENV; a value in the shell wins.
+# The frontend logger needs APP_ENV; a value in the shell wins.
 web-dev: ## Start the web app in watch mode on WEB_PORT
 	PORT=$(WEB_PORT) APP_ENV="$${APP_ENV:-local}" pnpm --dir apps/web run dev
 
-# The web app's build script builds packages/core first (Next bundles its dist), then moves the source maps.
-web-build: ## Build the web app for production (next build), then move its source maps out of the served folder
+# The web app's build script builds packages/core first (Next bundles its dist).
+web-build: ## Build the web app for production (next build)
 	pnpm --dir apps/web run build
 
 check: web-build

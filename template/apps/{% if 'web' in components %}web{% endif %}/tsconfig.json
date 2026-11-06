@@ -22,7 +22,6 @@
     "next-env.d.ts",
     "next.config.ts",
     "postcss.config.mjs",
-    "scripts",
     "src",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"

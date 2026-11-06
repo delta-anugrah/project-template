@@ -26,7 +26,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 - [ ] P3 (owner decision): `remove-example` leaves the template-owned `docs/CODING-STANDARD.md` and `.claude/rules/api.md` citing orders files, and `copier update` brings them back together with the skill itself and its lines in `CLAUDE.md` and `.claude/README.md`; decide an upstream fix (for example a copier answer that drops the example and its citations)
 - [ ] Unplanned enforcers marked `(planned)` in the generated `docs/CODING-STANDARD.md`: SEC-3 raw-SQL lint ban, SEC-6 webhook example and tests, DATA-3 route policy requiring `Idempotency-Key`, DATA-4 float-money lint, EFF-1 N+1 integration test; assign each to a plan (this line names no plan yet)
 - [ ] P3/P5: more `bash_guard` gaps: interpreter reads (`python3 -c 'open(".env")'`, `node -e 'readFileSync(".env")'`) and `git show HEAD:.env` / `git show :.env` are allowed
-- [ ] P8 (server deploy): the deploy config must set `APP_ENV` (the reporter reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`) and `TRUST_PROXY` per environment; set `APP_VERSION` at runtime (the image keeps the `package.json` version it was built with); add the server steps of `promote.yml` and `release.yml` (deploy, smoke, record the deployed digests, notify); the images are `linux/amd64` only, so decide on multi-arch before an arm64 server; maybe record the deployed digest through the GitHub Deployments API
+- [ ] P8 (server deploy): the deploy config must set `APP_ENV` (the web's logging route reads only `APP_ENV`, `APP_VERSION`, `GIT_SHA` and `LOG_LEVEL`; a bad key takes its default with a warning, and a missing `APP_ENV` is labeled `local`) and `TRUST_PROXY` per environment; set `APP_VERSION` at runtime (the image keeps the `package.json` version it was built with); add the server steps of `promote.yml` and `release.yml` (deploy, smoke, record the deployed digests, notify); the images are `linux/amd64` only, so decide on multi-arch before an arm64 server; maybe record the deployed digest through the GitHub Deployments API
 
 ### Plan 3 deferred minors
 
@@ -38,11 +38,6 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 - [ ] Config: the prod placeholder check is a substring match on every key; `check-env-example` misses duplicate keys and `export FOO=`
 - [ ] Config: an empty shell variable overrides the file value in `db-env.mjs`; the Date ban misses `globalThis.Date`; `no-restricted-syntax: off` in the test and clock overrides would also drop later bans that use that rule
 - [ ] DATA-5: `outbox.created_at` and `audit_log.created_at` default to the DB's `now()`, so the injected clock does not reach them; pass `clock.now()` or note the exception in DATA-5
-- [ ] HTTP client: 408 and 429 count as breaker success; the backoff sleep ignores the caller's abort signal
-- [ ] HTTP client: a malformed `Location` throws a raw TypeError (500, not VALIDATION); 307/308 reuse a one-shot stream body
-- [ ] HTTP client: the npm undici 8.12.3 Agent is handed to Node's bundled fetch; a custom `fetchImpl` or `dispatcher` silently disables DNS pinning (say so in SEC-7)
-- [ ] HTTP client: `2001:db8::/32` and other reserved IPv6 ranges are not blocked
-- [ ] PROD-3: the fetch ban covers bare `fetch` in `apps/api` only, not `undici`'s `fetch`, `node:http(s)` or axios (the spec names axios); note the narrower scope in the CODING-STANDARD row until it lands
 - [ ] DB: `db-dump-schema.sh` takes the DB name from the URL tail and always dumps the compose container (ignores URL host and port); `db/schema.sql` has a stray double blank line
 - [ ] DB: the `forUpdate` generic rejects widened DB types; a `withRollback` rollback error masks the original error
 - [ ] DB: the `*.int.test.ts` glob is repeated in two vitest presets
@@ -54,12 +49,12 @@ Found in the plan 3 task reviews and the final review; none blocks a generated p
 - [ ] API: the 5xx `status` and the 404 `request rejected` lines have no direct test; the 429 test depends on the 300/min count
 - [ ] API: a GET allowlist entry also covers a hand-declared HEAD; the layering lint has no dynamic `import()` check; the route-coverage test parses the `printRoutes` format
 - [ ] API: `testing/test-app.ts` compiles into `dist`; the `forUpdate` parallel test flaked once at 5 s
-- [ ] API and web: `ROUTE_ALLOWLIST` keeps the three `/__test/*` entries in every build, and the web's `test-only/throw` route and the layout-throw header (`x-test-throw-layout`) ship in every build too; all of them work whenever `APP_ENV=test`, and nothing refuses `APP_ENV=test` on a deployed host; add one line to `docs/api.md`
+- [ ] API: `ROUTE_ALLOWLIST` keeps the three `/__test/*` entries in every build, and they work whenever `APP_ENV=test`, and nothing refuses `APP_ENV=test` on a deployed host; add one line to `docs/api.md`
 - [ ] API docs and CI: `exampleOf` ignores `$ref`/`anyOf`/`oneOf`/`allOf`; the OpenAPI document lists only success responses (no error envelope, no 4xx)
 - [ ] API docs and CI: one blanket 20 s integration `testTimeout`; `make ci` runs the unit tests twice
 - [ ] Guards: `cat .env\.example` is over-denied
 - [ ] Ownership: `scripts/*.test.ts` fall under template-owned `scripts/**` but carry no header; add it or note the exemption in `.claude/README.md`
-- [ ] Ownership: `.template-owned` lists paths that never render in some sets: web-only and worker-only list `apps/api/**` and `make/**` paths that never render there; web-only and api-only list `apps/worker/src/runtime/**` and `apps/worker/src/healthcheck.ts`; api-only and worker-only list `apps/web/src/platform/**`, `apps/web/src/app/health/**`, `apps/web/scripts/**` and `e2e/fixtures.ts`; so `file_guard` asks before creating a file on those paths
+- [ ] Ownership: `.template-owned` lists paths that never render in some sets: web-only and worker-only list `apps/api/**` and `make/**` paths that never render there; web-only and api-only list `apps/worker/src/runtime/**` and `apps/worker/src/healthcheck.ts`; api-only and worker-only list `apps/web/src/platform/**`, `apps/web/src/app/health/**` and `e2e/fixtures.ts`; so `file_guard` asks before creating a file on those paths
 
 ### Plan 5 deferred minors
 

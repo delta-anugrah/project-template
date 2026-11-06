@@ -26,7 +26,6 @@ apps/api/src/auth/auth-cli.ts
 apps/api/src/route-coverage.int.test.ts
 apps/worker/src/runtime/**
 apps/web/src/platform/**
-apps/web/scripts/**
 e2e/fixtures.ts
 Makefile
 make/**

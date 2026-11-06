@@ -3,14 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { publicApiUrl } from "./lib/public-env";
 {%- endif %}
 import { securityHeaders } from "./platform/headers";
-import { isSourceMapPath } from "./platform/source-map-guard";
-
-const NOT_FOUND = 404;
 
 export function proxy(request: NextRequest): NextResponse {
-  // Source maps are private (they are moved out after the build); this answers 404 for any that is asked for.
-  if (isSourceMapPath(request.nextUrl.pathname))
-    return new NextResponse(null, { status: NOT_FOUND });
   const nonce = btoa(crypto.randomUUID());
   // eslint-disable-next-line no-restricted-properties -- Next inlines NODE_ENV at build time; it is not runtime config.
   const development = process.env.NODE_ENV === "development";
@@ -31,9 +25,8 @@ export function proxy(request: NextRequest): NextResponse {
 
 export const config = {
   matcher: [
-    "/(.*)\\.map",
     {
-      // client-errors is left out: the proxy would buffer its body up to 10 MB before the route's own 16 KiB cap.
+      // client-errors is left out: the proxy would buffer its body up to 10 MB before the route's own 4 KiB cap.
       source: "/((?!_next/static|_next/image|favicon.ico|client-errors$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },

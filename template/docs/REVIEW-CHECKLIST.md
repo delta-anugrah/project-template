@@ -12,7 +12,7 @@ Ordered by rule ID. Each line is a question; the answer for a good change is yes
 - [ ] SEC-4: Are there no secrets in code, git or logs?
 - [ ] SEC-5: Do responses carry the security headers, CSP, strict CORS and safe cookies?
 - [ ] SEC-6: Do webhooks check an HMAC over the raw body, a timestamp, and dedupe by event ID?
-- [ ] SEC-7: Are user-supplied URLs fetched only through the SSRF-safe client?
+- [ ] SEC-7: Are user-supplied URLs fetched only after a check that refuses private and internal addresses, redirects included?
 - [ ] SEC-8: Do public routes have rate limits and body size limits?
 - [ ] SEC-9: Is every seed and fixture synthetic, with no production data outside production?
 

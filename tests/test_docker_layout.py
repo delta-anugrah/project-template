@@ -210,14 +210,10 @@ def test_images_keep_the_workspace_marker(render):
         )
 
 
-def test_web_image_keeps_source_maps_private(render):
+def test_web_image_ships_no_source_maps(render):
     project = render(answers_set="web-only")
     web = stages(dockerfile(project))["web"][1]
-    maps = [line for line in web if ".sourcemaps" in line]
-    assert maps and all(
-        "/public" not in line and ".next/static" not in line.split()[-1]
-        for line in maps
-    )
+    assert not [line for line in web if "sourcemaps" in line]
     config = (project / "apps/web/next.config.ts").read_text()
     assert 'output: "standalone"' in config and "outputFileTracingRoot" in config
 

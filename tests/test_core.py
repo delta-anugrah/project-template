@@ -234,21 +234,24 @@ def test_prod2_names_the_grafana_log_fields(render):
     assert "`service`" not in row and "`version`" not in row
 
 
-def test_core_exports_the_http_client(render):
-    core = render(answers_set="web-only") / "packages/core/src"
-    index = (core / "index.ts").read_text()
-    for name in ("createHttpClient", "assertPublicUrl"):
-        assert name in index
-    for module in ("client.ts", "breaker.ts", "ssrf.ts", "pinned.ts", "redirect.ts"):
-        assert "fastify" not in (core / "http" / module).read_text().lower()
-    package = (core.parent / "package.json").read_text()
-    assert re.search(r'"undici": "\d+\.\d+\.\d+"', package)
+def test_core_has_no_http_client(render):
+    project = render(answers_set="full")
+    core = project / "packages/core"
+    assert not (core / "src/http").exists()
+    index = (core / "src/index.ts").read_text()
+    for name in ("createHttpClient", "assertPublicUrl", "clientAddress"):
+        assert name not in index, name
+    assert "undici" not in (core / "package.json").read_text()
+    tooling = project / "packages/tooling"
+    eslint = (tooling / "eslint.mjs").read_text()
+    assert "FETCH_MESSAGE" not in eslint and "createHttpClient" not in eslint
+    assert '"no-restricted-globals"' not in eslint
+    assert "bare fetch" not in (tooling / "eslint.test.mjs").read_text()
 
 
-def test_eslint_bans_bare_fetch_in_the_api(render):
+def test_eslint_keeps_the_process_env_ban_in_the_api(render):
     eslint = (render(answers_set="full") / "packages/tooling/eslint.mjs").read_text()
-    assert 'API_FILES = ["apps/api/**/*.ts"]' in eslint
-    assert '"no-restricted-globals": ["error", { name: "fetch"' in eslint
+    assert '"no-restricted-properties": ["error", PROCESS_ENV_BAN]' in eslint
 
 
 def test_config_refuses_dev_sessions_outside_local_and_test(render):
