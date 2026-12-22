@@ -26,9 +26,11 @@ const eslint = new ESLint({
   overrideConfig: baseConfig({ tsconfigRootDir: process.cwd() }),
 });
 
-/** @param {string} file @returns {Promise<import("eslint").Linter.Config>} */
-function configFor(file) {
-  return eslint.calculateConfigForFile(file);
+/** @param {string} file @returns {Promise<import("eslint").ESLint.CalculatedConfig>} */
+async function configFor(file) {
+  const config = await eslint.calculateConfigForFile(file);
+  if (config === undefined) throw new Error(`no ESLint config for ${file}`);
+  return config;
 }
 
 /** @param {string} file @param {string} rule */

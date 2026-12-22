@@ -4,7 +4,7 @@ Open work only. Finished items move to `docs/PROGRESS.md`. Roadmap: `docs/superp
 
 ## Now
 
-- [ ] Renew or drop the osv-scanner ignore for GHSA-g3hv-75wg-m249 by 2026-12-04 (owner approved it on 2026-11-06; new projects inherit it, so bump eslint once 11.x carries the minimatch fix)
+- [x] Renew or drop the osv-scanner ignore for GHSA-g3hv-75wg-m249 by 2026-12-04 (owner approved it on 2026-11-06; new projects inherit it, so bump eslint once 11.x carries the minimatch fix) Dropped 2026-12-22: eslint 10.17.0 and typescript-eslint 8.76.0 pull minimatch 11.
 - [ ] Rebuild deploy as an opt-in Copier question in phase 2 (the real-GitHub checks listed under P7 below apply to that rebuilt flow, not to the template today)
 - [ ] P7 GitHub setup, mirror, acceptance (end of phase 1, `v0.9.0`), including the real-GitHub checks plan 6 deferred (roadmap, "Notes carried forward from plan 6"): `gh workflow run` dispatch and run id lookup, App-token ref moves under the rulesets, the annotated tag and `gh release create`, the GHCR retag keeping the digest (all of these belong to the flow phase 2 rebuilds), the cross-run download of `staging-digests-<sha>` and its expiry, and the real check-run name `verify / verify`
   - [ ] P7 Guards: `bash_guard` allows `gh api -X POST/PUT/DELETE` and `gh api --method PATCH` without asking (pre-existing, found in plan 6); so a write through `gh api` goes unasked, for example `gh api --method PATCH repos/<o>/<r>/git/refs/heads/main` moves `main` and a POST to a workflow's dispatches starts a workflow

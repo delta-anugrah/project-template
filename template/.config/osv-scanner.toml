@@ -3,12 +3,6 @@
 # Use license.override for a license the registry data lacks.
 # An entry for a package the project does not use is harmless.
 
-# ESLint 10 pulls minimatch 10.2.x through @eslint/config-array and only minimatch 11.0.1 has the fix; a dev-tool-only ReDoS. Drop the entry when ESLint takes the fix.
-[[IgnoredVulns]]
-id = "GHSA-g3hv-75wg-m249"
-ignoreUntil = 2026-12-04
-reason = "dev tooling only (eslint); no fix reachable in the eslint 10 line; template owner approved it on 2026-11-06 until the date; renew or drop it then"
-
 # dbmate publishes one package per platform; the registry data for some of them has no license, but all are MIT.
 [[PackageOverrides]]
 name = "@dbmate/darwin-arm64"

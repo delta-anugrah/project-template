@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dependency bumps for new advisories: `next` 16.4.6 (GHSA-7qx7-33qx-rqx2 and six more), `vite` 8.3.8 (GHSA-p4f5-76q4-ffq7), `eslint` 10.17.0 and `typescript-eslint` 8.76.0, which pull minimatch 11 (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). The expired GHSA-g3hv-75wg-m249 ignore leaves `.config/osv-scanner.toml`; projects already rendered keep their own copy and drop it there. The ESLint test helpers and `postJson` get explicit types for the new ESLint and fastify typings.
 - A `pre-push` hook runs `pnpm run format:check` and the doc link check (`scripts/check-doc-links.mjs`), the seconds-long checks CI otherwise fails on minutes after a push. `git push --no-verify` skips it.
 
 ## v0.8.0 (2026-11-06)

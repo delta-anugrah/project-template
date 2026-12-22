@@ -1,6 +1,6 @@
 // managed by project-template: change it upstream
 import { newId, type DB } from "@{{ project_slug }}/core";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { sql, type Kysely } from "kysely";
 import { randomInt } from "node:crypto";
 import { expect } from "vitest";
@@ -32,7 +32,7 @@ export function postJson(
   url: string,
   payload: object,
   headers: Record<string, string> = {},
-) {
+): Promise<LightMyRequestResponse> {
   return app.inject({ method: "POST", url, payload, headers, remoteAddress: freshAddress() });
 }
 
