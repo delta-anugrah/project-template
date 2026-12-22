@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A `pre-push` hook runs `pnpm run format:check` and the doc link check (`scripts/check-doc-links.mjs`), the seconds-long checks CI otherwise fails on minutes after a push. `git push --no-verify` skips it.
+
 ## v0.8.0 (2026-11-06)
 
 A slim-down: the generated project keeps only what a local-first project uses. Release and deploy machinery, Grype and the k6 load tests become skills; checks use standard tools. v0.7.0 below stays as released history, and this entry lists what v0.8.0 removes from it.

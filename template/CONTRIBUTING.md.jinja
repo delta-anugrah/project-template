@@ -32,3 +32,5 @@ The `CLAUDE.md`, agents, skills, rules and hooks under `.claude` are checked by 
 ## Workflows and hooks
 
 The workflows under `.github` and the hooks in `.husky` are owned by project-template. Change them upstream, not here.
+
+`pre-commit` runs gitleaks and lint-staged, `commit-msg` runs commitlint, and `pre-push` runs `pnpm run format:check` and `node scripts/check-doc-links.mjs` (what `make check-docs` runs), so the two fastest CI failures show before the push. The tests stay in CI and `make check`.

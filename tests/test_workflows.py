@@ -86,6 +86,24 @@ def test_commitlint_config_owns_the_attribution_rule(render):
     ]
 
 
+def test_pre_push_runs_the_fast_ci_checks(render):
+    hook = render(answers_set="full") / ".husky/pre-push"
+    assert hook.read_text().splitlines()[2:] == [
+        "pnpm run format:check",
+        "node scripts/check-doc-links.mjs",
+    ]
+
+
+@pytest.mark.integration
+def test_pre_push_blocks_unformatted_files(setup_project):
+    passed = run(["sh", "-e", ".husky/pre-push"], cwd=setup_project)
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+    (setup_project / "messy.json").write_text('{"a":1,\n"b":   2}\n')
+    blocked = run(["sh", "-e", ".husky/pre-push"], cwd=setup_project)
+    assert blocked.returncode != 0
+    assert "messy.json" in blocked.stdout + blocked.stderr
+
+
 @pytest.mark.integration
 def test_generated_workflows_pass_policy(setup_project):
     assert run(["make", "check-workflows"], cwd=setup_project).returncode == 0
