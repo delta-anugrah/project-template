@@ -71,7 +71,7 @@ WEB_PATHS = (
     "make/web.mk",
 )
 PINS = {
-    "next": "16.4.3",
+    "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tailwindcss": "4.3.3",
